@@ -134,7 +134,8 @@ final class LibraryUITests: XCTestCase {
         app.buttons["Save"].tap()
         let first = row(app, "First capture")
         XCTAssertTrue(first.waitForExistence(within: uiWaitFloor))
-        XCTAssertEqual(app.buttons.matching(identifier: "noteRow").count, 2)
+        // LibraryView keys rows by renderKey, so after a rename wait for the replaced row to leave the tree.
+        XCTAssertTrue(poll(within: uiWaitFloor) { app.buttons.matching(identifier: "noteRow").count == 2 })
         try assertRowPixels(first, contain: "2 speakers", excluding: "Recording")
         try assertRowPixels(meeting, contain: "2 speakers", excluding: "Recording")
         meeting.press(forDuration: 1)
