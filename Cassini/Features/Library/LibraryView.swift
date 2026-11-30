@@ -28,8 +28,7 @@ struct LibraryView: View {
     @State private var dialogRestored = false
     @State private var editMode: EditMode = .inactive
     @State private var selectedNotes: Set<UUID> = []
-    @State private var rowFrames: [UUID: CGRect] = [:]
-    @State private var rowFrameKeys: [UUID: LibraryRow.RenderKey] = [:]
+    @State private var rowGeometry = LibraryRowFrameStore()
     @State private var archiveExport = ArchiveExportModel()
     @State private var backupNoticeHeight: CGFloat = 0
     @State private var exportTarget: ExportTarget?
@@ -40,7 +39,6 @@ struct LibraryView: View {
         let content = model.listContent
         let selectableIDs = LibrarySelection.selectableIDs(from: content, notes: library.notes)
         let selectable = Set(selectableIDs)
-        let visibleFrames = LibrarySelection.pruneFrames(rowFrames, selectable: selectable)
         let activeSelectedCount = LibrarySelection.reconcile(selectedNotes, selectable: selectable).count
         let showsBackupNotice = !model.isSearching && !searchPresented && !editMode.isEditing
             // Undo is time-limited and must remain reachable above the capture bar.
@@ -66,7 +64,7 @@ struct LibraryView: View {
             .overlay {
                 if !showsHero && !selectable.isEmpty {
                     TwoFingerSelectOverlay(
-                        frames: visibleFrames,
+                        frames: { rowGeometry.visibleFrames(selectable: selectable) },
                         selectable: selectable,
                         onBegin: { if !editMode.isEditing { editMode = .active } },
                         onTouchRow: { id in
@@ -123,8 +121,7 @@ struct LibraryView: View {
         .onChange(of: editMode) { _, mode in if !mode.isEditing { selectedNotes.removeAll() } }
         .onChange(of: selectable) { _, eligible in
             selectedNotes = LibrarySelection.reconcile(selectedNotes, selectable: eligible)
-            rowFrames = LibrarySelection.pruneFrames(rowFrames, selectable: eligible)
-            rowFrameKeys = rowFrameKeys.filter { eligible.contains($0.key) }
+            rowGeometry.prune(selectable: eligible)
             if eligible.isEmpty { editMode = .inactive }
         }
         .shareSheet(item: $archiveExport.shareItem)
@@ -401,14 +398,10 @@ struct LibraryView: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("libraryList")) } action: { rect in
-            rowFrameKeys[row.id] = row.renderKey
-            rowFrames[row.id] = rect
+            rowGeometry.update(row.id, key: row.renderKey, rect: rect)
         }
         .onDisappear {
-            if rowFrameKeys[row.id] == row.renderKey {
-                rowFrameKeys.removeValue(forKey: row.id)
-                rowFrames.removeValue(forKey: row.id)
-            }
+            rowGeometry.remove(row.id, ifKey: row.renderKey)
         }
         .contextMenu {
             NoteActionsMenu(noteID: row.id, startSelecting: row.isRecording ? nil : {
@@ -516,3 +509,32 @@ private extension LibraryDialog {
 }
 
 /// Native Edit/Done keeps its system localization, with a full target inside the button label.
+
+/// Non-observable cache of live row frames for \`TwoFingerSelectOverlay\`. Keeping geometry out of
+/// \`@State\` avoids re-evaluating \`LibraryView.body\` on every scroll frame (which starves the main
+/// run loop on iOS 18 at large text sizes).
+@MainActor private final class LibraryRowFrameStore {
+    private var frames: [UUID: CGRect] = [:]
+    private var keys: [UUID: LibraryRow.RenderKey] = [:]
+
+    func update(_ id: UUID, key: LibraryRow.RenderKey, rect: CGRect) {
+        keys[id] = key
+        frames[id] = rect
+    }
+
+    func remove(_ id: UUID, ifKey key: LibraryRow.RenderKey) {
+        if keys[id] == key {
+            keys.removeValue(forKey: id)
+            frames.removeValue(forKey: id)
+        }
+    }
+
+    func prune(selectable: Set<UUID>) {
+        frames = LibrarySelection.pruneFrames(frames, selectable: selectable)
+        keys = keys.filter { selectable.contains($0.key) }
+    }
+
+    func visibleFrames(selectable: Set<UUID>) -> [UUID: CGRect] {
+        LibrarySelection.pruneFrames(frames, selectable: selectable)
+    }
+}

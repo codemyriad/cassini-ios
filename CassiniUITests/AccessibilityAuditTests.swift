@@ -498,14 +498,26 @@ final class AccessibilityAuditTests: XCTestCase {
         // Select the second speaker in the top row and toggle Background voice.
         let secondSpeaker = rowButtons.element(boundBy: 1)
         secondSpeaker.tap()
+        XCTAssertTrue(poll(within: 15) { secondSpeaker.isSelected },
+                      "Second speaker pill did not become selected at AX5")
         let sheetScroll = app.scrollViews["nameSpeakerScroll"]
+        let saveButton = app.buttons["saveSpeakerName"]
         let bgToggle = app.switches["backgroundVoiceToggle"]
-        if !(bgToggle.exists && bgToggle.isHittable) {
-            XCTAssertTrue(sheetScroll.scroll(attempts: 10) { bgToggle.exists && bgToggle.isHittable },
-                          "Background voice toggle is not visible at AX5")
+        // Wait until the entire toggle card is clear of the bottom safeAreaInset footer so tapping
+        // the trailing UISwitch cannot be intercepted by Save or miss the switch at AX5 on iOS 18.
+        let toggleClearOfFooter: () -> Bool = {
+            guard bgToggle.exists, bgToggle.isHittable else { return false }
+            let footerTop = saveButton.exists ? saveButton.frame.minY : app.frame.maxY
+            return bgToggle.frame.maxY <= footerTop
         }
-        bgToggle.tap()
-        if !poll(within: 5) { bgToggle.value as? String == "1" } {
+        if !toggleClearOfFooter() {
+            XCTAssertTrue(sheetScroll.scroll(attempts: 10) { toggleClearOfFooter() },
+                          "Background voice toggle is not visible clear of the footer at AX5")
+        }
+        let switchControl = bgToggle.switches.firstMatch.exists ? bgToggle.switches.firstMatch : bgToggle
+        switchControl.tap()
+        let turnedOn = poll(within: 5) { bgToggle.value as? String == "1" }
+        if !turnedOn {
             // On iOS 18, tapping the center of a tall AX5 Toggle row can miss the trailing UISwitch.
             bgToggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         }

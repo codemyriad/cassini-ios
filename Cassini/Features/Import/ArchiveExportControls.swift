@@ -163,10 +163,23 @@ struct LibrarySelectionBar: View {
 
 /// Captures a two-finger vertical pan over the Library scroll view to enter selection mode and tick rows swept across.
 struct TwoFingerSelectOverlay: UIViewRepresentable {
-    let frames: [UUID: CGRect]
+    let frames: () -> [UUID: CGRect]
     let selectable: Set<UUID>
     let onBegin: () -> Void
     let onTouchRow: (UUID) -> Void
+
+    init(frames: @escaping () -> [UUID: CGRect], selectable: Set<UUID>,
+         onBegin: @escaping () -> Void, onTouchRow: @escaping (UUID) -> Void) {
+        self.frames = frames
+        self.selectable = selectable
+        self.onBegin = onBegin
+        self.onTouchRow = onTouchRow
+    }
+
+    init(frames: [UUID: CGRect], selectable: Set<UUID>,
+         onBegin: @escaping () -> Void, onTouchRow: @escaping (UUID) -> Void) {
+        self.init(frames: { frames }, selectable: selectable, onBegin: onBegin, onTouchRow: onTouchRow)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -233,7 +246,7 @@ struct TwoFingerSelectOverlay: UIViewRepresentable {
         }
 
         func hit(at point: CGPoint) {
-            for id in LibrarySelection.hitRowIDs(at: point, frames: parent.frames, selectable: parent.selectable) {
+            for id in LibrarySelection.hitRowIDs(at: point, frames: parent.frames(), selectable: parent.selectable) {
                 if touched.insert(id).inserted {
                     parent.onTouchRow(id)
                 }
