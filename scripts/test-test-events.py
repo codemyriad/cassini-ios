@@ -128,6 +128,66 @@ read -r finish
             for stream in (process.stdin, process.stdout, process.stderr):
                 stream.close()
 
+    def test_yield_heavy_lock_hands_off_to_queued_waiter_and_skips_when_busy_or_external(self):
+        lock = self.root / ".cassini-heavy.lock"
+        code = f'''set -euo pipefail
+root={str(ROOT)!r}
+heavy_lock={str(lock)!r}
+lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
+first_iphone=""; boot_pid=""; fast_pid=""
+die() {{ echo "$*" >&2; exit 1; }}
+{function("take_heavy_lock")}
+{function("release_heavy_lock")}
+{function("yield_heavy_lock")}
+{function("yield_heavy_lock_if_idle")}
+trap release_heavy_lock EXIT
+take_heavy_lock
+# Active simulator/boot/fast state must skip yielding.
+first_iphone=udid-1; before="$lock_pid"; yield_heavy_lock_if_idle; test "$lock_pid" = "$before"
+first_iphone=""
+# External lock marker has empty lock_pid and must be a no-op.
+( export CASSINI_IOS_LOCK_HELD=1; lock_pid=""; yield_heavy_lock; test -z "$lock_pid" )
+echo HELD
+read -r go
+yield_heavy_lock_if_idle
+echo REACQUIRED
+read -r finish
+'''
+        env = dict(os.environ, TMPDIR=str(self.root))
+        env.pop("CASSINI_IOS_LOCK_HELD", None)
+        env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+        process = subprocess.Popen(["/bin/bash", "-c", code], env=env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        waiter_code = (
+            "import fcntl, sys\n"
+            "with open(sys.argv[1], 'a+') as f:\n"
+            "    print('WAITING', flush=True)\n"
+            "    fcntl.flock(f, fcntl.LOCK_EX)\n"
+            "    print('GOT_LOCK', flush=True)\n"
+            "    sys.stdin.readline()\n"
+        )
+        waiter = None
+        try:
+            self.assertEqual(process.stdout.readline().strip(), "HELD")
+            waiter = subprocess.Popen([sys.executable, "-u", "-c", waiter_code, str(lock)], text=True,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
+            process.stdin.write("yield\n"); process.stdin.flush()
+            self.assertEqual(waiter.stdout.readline().strip(), "GOT_LOCK")
+            waiter.stdin.write("release\n"); waiter.stdin.flush()
+            self.assertEqual(finish(waiter), 0)
+            self.assertEqual(process.stdout.readline().strip(), "REACQUIRED")
+            process.stdin.write("done\n"); process.stdin.flush()
+            self.assertEqual(finish(process), 0)
+        finally:
+            for p in (waiter, process):
+                if p is None:
+                    continue
+                if p.poll() is None:
+                    p.terminate(); finish(p)
+                for stream in (p.stdin, p.stdout, p.stderr):
+                    stream.close()
+
     def test_ios_lockf_callers_use_the_same_reentrancy_marker(self):
         for name in ("screenshots.sh", "sherpa-bench.sh", "speaker-smoke.sh"):
             text = (ROOT / "scripts" / name).read_text()

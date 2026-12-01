@@ -47,7 +47,11 @@ Only `CASSINI_IOS_LOCK_HELD=1` bypasses a nested acquisition: the iOS 18 child a
 screenshot/benchmark/speaker wrappers use it. Those wrappers also pass the legacy marker to their locked command
 for older checkout compatibility, but never trust that marker to skip acquisition. The flock helper waits on process
 events and releases only after
-owned children stop; the lock inode is retained. The local PR screenshot driver rejects either enclosing lock marker.
+owned children stop; the lock inode is retained. To avoid starving concurrent `cassini-mac` jobs on shared hosts
+across a ~70-minute two-leg run, `scripts/test.sh` releases `~/.cassini-heavy.lock` at clean zero-simulator phase
+boundaries when it owns the lock itself: after `build_for_testing` in serial mode (before any simulator boots) and
+after `shutdown_clones` before the iOS 18 `prebuilt` leg acquires it fresh. The local PR screenshot driver rejects
+either enclosing lock marker.
 Without heavy-run, the test script takes the same flock directly.
 The simulator gate explicitly allows 90 minutes to acquire this lock and 155 minutes overall, leaving
 65 minutes for the roughly 50-minute full run and cleanup. The package/build CI job allows 120 minutes

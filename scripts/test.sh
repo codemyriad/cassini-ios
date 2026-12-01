@@ -395,6 +395,23 @@ release_heavy_lock() {
     rm -f "$lock_held_file"
 }
 
+# Releases and re-acquires the host lock at a clean phase boundary when this script owns
+# the lock (never when an outer caller set CASSINI_IOS_LOCK_HELD=1) and no simulators or
+# parallel fast tests of this run are active, so queued waiters on the same host (such as
+# cassini-mac CI builds on scw32) can run between phases instead of waiting across an
+# entire multi-leg simulator run.
+yield_heavy_lock() {
+    [ -n "$lock_pid" ] || return 0
+    release_heavy_lock
+    take_heavy_lock
+}
+
+yield_heavy_lock_if_idle() {
+    [ -n "$lock_pid" ] || return 0
+    [ -z "${first_iphone:-}" ] && [ -z "${boot_pid:-}" ] && [ -z "${fast_pid:-}" ] || return 0
+    yield_heavy_lock
+}
+
 # Ends whatever this script still runs (a stopped run's xcodebuild, a shard), except the lock's helper, so the lock
 # is not handed on while they go on.
 end_own_processes() {
@@ -1313,7 +1330,13 @@ run_ios18_leg() {
         case "$a" in -only-testing:CassiniUITests/*) selected=1 ;; esac
         args+=("$a")
     done
-    envs=(CASSINI_RUNTIME="$ios18_runtime" CASSINI_IOS_LOCK_HELD=1 CASSINI_KEEP_SIMS=0)
+    envs=(CASSINI_RUNTIME="$ios18_runtime" CASSINI_KEEP_SIMS=0)
+    # Preserve CASSINI_IOS_LOCK_HELD=1 when an outer caller (e.g. screenshots.sh) holds the lock;
+    # when this script owns the lock itself, release it after shutting down default-runtime clones
+    # so queued host waiters (e.g. cassini-mac builds on scw32) can run before the iOS 18 leg.
+    if [ -z "$lock_pid" ]; then
+        envs+=(CASSINI_IOS_LOCK_HELD=1)
+    fi
     # On a runtime with Apple speech (the leg run on iOS 26 today), every launch gets the iOS 18 facts and the UI
     # tests expect what iOS 18 shows (CassiniUITests/DeviceUnderTest.swift), so the iOS 18 side of each test runs.
     [ "${ios18_tag%%.*}" -lt 26 ] || envs+=(TEST_RUNNER_CASSINI_IOS18_FACTS=1)
@@ -1337,6 +1360,7 @@ run_ios18_leg() {
         fi
     fi
     shutdown_clones
+    [ -z "$lock_pid" ] || release_heavy_lock
     step_start "iOS $ios18_tag leg ($ios18_mode)"
     rm -f "$leg_logs/leg-counts"
     # The device types follow the leg's runtime, whatever the default leg was given.
@@ -1475,7 +1499,7 @@ case "$tier" in
     ui)   start_heavy; start_first_boot; build_for_testing; tier_ui ;;
     all)  start_heavy; start_first_boot; check_strings; start_fast_beside; build_for_testing; tier_app; tier_ui
           wait_fast_beside; run_ios18_leg ;;
-    simulator) start_heavy; start_first_boot; build_for_testing; tier_app; tier_ui; run_ios18_leg ;;
+    simulator) start_heavy; start_first_boot; build_for_testing; yield_heavy_lock_if_idle; tier_app; tier_ui; run_ios18_leg ;;
     ios18) start_heavy; build_for_testing; run_ios18_leg ;;
     prebuilt) start_heavy; start_first_boot; use_built_products; tier_app; tier_ui ;;
     changed) tier_changed ;;
