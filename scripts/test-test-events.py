@@ -128,6 +128,149 @@ read -r finish
             for stream in (process.stdin, process.stdout, process.stderr):
                 stream.close()
 
+    def test_yield_heavy_lock_hands_off_to_queued_waiter_and_skips_when_busy_or_external(self):
+        lock = self.root / ".cassini-heavy.lock"
+        code = f'''set -euo pipefail
+root={str(ROOT)!r}
+heavy_lock={str(lock)!r}
+lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
+first_iphone=""; boot_pid=""; fast_pid=""
+die() {{ echo "$*" >&2; exit 1; }}
+{function("take_heavy_lock")}
+{function("release_heavy_lock")}
+{function("yield_heavy_lock")}
+{function("yield_heavy_lock_if_idle")}
+trap release_heavy_lock EXIT
+take_heavy_lock
+# Active simulator/boot/fast state must skip yielding.
+first_iphone=udid-1; before="$lock_pid"; yield_heavy_lock_if_idle; test "$lock_pid" = "$before"
+first_iphone=""
+# External lock marker has empty lock_pid and must be a no-op.
+( export CASSINI_IOS_LOCK_HELD=1; lock_pid=""; yield_heavy_lock; test -z "$lock_pid" )
+echo HELD
+read -r go
+yield_heavy_lock_if_idle
+echo REACQUIRED
+read -r finish
+'''
+        env = dict(os.environ, TMPDIR=str(self.root))
+        env.pop("CASSINI_IOS_LOCK_HELD", None)
+        env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+        process = subprocess.Popen(["/bin/bash", "-c", code], env=env, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        waiter_code = (
+            "import fcntl, sys\n"
+            "with open(sys.argv[1], 'a+') as f:\n"
+            "    print('WAITING', flush=True)\n"
+            "    fcntl.flock(f, fcntl.LOCK_EX)\n"
+            "    print('GOT_LOCK', flush=True)\n"
+            "    sys.stdin.readline()\n"
+        )
+        waiter = None
+        try:
+            self.assertEqual(process.stdout.readline().strip(), "HELD")
+            waiter = subprocess.Popen([sys.executable, "-u", "-c", waiter_code, str(lock)], text=True,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            self.assertEqual(waiter.stdout.readline().strip(), "WAITING")
+            process.stdin.write("yield\n"); process.stdin.flush()
+            self.assertEqual(waiter.stdout.readline().strip(), "GOT_LOCK")
+            waiter.stdin.write("release\n"); waiter.stdin.flush()
+            self.assertEqual(finish(waiter), 0)
+            self.assertEqual(process.stdout.readline().strip(), "REACQUIRED")
+            process.stdin.write("done\n"); process.stdin.flush()
+            self.assertEqual(finish(process), 0)
+        finally:
+            for p in (waiter, process):
+                if p is None:
+                    continue
+                if p.poll() is None:
+                    p.terminate(); finish(p)
+                for stream in (p.stdin, p.stdout, p.stderr):
+                    stream.close()
+
+    def test_ios18_leg_retains_host_lock_when_clone_shutdown_fails_and_releases_when_confirmed(self):
+        for mode in ("shutdown-fails", "remains-booted", "shutdown-succeeds"):
+            with self.subTest(mode=mode):
+                case_dir = self.root / mode
+                case_dir.mkdir()
+                fake_root = case_dir / "repo"
+                (fake_root / "scripts").mkdir(parents=True)
+                derived = case_dir / "derived"
+                (derived / "test-logs-ios18").mkdir(parents=True)
+                smoke_list = case_dir / "smoke.txt"
+                smoke_list.write_text("SmokeTests\n")
+                lock = case_dir / ".cassini-heavy.lock"
+                marker = case_dir / "prebuilt-check.txt"
+                check_script = case_dir / "check_prebuilt.py"
+                check_script.write_text(
+                    "import fcntl, os, pathlib, sys\n"
+                    "lock_path, marker_path, leg_counts_path = sys.argv[1:4]\n"
+                    "with open(lock_path, 'a+') as handle:\n"
+                    "    locked = False\n"
+                    "    try:\n"
+                    "        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                    "        fcntl.flock(handle, fcntl.LOCK_UN)\n"
+                    "    except BlockingIOError:\n"
+                    "        locked = True\n"
+                    "held = os.environ.get('CASSINI_IOS_LOCK_HELD', '')\n"
+                    "pathlib.Path(marker_path).write_text(f'held={held}\\nlocked={locked}\\n')\n"
+                    "pathlib.Path(leg_counts_path).write_text('iOS 18.2 hosted 1/1\\n')\n"
+                )
+                # Stub test.sh so prebuilt records CASSINI_IOS_LOCK_HELD and whether the flock is still held.
+                (fake_root / "scripts" / "test.sh").write_text(
+                    "#!/bin/bash\n"
+                    f"exec {shlex.quote(sys.executable)} {shlex.quote(str(check_script))} "
+                    f"{shlex.quote(str(lock))} {shlex.quote(str(marker))} "
+                    f"{shlex.quote(str(derived / 'test-logs-ios18' / 'leg-counts'))}\n"
+                )
+                (fake_root / "scripts" / "test.sh").chmod(0o755)
+                state_file = case_dir / "clone-state.txt"
+                state_file.write_text("Booted\n")
+                # Fake xcrun simctl shutdown behavior per mode.
+                if mode == "shutdown-fails":
+                    xcrun_fn = 'xcrun() { return 1; }'
+                elif mode == "remains-booted":
+                    xcrun_fn = 'xcrun() { return 0; }'
+                else:
+                    xcrun_fn = f'xcrun() {{ echo Shutdown > {str(state_file)!r}; return 0; }}'
+                code = f'''set -euo pipefail
+root={str(fake_root)!r}
+real_root={str(ROOT)!r}
+derived={str(derived)!r}
+heavy_lock={str(lock)!r}
+lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
+ios18_mode=smoke; ios18_runtime=18.2; ios18_tag=18; ios18_smoke_list={str(smoke_list)!r}
+extra=()
+leg_counts=""
+die() {{ echo "$*" >&2; exit 1; }}
+step_start() {{ :; }}
+step_end() {{ :; }}
+our_clones() {{ echo "UDID-1 $(cat {str(state_file)!r}) ts-wt-iphone-1"; }}
+{xcrun_fn}
+{function("take_heavy_lock").replace('"$root/scripts/test-events.py"', '"$real_root/scripts/test-events.py"')}
+{function("release_heavy_lock")}
+{function("shutdown_clones")}
+{function("ios18_leg_text")}
+{function("run_ios18_leg")}
+trap release_heavy_lock EXIT
+take_heavy_lock
+run_ios18_leg
+'''
+                env = dict(os.environ, TMPDIR=str(case_dir))
+                env.pop("CASSINI_IOS_LOCK_HELD", None)
+                env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+                result = subprocess.run(["/bin/bash", "-c", code], env=env, text=True,
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = marker.read_text()
+                if mode == "shutdown-succeeds":
+                    self.assertIn("held=\n", recorded)
+                    self.assertIn("locked=False\n", recorded)
+                else:
+                    self.assertIn("held=1\n", recorded)
+                    self.assertIn("locked=True\n", recorded)
+                    self.assertIn("retaining host lock across iOS 18 leg", result.stderr)
+
     def test_ios_lockf_callers_use_the_same_reentrancy_marker(self):
         for name in ("screenshots.sh", "sherpa-bench.sh", "speaker-smoke.sh"):
             text = (ROOT / "scripts" / name).read_text()
