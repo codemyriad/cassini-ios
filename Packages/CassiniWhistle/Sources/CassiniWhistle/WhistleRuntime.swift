@@ -71,9 +71,9 @@ public actor WhistleRuntime {
             stage = "weightsPin"
             guard weights.count == 16_919_407, hash(weights) == modelSHA256 else { throw WhistleError.integrity }
             stage = "vadRead"
-            let vad = try Data(contentsOf: root.appendingPathComponent("silero-vad-6.2.1.onnx"), options: .mappedIfSafe)
+            let vad = try Data(contentsOf: root.appendingPathComponent("silero-vad-6.3.onnx"), options: .mappedIfSafe)
             stage = "vadPin"
-            guard vad.count == 2_327_524, hash(vad) == WhistleVAD.modelSHA256 else { throw WhistleError.integrity }
+            guard vad.count == 2_204_103, hash(vad) == WhistleVAD.modelSHA256 else { throw WhistleError.integrity }
             // The source archive and clear runtime are pinned before Apple distribution. Apple may encrypt
             // its re-signed copy, so its on-disk code is not a plaintext fingerprint input. iOS authenticates
             // the private framework when dlopen maps it, before any constructor can execute.

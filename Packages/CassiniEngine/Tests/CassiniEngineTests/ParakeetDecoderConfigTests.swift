@@ -52,7 +52,7 @@ import CassiniNotebook
     @Test func sileroConfigMatchesTheDesktopDefaults() {
         let config = SileroConfig(model: URL(fileURLWithPath: "/models/silero_vad.onnx"))
         #expect(config.model == "/models/silero_vad.onnx")
-        #expect(config.threshold == 0.18)
+        #expect(config.threshold == 0.30)
         #expect(config.minSilenceDuration == 0.5)
         #expect(config.minSpeechDuration == 0.10)
         #expect(config.windowSize == 512)

@@ -157,7 +157,7 @@ def main(arguments):
                 and manifest['minimumOS'] == pins['deploymentTarget'], 'Whistle metadata disagrees with pins')
         runtime = app / 'Frameworks/CassiniWhistleRuntime.framework/CassiniWhistleRuntime'
         require(identity(runtime.read_bytes()) == manifest['runtimeIdentity'], 'Whistle runtime identity mismatch')
-        for name in ('whistle.cact', 'silero-vad-6.2.1.onnx'):
+        for name in ('whistle.cact', 'silero-vad-6.3.onnx'):
             file, pin = app / 'Whistle' / name, pins['artifacts'][name]
             require(file.stat().st_size == pin['bytes'] and sha256(file) == pin['sha256'], 'Whistle artifact mismatch')
         require(manifest['modelSha256'] == pins['artifacts']['whistle.cact']['sha256'], 'Whistle model metadata mismatch')

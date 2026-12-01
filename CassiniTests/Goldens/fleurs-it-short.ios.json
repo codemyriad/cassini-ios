@@ -1,139 +1,134 @@
 {
-  "text" : "La parte settentrionale, conosciuta come Catena della Sentinella, vanta le montagne più alte dell'Antartide, il massiccio del Winson, che raggiunge i 4.892 metri con il monte Vinson.",
+  "text" : "La parte settentrionale, conosciuta come catena della Sentinella, vanta le montagne più alte dell'Antartide, il massiccio del Winson, che raggiunge 4.892 metri con il monte Vinson.",
   "words" : [
     {
-      "endMs" : 1420,
-      "startMs" : 1180,
+      "endMs" : 1412,
+      "startMs" : 1172,
       "text" : "La"
     },
     {
-      "endMs" : 1660,
-      "startMs" : 1420,
+      "endMs" : 1652,
+      "startMs" : 1412,
       "text" : "parte"
     },
     {
-      "endMs" : 2760,
-      "startMs" : 1660,
+      "endMs" : 2762,
+      "startMs" : 1652,
       "text" : "settentrionale,"
     },
     {
-      "endMs" : 3340,
-      "startMs" : 2780,
+      "endMs" : 3412,
+      "startMs" : 2772,
       "text" : "conosciuta"
     },
     {
-      "endMs" : 3660,
-      "startMs" : 3340,
+      "endMs" : 3652,
+      "startMs" : 3412,
       "text" : "come"
     },
     {
-      "endMs" : 4220,
-      "startMs" : 3660,
-      "text" : "Catena"
+      "endMs" : 4212,
+      "startMs" : 3652,
+      "text" : "catena"
     },
     {
-      "endMs" : 4460,
-      "startMs" : 4220,
+      "endMs" : 4452,
+      "startMs" : 4212,
       "text" : "della"
     },
     {
-      "endMs" : 5580,
-      "startMs" : 4460,
+      "endMs" : 5572,
+      "startMs" : 4452,
       "text" : "Sentinella,"
     },
     {
-      "endMs" : 6060,
-      "startMs" : 5580,
+      "endMs" : 6052,
+      "startMs" : 5572,
       "text" : "vanta"
     },
     {
-      "endMs" : 6140,
-      "startMs" : 6060,
+      "endMs" : 6212,
+      "startMs" : 6052,
       "text" : "le"
     },
     {
-      "endMs" : 6700,
-      "startMs" : 6140,
+      "endMs" : 6692,
+      "startMs" : 6212,
       "text" : "montagne"
     },
     {
-      "endMs" : 6860,
-      "startMs" : 6700,
+      "endMs" : 6852,
+      "startMs" : 6692,
       "text" : "più"
     },
     {
-      "endMs" : 7180,
-      "startMs" : 6860,
+      "endMs" : 7172,
+      "startMs" : 6852,
       "text" : "alte"
     },
     {
-      "endMs" : 8350,
-      "startMs" : 7180,
+      "endMs" : 8362,
+      "startMs" : 7172,
       "text" : "dell'Antartide,"
     },
     {
-      "endMs" : 8620,
-      "startMs" : 8380,
+      "endMs" : 8612,
+      "startMs" : 8372,
       "text" : "il"
     },
     {
-      "endMs" : 9340,
-      "startMs" : 8620,
+      "endMs" : 9252,
+      "startMs" : 8612,
       "text" : "massiccio"
     },
     {
-      "endMs" : 9580,
-      "startMs" : 9340,
+      "endMs" : 9652,
+      "startMs" : 9412,
       "text" : "del"
     },
     {
-      "endMs" : 10450,
-      "startMs" : 9580,
+      "endMs" : 10452,
+      "startMs" : 9652,
       "text" : "Winson,"
     },
     {
-      "endMs" : 10700,
-      "startMs" : 10460,
+      "endMs" : 10692,
+      "startMs" : 10452,
       "text" : "che"
     },
     {
-      "endMs" : 11260,
-      "startMs" : 10700,
+      "endMs" : 11252,
+      "startMs" : 10692,
       "text" : "raggiunge"
     },
     {
-      "endMs" : 11340,
-      "startMs" : 11260,
-      "text" : "i"
-    },
-    {
-      "endMs" : 13020,
-      "startMs" : 11420,
+      "endMs" : 13012,
+      "startMs" : 11412,
       "text" : "4.892"
     },
     {
-      "endMs" : 13420,
-      "startMs" : 13020,
+      "endMs" : 13412,
+      "startMs" : 13012,
       "text" : "metri"
     },
     {
-      "endMs" : 13500,
-      "startMs" : 13420,
+      "endMs" : 13572,
+      "startMs" : 13412,
       "text" : "con"
     },
     {
-      "endMs" : 13740,
-      "startMs" : 13500,
+      "endMs" : 13732,
+      "startMs" : 13572,
       "text" : "il"
     },
     {
-      "endMs" : 14140,
-      "startMs" : 13740,
+      "endMs" : 14132,
+      "startMs" : 13732,
       "text" : "monte"
     },
     {
       "endMs" : 14892,
-      "startMs" : 14140,
+      "startMs" : 14132,
       "text" : "Vinson."
     }
   ]

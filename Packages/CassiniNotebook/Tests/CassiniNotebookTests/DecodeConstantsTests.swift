@@ -39,7 +39,7 @@ import Testing
         #expect(IncrementalTranscript.overlapSamples == 32_000)
 
         #expect(SpeechFeed.sampleRate == 16_000)
-        #expect(SpeechFeed.threshold == 0.18)
+        #expect(SpeechFeed.threshold == 0.30)
         #expect(SpeechFeed.minSilenceSeconds == 0.5)
         #expect(SpeechFeed.minSpeechSeconds == 0.10)
         #expect(SpeechFeed.maxSpeechSeconds == 25)
@@ -59,7 +59,7 @@ import Testing
         #expect(DecodeCutting.quiet.provenance ==
                 "pieces of 20 to 28 s cut at the quietest point with 1 s of recorded context, 0.5 s synthetic tail")
         #expect(DecodeCutting.speech.provenance ==
-                "Silero VAD 0.18 speech spans, cut at the quietest point with 1 s of recorded context when longer than 28 s, 0.5 s synthetic tail")
+                "Silero VAD 0.30 speech spans, cut at the quietest point with 1 s of recorded context when longer than 28 s, 0.5 s synthetic tail")
         #expect(DecodeCutting.cutting(detectorReady: true) == .speech)
         #expect(DecodeCutting.cutting(detectorReady: false) == .quiet)
         #expect(DecodeCutting.incrementalProvenance(detectorReady: false) ==

@@ -55,19 +55,19 @@
       ]
     },
     {
-      "id": "silero-vad",
-      "sourceSha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-      "directory": "models/silero-vad/9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+      "id": "silero-vad-6.3",
+      "sourceSha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
+      "directory": "models/silero-vad-6.3/f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
       "artifacts": [
         {
           "name": "silero_vad.onnx",
-          "size": 643854,
-          "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+          "size": 2204103,
+          "sha256": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31",
           "download": {
             "name": "silero_vad.onnx.zst",
-            "size": 469349,
-            "sha256": "dad26acf8515705fed5510d847c69366cb2710681ec4f87484a2de65ca855a3c",
-            "url": "https://dist.gocassini.com/models/files/dad26acf8515705fed5510d847c69366cb2710681ec4f87484a2de65ca855a3c/silero_vad.onnx.zst"
+            "size": 1914337,
+            "sha256": "6f3f95fb26aa9f1b4418ff4f49463d6e6cf1ee0bd7a9f276ffe6d7b032435e78",
+            "url": "https://dist.gocassini.com/models/files/6f3f95fb26aa9f1b4418ff4f49463d6e6cf1ee0bd7a9f276ffe6d7b032435e78/silero_vad.onnx.zst"
           }
         }
       ]

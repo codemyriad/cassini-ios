@@ -124,7 +124,7 @@ def bundle(cache, offline=False):
     archive = fetch(cache, kind + "/libneedle.a", offline)
     fetch(cache, kind + "/needle.h", offline)
     model = fetch(cache, "whistle.cact", offline)
-    vad = fetch(cache, "silero-vad-6.2.1.onnx", offline)
+    vad = fetch(cache, "silero-vad-6.3.onnx", offline)
     framework.parent.mkdir(parents=True, exist_ok=True)
     # Stage on the same filesystem as the build products. Never leave a partial embedded bundle.
     with tempfile.TemporaryDirectory(prefix="whistle-", dir=framework.parent) as staging:
@@ -172,8 +172,8 @@ def bundle(cache, offline=False):
         resources.mkdir(exist_ok=True)
         shutil.copyfile(model, resources / "whistle.cact")
         verify(resources / "whistle.cact", PINS["artifacts"]["whistle.cact"])
-        shutil.copyfile(vad, resources / "silero-vad-6.2.1.onnx")
-        verify(resources / "silero-vad-6.2.1.onnx", PINS["artifacts"]["silero-vad-6.2.1.onnx"])
+        shutil.copyfile(vad, resources / "silero-vad-6.3.onnx")
+        verify(resources / "silero-vad-6.3.onnx", PINS["artifacts"]["silero-vad-6.3.onnx"])
         (resources / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
     fixtures = app / "WhistleTests"
     if env["CONFIGURATION"] == "Debug" or env.get("CASSINI_WHISTLE_LAB_FIXTURES") == "1":

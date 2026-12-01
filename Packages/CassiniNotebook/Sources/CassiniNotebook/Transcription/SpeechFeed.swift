@@ -24,8 +24,8 @@ public enum SpeechFeed {
         func flush()
     }
 
-    /// Below Silero's stock 0.5 so 420-500 ms acknowledgements are not missed.
-    public static let threshold: Float = 0.18
+    /// Below Silero's stock 0.5 so short acknowledgements are not missed, while staying above v6.3's DC transient peak.
+    public static let threshold: Float = 0.30
     public static let minSilenceSeconds: Float = 0.5
     public static let minSpeechSeconds: Float = 0.10
     public static let maxSpeechSeconds: Float = 25

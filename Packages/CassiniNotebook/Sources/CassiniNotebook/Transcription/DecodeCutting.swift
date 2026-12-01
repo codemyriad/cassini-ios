@@ -17,7 +17,7 @@ public enum DecodeCutting: String, CaseIterable, Hashable, Sendable {
         case .whole: "whole recording"
         case .fixed: "15 s windows, 0.5 s overlap, seams aligned by word"
         case .quiet: "pieces of 20 to 28 s cut at the quietest point with 1 s of recorded context, 0.5 s synthetic tail"
-        case .speech: "Silero VAD 0.18 speech spans, cut at the quietest point with 1 s of recorded context when longer than 28 s, 0.5 s synthetic tail"
+        case .speech: "Silero VAD 0.30 speech spans, cut at the quietest point with 1 s of recorded context when longer than 28 s, 0.5 s synthetic tail"
         }
     }
 

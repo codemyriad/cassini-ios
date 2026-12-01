@@ -301,11 +301,15 @@ final class WhistleRecordingAdapterTests: XCTestCase {
         for _ in 0..<3 { try output.write(from: repeatBlock) }
     }
 
-    func testSharedDCRecordingsKeepTheExactDesktopSixBoundaries() async throws {
+    func testSharedDCRecordingsKeepTheExactDesktopEightBoundaries() async throws {
         guard let folder = ProcessInfo.processInfo.environment["CASSINI_WHISTLE_DC"] else {
             throw XCTSkip("separate mandatory Whistle DC gate supplies the shared vector folder")
         }
-        let expected = [[105984,189440], [347648,367616], [371200,413184], [416256,458240], [504320,544256], [547328,589312]]
+        // Wave 0 Silero VAD v6.3 goldens (cassini-ux 59c194f, vectors/dc/whistle-reference/v1/pipeline-outputs.json).
+        let expected = [
+            [16384, 57856], [61952, 92160], [95744, 198656], [240128, 281600],
+            [285696, 315904], [319488, 458240], [461824, 492544], [495616, 598528],
+        ]
         for name in ["dc-quiet-jfk-v1.wav", "dc-quiet-jfk-v1-control.wav"] {
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name)
             let result = try await transcriber().transcribe(.init(url: url, language: "", allowDownload: false)) { _ in }

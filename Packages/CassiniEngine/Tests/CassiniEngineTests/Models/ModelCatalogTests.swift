@@ -88,10 +88,10 @@ import CassiniNotebook
 
     // ports: ModelCatalogTest#theDetectorAndSpeakerModelsLiveInTheirOwnDirectories
     @Test func theDetectorAndSpeakerModelsLiveInTheirOwnDirectories() {
-        #expect(ModelCatalog.vad.directory == "models/silero-vad/\(ModelCatalog.sileroVad.sha256)")
-        #expect(ModelCatalog.vad.sourceSha256 == "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6")
+        #expect(ModelCatalog.vad.directory == "models/silero-vad-6.3/\(ModelCatalog.sileroVad.sha256)")
+        #expect(ModelCatalog.vad.sourceSha256 == "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31")
         #expect(ModelCatalog.sileroVad.name == "silero_vad.onnx")
-        #expect(ModelCatalog.sileroVad.size == 643_854)
+        #expect(ModelCatalog.sileroVad.size == 2_204_103)
         let diarizer = "47c221ea9b4d4e7f6c108bd098e769bc706cdc986c29f6133c93cae335fe6779"
         #expect(ModelCatalog.diarization.directory == "models/nemotron-3-diarization-int8/\(diarizer)")
         #expect(ModelCatalog.diarizationModel.sha256 == diarizer)
