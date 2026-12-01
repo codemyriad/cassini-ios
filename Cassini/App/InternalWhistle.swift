@@ -75,7 +75,7 @@ enum InternalWhistle {
                     guard let pointer = buffer.floatChannelData?.pointee, buffer.frameLength > 0 else { throw WhistleError.invalidInput }
                     let source = Array(UnsafeBufferPointer(start: pointer, count: Int(buffer.frameLength)))
                     let pcm = (0..<240128).map { source[$0 % source.count] }
-                    let vad = try WhistleVAD(model: resources.appendingPathComponent("Whistle/silero-vad-6.2.1.onnx"))
+                    let vad = try WhistleVAD(model: resources.appendingPathComponent("Whistle/silero-vad-6.3.onnx"))
                     var first: WhistleResult?
                     for _ in 0..<10 {
                         try Task.checkCancellation()

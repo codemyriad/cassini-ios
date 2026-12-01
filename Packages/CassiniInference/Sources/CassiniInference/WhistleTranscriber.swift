@@ -31,7 +31,7 @@ struct WhistleSessionBackend: Sendable {
     static let live = WhistleSessionBackend(
         makeVAD: { bundle in
             guard let root = bundle.resourceURL?.appendingPathComponent("Whistle") else { throw WhistleError.unavailable }
-            let detector = try WhistleVAD(model: root.appendingPathComponent("silero-vad-6.2.1.onnx"))
+            let detector = try WhistleVAD(model: root.appendingPathComponent("silero-vad-6.3.onnx"))
             return VADHandle(
                 probability: { try detector.probability($0) },
                 state: { detector.state },
@@ -94,7 +94,7 @@ public struct WhistleTranscriber: Transcribing {
     }
     public var recognizer: SpeechRecognizer { .whistle }
     public var assetInstallBytes: Int64 { 0 }
-    private static let segmentationID = "desktop-whistle-fir97-hpf100-silero6.2.1-ort1.27.1-gate-v2"
+    private static let segmentationID = "desktop-whistle-fir97-hpf100-silero6.3-ort1.27.1-gate-v2"
     public func segmentation() async -> String? { Self.segmentationID }
     public func speechLanguages() async -> [SpeechLanguage] { [] }
     public func runLanguage(requested: String) async -> String? { nil }

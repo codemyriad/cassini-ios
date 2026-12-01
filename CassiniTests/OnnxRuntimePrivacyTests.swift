@@ -39,7 +39,7 @@ final class OnnxRuntimePrivacyTests: XCTestCase {
     }
 
     func testWhistleVADAndRuntimePreserveTelemetryAndCAPIOptOut() async throws {
-        let vadModel = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("Whistle/silero-vad-6.2.1.onnx"))
+        let vadModel = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("Whistle/silero-vad-6.3.onnx"))
         for initial in [String?.none, "0"] {
             if let initial { setenv(OnnxRuntimePrivacy.environmentKey, initial, 1) }
             else { unsetenv(OnnxRuntimePrivacy.environmentKey) }
@@ -66,7 +66,7 @@ final class OnnxRuntimePrivacyTests: XCTestCase {
 
     func testBothEngineOrdersKeepTelemetryOptOut() async throws {
         try XCTSkipUnless(SherpaRuntime.isLinked, "built without the native runtime")
-        let vadModel = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("Whistle/silero-vad-6.2.1.onnx"))
+        let vadModel = try XCTUnwrap(Bundle.main.resourceURL?.appendingPathComponent("Whistle/silero-vad-6.3.onnx"))
         let missing = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString).onnx")
 
         // Order 1: Sherpa first, then Whistle.

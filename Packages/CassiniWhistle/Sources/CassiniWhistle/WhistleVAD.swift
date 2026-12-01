@@ -6,7 +6,7 @@ import CassiniNotebook
 /// D11.1 model with the application's existing, pinned iOS CPU runtime. One inference task owns this instance.
 /// The ONNX runtime differs from desktop; exact whole-pipeline fixture parity is required for the internal path.
 public final class WhistleVAD {
-    public static let modelSHA256 = "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"
+    public static let modelSHA256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
     private let detector: OpaquePointer
     private var filter = SpeechInputFilter()
     public init(model: URL) throws {

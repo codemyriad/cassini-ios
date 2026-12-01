@@ -3,13 +3,13 @@ import Testing
 @testable import CassiniEngine
 import CassiniNotebook
 
-/// The model host's manifest against the compiled pins (Android's DistManifestTest). `manifest-2026-11-10.json` is the
+/// The model host's manifest against the compiled pins (Android's DistManifestTest). `manifest-2026-12-01.json` is the
 /// published manifest of that day, byte for byte: every model of the catalog must
 /// resolve in it, and any change to a pinned pair or file must refuse the download with PIN_UNAVAILABLE, never with
 /// File check failed (no file was checked) and never with a Retry that cannot help.
 @Suite struct DistManifestTests {
     private static let published: Data = {
-        let url = Bundle.module.url(forResource: "manifest-2026-11-10", withExtension: "json", subdirectory: "model-host")!
+        let url = Bundle.module.url(forResource: "manifest-2026-12-01", withExtension: "json", subdirectory: "model-host")!
         return try! Data(contentsOf: url)
     }()
 
@@ -87,19 +87,19 @@ import CassiniNotebook
     // ports: DistManifestTest#aPairTheManifestNoLongerListsIsNotDownloaded
     @Test func aPairTheManifestNoLongerListsIsNotDownloaded() throws {
         // A newer export under the same id: the app keeps its pinned source hash and refuses; there is no "latest".
-        let newer = edited { Self.model(&$0, "silero-vad") { $0["source_sha256"] = String(repeating: "0", count: 64) } }
+        let newer = edited { Self.model(&$0, "silero-vad-6.3") { $0["source_sha256"] = String(repeating: "0", count: 64) } }
         let error = refusal(newer, ModelCatalog.vad)
         #expect(error?.failure == .download(.pinUnavailable))
-        #expect(error?.message.contains("does not list silero-vad@") == true)
+        #expect(error?.message.contains("does not list silero-vad-6.3@") == true)
         let gone = edited { json in
-            json["models"] = (json["models"] as! [[String: Any]]).filter { $0["id"] as? String != "silero-vad" }
+            json["models"] = (json["models"] as! [[String: Any]]).filter { $0["id"] as? String != "silero-vad-6.3" }
         }
         refused(gone, ModelCatalog.vad)
         // Other models are not affected.
         _ = try DistManifest.parse(gone).urls(ModelCatalog.parakeet)
         // Two rows with the pinned pair are not one pin either.
         let twice = edited { json in
-            let row = (json["models"] as! [[String: Any]]).first { $0["id"] as? String == "silero-vad" }!
+            let row = (json["models"] as! [[String: Any]]).first { $0["id"] as? String == "silero-vad-6.3" }!
             json["models"] = (json["models"] as! [[String: Any]]) + [row]
         }
         refused(twice, ModelCatalog.vad)
@@ -139,7 +139,7 @@ import CassiniNotebook
         refused(otherArtifact, ModelCatalog.parakeet)
         func extra(required: Bool) -> Data {
             edited { json in
-                Self.model(&json, "silero-vad") { row in
+                Self.model(&json, "silero-vad-6.3") { row in
                     row["files"] = (row["files"] as! [[String: Any]])
                         + [["path": "extra.onnx", "artifact": "models/files/x/extra.onnx.zst", "required": required]]
                 }

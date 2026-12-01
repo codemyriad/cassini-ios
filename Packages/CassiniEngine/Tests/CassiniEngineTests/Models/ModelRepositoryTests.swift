@@ -59,7 +59,7 @@ import CassiniNotebook
         #expect(repo.status == status)
         #expect(await !repo.consented())
         #expect(repo.plan().parts == ModelPart.allCases)
-        #expect(repo.plan().totalMebibytes == 528)
+        #expect(repo.plan().totalMebibytes == 538)
     }
 
     // ports: ModelRepositoryTest#markerFilesDecideReadiness (iOS: the revision directories, with their notices)
@@ -241,7 +241,8 @@ import CassiniNotebook
             models.appendingPathComponent("speaker-models"), models.appendingPathComponent("stray.txt"),
             models.appendingPathComponent("models/whistle"),
             models.appendingPathComponent("models/silero-vad/\(String(repeating: "0", count: 64))"),
-            models.appendingPathComponent("models/silero-vad/.\(String(repeating: "0", count: 64)).staging"),
+            models.appendingPathComponent("models/silero-vad-6.3/\(String(repeating: "0", count: 64))"),
+            models.appendingPathComponent("models/silero-vad-6.3/.\(String(repeating: "0", count: 64)).staging"),
             models.appendingPathComponent("models/nemotron-3-diarization-int8/.remove-\(UUID().uuidString)"),
         ]
         for url in gone { try manager.createDirectory(at: url, withIntermediateDirectories: true) }
