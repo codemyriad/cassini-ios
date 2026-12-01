@@ -218,7 +218,7 @@ summary() {
     # Only a run that got as far as the host lock shuts the clones down. One that stopped before (a missing runtime,
     # a package-only `changed`, a lock it did not get) booted nothing, and its shutdown would hit the clones another
     # run of this worktree is testing on, or the iPhones kept booted for the next run.
-    if [ "$keep_sims" = "0" ] && [ "$heavy_started" = 1 ]; then shutdown_clones; fi
+    if [ "$keep_sims" = "0" ] && [ "$heavy_started" = 1 ]; then shutdown_clones || true; fi
     post_status "$rc"
     release_heavy_lock
 }
@@ -559,9 +559,28 @@ our_clones() {
 }
 
 shutdown_clones() {
-    our_clones | while read -r udid state _; do
-        [ "$state" = "Booted" ] && xcrun simctl shutdown "$udid" 2>/dev/null || true
-    done
+    local list udid state name rc=0
+    list=$(our_clones) || return 1
+    while read -r udid state name; do
+        [ -n "$udid" ] || continue
+        if [ "$state" = "Booted" ]; then
+            if ! xcrun simctl shutdown "$udid" 2>/dev/null; then
+                echo "  warning: could not shut down simulator $name ($udid)" >&2
+                rc=1
+            fi
+        fi
+    done <<< "$list"
+    [ $rc -eq 0 ] || return 1
+    # Confirm no clone of this worktree remains Booted before callers rely on zero-simulator state.
+    list=$(our_clones) || return 1
+    while read -r udid state name; do
+        [ -n "$udid" ] || continue
+        if [ "$state" = "Booted" ]; then
+            echo "  warning: simulator $name ($udid) remained Booted after shutdown" >&2
+            rc=1
+        fi
+    done <<< "$list"
+    return $rc
 }
 
 delete_clones() {
@@ -1331,12 +1350,6 @@ run_ios18_leg() {
         args+=("$a")
     done
     envs=(CASSINI_RUNTIME="$ios18_runtime" CASSINI_KEEP_SIMS=0)
-    # Preserve CASSINI_IOS_LOCK_HELD=1 when an outer caller (e.g. screenshots.sh) holds the lock;
-    # when this script owns the lock itself, release it after shutting down default-runtime clones
-    # so queued host waiters (e.g. cassini-mac builds on scw32) can run before the iOS 18 leg.
-    if [ -z "$lock_pid" ]; then
-        envs+=(CASSINI_IOS_LOCK_HELD=1)
-    fi
     # On a runtime with Apple speech (the leg run on iOS 26 today), every launch gets the iOS 18 facts and the UI
     # tests expect what iOS 18 shows (CassiniUITests/DeviceUnderTest.swift), so the iOS 18 side of each test runs.
     [ "${ios18_tag%%.*}" -lt 26 ] || envs+=(TEST_RUNNER_CASSINI_IOS18_FACTS=1)
@@ -1359,8 +1372,21 @@ run_ios18_leg() {
             fi
         fi
     fi
-    shutdown_clones
-    [ -z "$lock_pid" ] || release_heavy_lock
+    # When this script owns the host lock, release it only after confirming every clone of this
+    # worktree has shut down so queued waiters (e.g. cassini-mac builds on scw32) never overlap
+    # a still-booted simulator. If shutdown fails or an outer caller owns the lock, retain it
+    # and pass CASSINI_IOS_LOCK_HELD=1 so prebuilt does not deadlock.
+    if [ -n "$lock_pid" ]; then
+        if shutdown_clones; then
+            release_heavy_lock
+        else
+            echo "  retaining host lock across iOS $ios18_tag leg: not all clones confirmed shut down" >&2
+            envs+=(CASSINI_IOS_LOCK_HELD=1)
+        fi
+    else
+        shutdown_clones || true
+        envs+=(CASSINI_IOS_LOCK_HELD=1)
+    fi
     step_start "iOS $ios18_tag leg ($ios18_mode)"
     rm -f "$leg_logs/leg-counts"
     # The device types follow the leg's runtime, whatever the default leg was given.

@@ -188,6 +188,89 @@ read -r finish
                 for stream in (p.stdin, p.stdout, p.stderr):
                     stream.close()
 
+    def test_ios18_leg_retains_host_lock_when_clone_shutdown_fails_and_releases_when_confirmed(self):
+        for mode in ("shutdown-fails", "remains-booted", "shutdown-succeeds"):
+            with self.subTest(mode=mode):
+                case_dir = self.root / mode
+                case_dir.mkdir()
+                fake_root = case_dir / "repo"
+                (fake_root / "scripts").mkdir(parents=True)
+                derived = case_dir / "derived"
+                (derived / "test-logs-ios18").mkdir(parents=True)
+                smoke_list = case_dir / "smoke.txt"
+                smoke_list.write_text("SmokeTests\n")
+                lock = case_dir / ".cassini-heavy.lock"
+                marker = case_dir / "prebuilt-check.txt"
+                check_script = case_dir / "check_prebuilt.py"
+                check_script.write_text(
+                    "import fcntl, os, pathlib, sys\n"
+                    "lock_path, marker_path, leg_counts_path = sys.argv[1:4]\n"
+                    "with open(lock_path, 'a+') as handle:\n"
+                    "    locked = False\n"
+                    "    try:\n"
+                    "        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                    "        fcntl.flock(handle, fcntl.LOCK_UN)\n"
+                    "    except BlockingIOError:\n"
+                    "        locked = True\n"
+                    "held = os.environ.get('CASSINI_IOS_LOCK_HELD', '')\n"
+                    "pathlib.Path(marker_path).write_text(f'held={held}\\nlocked={locked}\\n')\n"
+                    "pathlib.Path(leg_counts_path).write_text('iOS 18.2 hosted 1/1\\n')\n"
+                )
+                # Stub test.sh so prebuilt records CASSINI_IOS_LOCK_HELD and whether the flock is still held.
+                (fake_root / "scripts" / "test.sh").write_text(
+                    "#!/bin/bash\n"
+                    f"exec {shlex.quote(sys.executable)} {shlex.quote(str(check_script))} "
+                    f"{shlex.quote(str(lock))} {shlex.quote(str(marker))} "
+                    f"{shlex.quote(str(derived / 'test-logs-ios18' / 'leg-counts'))}\n"
+                )
+                (fake_root / "scripts" / "test.sh").chmod(0o755)
+                state_file = case_dir / "clone-state.txt"
+                state_file.write_text("Booted\n")
+                # Fake xcrun simctl shutdown behavior per mode.
+                if mode == "shutdown-fails":
+                    xcrun_fn = 'xcrun() { return 1; }'
+                elif mode == "remains-booted":
+                    xcrun_fn = 'xcrun() { return 0; }'
+                else:
+                    xcrun_fn = f'xcrun() {{ echo Shutdown > {str(state_file)!r}; return 0; }}'
+                code = f'''set -euo pipefail
+root={str(fake_root)!r}
+real_root={str(ROOT)!r}
+derived={str(derived)!r}
+heavy_lock={str(lock)!r}
+lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
+ios18_mode=smoke; ios18_runtime=18.2; ios18_tag=18; ios18_smoke_list={str(smoke_list)!r}
+extra=()
+leg_counts=""
+die() {{ echo "$*" >&2; exit 1; }}
+step_start() {{ :; }}
+step_end() {{ :; }}
+our_clones() {{ echo "UDID-1 $(cat {str(state_file)!r}) ts-wt-iphone-1"; }}
+{xcrun_fn}
+{function("take_heavy_lock").replace('"$root/scripts/test-events.py"', '"$real_root/scripts/test-events.py"')}
+{function("release_heavy_lock")}
+{function("shutdown_clones")}
+{function("ios18_leg_text")}
+{function("run_ios18_leg")}
+trap release_heavy_lock EXIT
+take_heavy_lock
+run_ios18_leg
+'''
+                env = dict(os.environ, TMPDIR=str(case_dir))
+                env.pop("CASSINI_IOS_LOCK_HELD", None)
+                env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+                result = subprocess.run(["/bin/bash", "-c", code], env=env, text=True,
+                                        capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                recorded = marker.read_text()
+                if mode == "shutdown-succeeds":
+                    self.assertIn("held=\n", recorded)
+                    self.assertIn("locked=False\n", recorded)
+                else:
+                    self.assertIn("held=1\n", recorded)
+                    self.assertIn("locked=True\n", recorded)
+                    self.assertIn("retaining host lock across iOS 18 leg", result.stderr)
+
     def test_ios_lockf_callers_use_the_same_reentrancy_marker(self):
         for name in ("screenshots.sh", "sherpa-bench.sh", "speaker-smoke.sh"):
             text = (ROOT / "scripts" / name).read_text()
