@@ -68,11 +68,17 @@ import Testing
     }
 
     @Test func appInfoPlistDeclaresIphoneAndIpadMicrophoneUsageDescriptions() throws {
-        let info = try #require(Bundle.main.infoDictionary)
-        let phone = try #require(info["NSMicrophoneUsageDescription"] as? String)
-        let pad = try #require(info["NSMicrophoneUsageDescription~ipad"] as? String)
+        // `Bundle.main.infoDictionary` is pre-filtered by Foundation for the current device idiom
+        // (stripping `~ipad` keys on iPhone), so read the bundle's raw `Info.plist` to verify both
+        // device-specific keys are compiled into the app bundle.
+        let url = try #require(Bundle.main.url(forResource: "Info", withExtension: "plist"))
+        let raw = try #require(NSDictionary(contentsOf: url) as? [String: Any])
+        let phone = try #require(raw["NSMicrophoneUsageDescription"] as? String)
+        let pad = try #require(raw["NSMicrophoneUsageDescription~ipad"] as? String)
         #expect(phone == "For what you say. It’s transcribed on this iPhone.")
         #expect(pad == "For what you say. It’s transcribed on this iPad.")
+        let resolved = try #require(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
+        #expect(resolved == phone || resolved == pad)
     }
 
     /// The label a Cassini document export writes for passages without a speaker (the Export table's) is the one the
