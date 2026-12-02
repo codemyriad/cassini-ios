@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "firstRun.hero.subtitle.ipad": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.hero.subtitle.ipad.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.hero.subtitle.ipad.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "firstRun.hero.subtitle.iphone": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.hero.subtitle.iphone.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.hero.subtitle.iphone.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "firstRun.hero.title": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.hero.title.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.hero.title.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128,7 +128,7 @@
       }
     },
     "firstRun.privacy.backups.ios": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.privacy.backups.ios.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.privacy.backups.ios.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -170,7 +170,7 @@
       }
     },
     "firstRun.privacy.ipad": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.privacy.ipad.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.privacy.ipad.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -212,7 +212,7 @@
       }
     },
     "firstRun.privacy.iphone": {
-      "comment": "Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b, firstRun.privacy.iphone.",
+      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, firstRun.privacy.iphone.",
       "extractionState": "manual",
       "localizations": {
         "en": {

@@ -31,7 +31,9 @@
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Cassini uses the microphone to save recordings on your device.</string>
+	<string>For what you say. It’s transcribed on this iPhone.</string>
+	<key>NSMicrophoneUsageDescription~ipad</key>
+	<string>For what you say. It’s transcribed on this iPad.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Cassini transcribes your recordings on this device.</string>
 	<key>NSSupportsLiveActivities</key>

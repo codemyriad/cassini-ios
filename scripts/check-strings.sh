@@ -35,10 +35,10 @@ while IFS= read -r file; do sources+=("$file"); done < <(find "$root/Cassini" "$
 xcrun xcstringstool extract --modern-localizable-strings --SwiftUI "${sources[@]}" --output-directory "$work" > /dev/null
 plutil -convert json -o "$work/Info.json" "$root/Cassini/Resources/Info.plist"
 
-/usr/bin/python3 -I - "$root/Cassini/Resources/Strings" "$work" "$root/Cassini/Resources/InfoPlist.xcstrings" "$work/Info.json" <<'PY'
+/usr/bin/python3 -I - "$root/Cassini/Resources/Strings" "$work" "$root/Cassini/Resources/InfoPlist.xcstrings" "$work/Info.json" "$root/contracts/wave5-strings/strings.json" <<'PY'
 import glob, json, os, re, sys
 
-tables_dir, extracted_dir, info_catalog, info_plist = sys.argv[1:5]
+tables_dir, extracted_dir, info_catalog, info_plist, shared_catalog = sys.argv[1:6]
 problems = []
 
 # The CLDR plural categories of each language's integers (CLDR 46). Italian, Spanish and Portuguese gained `many` for
@@ -144,7 +144,7 @@ with open(info_catalog) as f:
     info_keys = json.load(f)["strings"]
 with open(info_plist) as f:
     info = json.load(f)
-for key in sorted(k for k in info if k.endswith("UsageDescription")):
+for key in sorted(k for k in info if k.split("~", 1)[0].endswith("UsageDescription")):
     if key not in info_keys:
         problems.append(f"InfoPlist: the usage description {key} is not translated")
 for key, entry in sorted(info_keys.items()):
@@ -154,6 +154,26 @@ for key, entry in sorted(info_keys.items()):
     elif english != info[key]:
         problems.append(f"InfoPlist: {key}'s English “{english}” is not Info.plist's “{info[key]}”")
     check_entry(f"InfoPlist: {key}", english or key, entry)
+
+with open(shared_catalog) as f:
+    shared_by_id = {e["id"]: e for e in json.load(f)["entries"]}
+for plist_key, catalog_id in (
+    ("NSMicrophoneUsageDescription", "permissionPrompt.microphone.iphone"),
+    ("NSMicrophoneUsageDescription~ipad", "permissionPrompt.microphone.ipad"),
+):
+    shared_entry = shared_by_id.get(catalog_id)
+    if not shared_entry:
+        problems.append(f"InfoPlist: {catalog_id} missing from shared catalog")
+        continue
+    if shared_entry.get("status") != "drawn":
+        problems.append(f"InfoPlist: {catalog_id} status is {shared_entry.get('status')!r}, expected 'drawn'")
+    entry = info_keys.get(plist_key, {})
+    locs = entry.get("localizations", {})
+    expected_by_lang = {"en": shared_entry["en"], **{lang: shared_entry["l10n"][lang]["text"] for lang in LANGUAGES}}
+    for lang, expected_value in sorted(expected_by_lang.items()):
+        actual_value = locs.get(lang, {}).get("stringUnit", {}).get("value")
+        if actual_value != expected_value:
+            problems.append(f"InfoPlist: {plist_key} [{lang}] “{actual_value}” != {catalog_id} “{expected_value}”")
 
 for problem in problems:
     print(problem, file=sys.stderr)
