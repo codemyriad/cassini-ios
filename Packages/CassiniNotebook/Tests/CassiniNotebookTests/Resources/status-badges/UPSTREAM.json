@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "e709094d283434fa59428544e0065e8deb49967b",
+  "commit": "b375acb240b90eeb859f59360cebf9802986de4c",
   "sha256": {
     "contract/LIBRARY-RULES.md": "1525db1ac89d2bf4cbe6ca8c1d2bf8d912bed4011b827ab2bda832c4a18465ea",
     "contract/STATUS-BADGES.md": "ea4ff3050d91db4dd1e3297c3f49ce2df7741e980e29be58e824ef113f04c405",
     "strings/GLOSSARY.md": "45535ca123f63bbe607a27631f77fd1ccff38a533f450e16c946ff6530ec53b6",
-    "strings/strings.json": "8272be2e315ff8cb6435b2eb6fba6568ecb11ee84975ff19fcb9bbaaf715a7fb",
+    "strings/strings.json": "649d860a8641a5eccd543366d3733bc04fdcf767f5f0f66234bb501b782c1e0b",
     "vectors/format/README.md": "5553164d7879240803eb43aea7772ad45bb2698afdffc5d5ce929ea0ac2cc8bd",
     "vectors/format/format-vectors.json": "e418d48c7e551a90756699f42e939c7dd918f444deb302e4410af312afc32279",
     "vectors/library-vectors/README.md": "010610a30ae6604b9030217899288e902319ce55c8ec7cdb62999309d270812e",

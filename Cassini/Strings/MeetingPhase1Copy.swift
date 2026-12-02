@@ -1,4 +1,4 @@
-// Generated from cassini-ux e709094d283434fa59428544e0065e8deb49967b; do not edit.
+// Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c; do not edit.
 import Foundation
 
 /// Shared Phase 1 meeting and speaker copy, resolved using the current app language.

@@ -239,8 +239,9 @@ TestFlight still need.
   voices page keeps guided **Add voice** enrollment (`PrivateVoices/Enrollment`, excluded from Library and ZIP exports)
   as an iOS extra; row playback, sample counts and Ready labels are removed. Download consent is a full-screen modal
   with a source-only detail page; standalone downloads retain **Download** and speakers-only jobs retain **Download and
-  identify speakers**. Shared strings are pinned to `cassini-ux` `e709094d283434fa59428544e0065e8deb49967b` across all
-  six languages ([shared-strings-pin.md](docs/shared-strings-pin.md)). Pending L-68 permission prompts are not adopted.
+  identify speakers**. Shared strings are pinned to `cassini-ux` `b375acb240b90eeb859f59360cebf9802986de4c` across all
+  six languages ([shared-strings-pin.md](docs/shared-strings-pin.md)), including the approved L-68 microphone permission
+  prompts (`NSMicrophoneUsageDescription` and `NSMicrophoneUsageDescription~ipad`).
 - **Engines and thresholds.** D78 starts with bundled Whistle and promotes Parakeet Ultra after its pinned files
   are verified. Parakeet needs a device that reports at least 3.25 GiB of physical RAM (every 4 GB device and no 3 GB
   one; Android asks for 4,000,000,000 bytes, which the 4 GB iPhone 12 and 13 do not report) and the normal runtime

@@ -33,10 +33,52 @@ import Testing
     func eachLanguageHasItsOwnWords(language: String) throws {
         let bundle = try Self.bundle(language)
         #expect(bundle.localizedString(forKey: "Settings", value: nil, table: "Settings") != "Settings")
-        for key in ["NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"] {
-            let prompt = bundle.localizedString(forKey: key, value: nil, table: "InfoPlist")
-            #expect(prompt != key && prompt.contains("Cassini"), "\(language) \(key): \(prompt)")
-        }
+        let speechPrompt = bundle.localizedString(forKey: "NSSpeechRecognitionUsageDescription", value: nil, table: "InfoPlist")
+        #expect(speechPrompt != "NSSpeechRecognitionUsageDescription" && speechPrompt.contains("Cassini"),
+                "\(language) NSSpeechRecognitionUsageDescription: \(speechPrompt)")
+    }
+
+    /// L-68 (`D-1095`, `D105.1`): microphone permission prompt lines match `permissionPrompt.microphone.iphone`
+    /// (`NSMicrophoneUsageDescription`) and `permissionPrompt.microphone.ipad` (`NSMicrophoneUsageDescription~ipad`)
+    /// verbatim across all six languages, and both keys are present in the app bundle's `Info.plist`.
+    @Test(arguments: languages)
+    func microphonePermissionPromptsMatchSharedCatalogInAllSixLanguages(language: String) throws {
+        let expectedPhone: [String: String] = [
+            "en": "For what you say. It’s transcribed on this iPhone.",
+            "it": "Per quello che dici. Viene trascritto su questo iPhone.",
+            "fr": "Pour ce que vous dites. C’est transcrit sur cet iPhone.",
+            "es": "Para lo que dices. Se transcribe en este iPhone.",
+            "pt-BR": "Para o que você diz. É transcrito neste iPhone.",
+            "pt-PT": "Para o que diz. É transcrito neste iPhone.",
+        ]
+        let expectedPad: [String: String] = [
+            "en": "For what you say. It’s transcribed on this iPad.",
+            "it": "Per quello che dici. Viene trascritto su questo iPad.",
+            "fr": "Pour ce que vous dites. C’est transcrit sur cet iPad.",
+            "es": "Para lo que dices. Se transcribe en este iPad.",
+            "pt-BR": "Para o que você diz. É transcrito neste iPad.",
+            "pt-PT": "Para o que diz. É transcrito neste iPad.",
+        ]
+        let bundle = try Self.bundle(language)
+        let phone = bundle.localizedString(forKey: "NSMicrophoneUsageDescription", value: nil, table: "InfoPlist")
+        let pad = bundle.localizedString(forKey: "NSMicrophoneUsageDescription~ipad", value: nil, table: "InfoPlist")
+        #expect(phone == expectedPhone[language], "\(language) NSMicrophoneUsageDescription: \(phone)")
+        #expect(pad == expectedPad[language], "\(language) NSMicrophoneUsageDescription~ipad: \(pad)")
+        #expect(!phone.isEmpty && !pad.isEmpty)
+    }
+
+    @Test func appInfoPlistDeclaresIphoneAndIpadMicrophoneUsageDescriptions() throws {
+        // `Bundle.main.infoDictionary` is pre-filtered by Foundation for the current device idiom
+        // (stripping `~ipad` keys on iPhone), so read the bundle's raw `Info.plist` to verify both
+        // device-specific keys are compiled into the app bundle.
+        let url = try #require(Bundle.main.url(forResource: "Info", withExtension: "plist"))
+        let raw = try #require(NSDictionary(contentsOf: url) as? [String: Any])
+        let phone = try #require(raw["NSMicrophoneUsageDescription"] as? String)
+        let pad = try #require(raw["NSMicrophoneUsageDescription~ipad"] as? String)
+        #expect(phone == "For what you say. It’s transcribed on this iPhone.")
+        #expect(pad == "For what you say. It’s transcribed on this iPad.")
+        let resolved = try #require(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
+        #expect(resolved == phone || resolved == pad)
     }
 
     /// The label a Cassini document export writes for passages without a speaker (the Export table's) is the one the

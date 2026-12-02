@@ -2,43 +2,85 @@
   "sourceLanguage": "en",
   "strings": {
     "NSMicrophoneUsageDescription": {
-      "comment": "The microphone permission prompt",
+      "comment": "From cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, permissionPrompt.microphone.iphone (L-68, D-1095).",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cassini uses the microphone to save recordings on your device."
+            "value": "For what you say. It’s transcribed on this iPhone."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cassini usa el micrófono para guardar grabaciones en tu dispositivo."
+            "value": "Para lo que dices. Se transcribe en este iPhone."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cassini utilise le microphone pour créer des enregistrements sur votre appareil."
+            "value": "Pour ce que vous dites. C’est transcrit sur cet iPhone."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cassini usa il microfono per salvare le registrazioni sul tuo dispositivo."
+            "value": "Per quello che dici. Viene trascritto su questo iPhone."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Cassini usa o microfone para salvar gravações no seu dispositivo."
+            "value": "Para o que você diz. É transcrito neste iPhone."
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Cassini usa o microfone para guardar gravações no seu dispositivo."
+            "value": "Para o que diz. É transcrito neste iPhone."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription~ipad": {
+      "comment": "From cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, permissionPrompt.microphone.ipad (L-68, D-1095).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For what you say. It’s transcribed on this iPad."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para lo que dices. Se transcribe en este iPad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour ce que vous dites. C’est transcrit sur cet iPad."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per quello che dici. Viene trascritto su questo iPad."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para o que você diz. É transcrito neste iPad."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para o que diz. É transcrito neste iPad."
           }
         }
       }
