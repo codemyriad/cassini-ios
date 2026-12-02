@@ -39,8 +39,10 @@ on:
       - 'scripts/test-ci-runner-selection.py'
       - 'scripts/pr-shots*'
       - 'scripts/screenshot-manifest.py'
+      - 'scripts/screenshot-refresh.sh'
       - 'scripts/screenshots.sh'
       - 'scripts/test-pr-shots-local.py'
+      - 'scripts/test-screenshot-refresh.py'
       - 'scripts/*status-badge*.py'
       - 'scripts/*meeting-strings*.py'
       - 'scripts/*library-strings*.py'
@@ -54,7 +56,10 @@ on:
       - 'scripts/*testflight*'
       - 'scripts/*devicefarm-qualify.py'
       - 'scripts/launchd/**'
+      - '.github/actions/screenshot-refresh-setup/**'
+      - '.github/screenshot-refresh/**'
       - '.github/workflows/daily-testflight.yml'
+      - '.github/workflows/screenshot-refresh.yml'
       - '.github/workflows/simulator-gate.yml'
       - '.github/actionlint.yaml'
       - '.github/workflows/ci.yml'
@@ -121,6 +126,7 @@ jobs:
           python3 Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/vectors/states/verify.py
           python3 Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/vectors/states/test_contract.py
           python3 scripts/test-ci-runner-selection.py
+          python3 scripts/test-screenshot-refresh.py
           python3 scripts/test-daily-testflight.py
           python3 scripts/test-testflight-archive.py
           python3 scripts/test-test-events.py

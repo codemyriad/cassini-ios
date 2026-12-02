@@ -1,0 +1,22 @@
+name: Screenshot refresh setup
+description: Select pinned Xcode 27.0 and verify the simulator toolchain on the self-hosted Mac runner.
+runs:
+  using: composite
+  steps:
+    - name: Verify Xcode 27.0 and simulator toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        developer_dir="${DEVELOPER_DIR:-/Applications/Xcode_27.0.app/Contents/Developer}"
+        if [ ! -d "$developer_dir" ]; then
+          echo "::error::Xcode 27.0 is not installed at $developer_dir"
+          ls -d /Applications/Xcode* || true
+          exit 1
+        fi
+        printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
+        printf 'CASSINI_LOCK_MINUTES=%s\n' "${CASSINI_LOCK_MINUTES:-90}" >> "$GITHUB_ENV"
+        printf 'CASSINI_KEEP_SIMS=%s\n' "${CASSINI_KEEP_SIMS:-0}" >> "$GITHUB_ENV"
+        export DEVELOPER_DIR="$developer_dir"
+        command -v xcodegen
+        xcodebuild -version
+        xcrun simctl list runtimes

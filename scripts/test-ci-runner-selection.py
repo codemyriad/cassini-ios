@@ -144,6 +144,9 @@ class CiRunnerSelectionTests(unittest.TestCase):
                 ("ci.yml", "harness"),
                 ("ci.yml", "fast-and-build"),
                 ("daily-testflight.yml", "testflight"),
+                ("screenshot-refresh.yml", "gate"),
+                ("screenshot-refresh.yml", "refresh"),
+                ("screenshot-refresh.yml", "publish"),
                 ("screenshots.yml", "screenshots"),
                 ("simulator-gate.yml", "simulator-gate"),
             ],
@@ -154,9 +157,21 @@ class CiRunnerSelectionTests(unittest.TestCase):
                     self.assertEqual(value, "[self-hosted, macOS, ARM64, cassini-ios-release-drmeyers]")
                 elif (wf, job) in {("simulator-gate.yml", "simulator-gate"), ("screenshots.yml", "screenshots")}:
                     self.assertEqual(value, "[self-hosted, macOS, ARM64, cm-mac-m4]")
+                elif (wf, job) == ("screenshot-refresh.yml", "refresh"):
+                    self.assertEqual(value, "${{ fromJSON(needs.gate.outputs.runs_on) }}")
                 else:
                     self.assertTrue(HOSTED_IMAGE.match(value) or RUNNER_SELECTOR.match(value), value)
                 self.assertNotIn("fromJSON(vars", value)
+
+    def test_screenshot_refresh_runs_only_on_main_schedule_or_dispatch(self):
+        text = (WORKFLOWS / "screenshot-refresh.yml").read_text(encoding="utf-8")
+        triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("schedule:\n    - cron:", triggers)
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("pull_request", triggers)
+        self.assertIn("if: github.ref == 'refs/heads/main'", text)
+        apps = json.loads((ROOT / ".github/screenshot-refresh/apps.json").read_text(encoding="utf-8"))
+        self.assertEqual(apps["apps"]["ios"]["runs_on"], CM_MAC_M4)
 
     def test_screenshots_job_runs_only_for_same_repo_label_or_dispatch_on_main(self):
         text = (WORKFLOWS / "screenshots.yml").read_text()
