@@ -251,6 +251,62 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
                 ["docs/screenshots/light/obsolete.png"],
             )
 
+    def test_refresh_gate_uses_screenshot_source_trailer_after_squash_merge(self):
+        gate = load_refresh_gate()
+        config = gate.load_config(str(VENDOR_DIR / "apps.json"))
+        _, app = gate.app_for(config, "codemyriad/cassini-ios")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp) / "repo"
+            repo.mkdir()
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **os.environ,
+                        "GIT_AUTHOR_NAME": "Test",
+                        "GIT_AUTHOR_EMAIL": "test@example.com",
+                        "GIT_COMMITTER_NAME": "Test",
+                        "GIT_COMMITTER_EMAIL": "test@example.com",
+                    },
+                ).stdout.strip()
+
+            git("init", "-b", "main")
+            (repo / "docs/screenshots/light").mkdir(parents=True)
+            (repo / "docs/screenshots/light/01-library.png").write_bytes(b"v1-png")
+            (repo / "scripts").mkdir(parents=True)
+            (repo / "scripts/screenshot-refresh.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+            (repo / "Cassini").mkdir(parents=True)
+            (repo / "Cassini/App.swift").write_text("// v1\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "initial screenshots")
+            rendered_sha = git("rev-parse", "HEAD")
+
+            # A UI commit lands on main while the refresh rendered at rendered_sha is in flight.
+            (repo / "Cassini/App.swift").write_text("// v2 ui change\n", encoding="utf-8")
+            git("add", "Cassini/App.swift")
+            git("commit", "-m", "ui change during refresh")
+            ui_sha = git("rev-parse", "HEAD")
+
+            # The refresh PR squash-merges on top of the UI commit, carrying Screenshot-Source.
+            (repo / "docs/screenshots/light/01-library.png").write_bytes(b"v1-refreshed-png")
+            git("add", "docs/screenshots/light/01-library.png")
+            git(
+                "commit",
+                "-m",
+                f"Refresh iOS screenshots\n\nScreenshot-Source: {rendered_sha}",
+            )
+
+            state = gate.check(str(repo), app)
+            self.assertEqual(state["rendered"], rendered_sha)
+            self.assertTrue(state["stale"])
+            self.assertTrue(state["run"])
+            self.assertEqual([c["sha"] for c in state["ui_commits"]], [ui_sha])
+
 
 if __name__ == "__main__":
     unittest.main()
