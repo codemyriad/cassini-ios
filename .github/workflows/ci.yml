@@ -96,7 +96,7 @@ jobs:
     env:
       CASSINI_CONFORMANCE_REQUIRED: '1'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: cassini-ios
           # The no-visual-change plumbing generator verifies its frozen public baseline.
@@ -164,11 +164,11 @@ jobs:
       CASSINI_UI_WORKERS: '0'
       CASSINI_LOCK_MINUTES: '120'
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: cassini-ios
       # Beside the repository, where scripts/test.sh looks for the conformance vectors.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: codemyriad/cassini-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
@@ -203,7 +203,7 @@ jobs:
             scripts/test.sh build
           fi
       # Upload failure logs before `scripts/test.sh clean` rotates DerivedData.noindex/test-logs to test-logs.previous.
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: failure()
         continue-on-error: true
         with:

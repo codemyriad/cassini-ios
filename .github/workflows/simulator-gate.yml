@@ -40,14 +40,14 @@ jobs:
           # Stable service ownership also recovers leftovers after a host crash.
           printf 'CASSINI_SIM_PREFIX=ts-ci-ios-%s\n' "$RUNNER_NAME" >> "$GITHUB_ENV"
           printf 'CASSINI_GATE_OWNER_FILE=%s/cassini-simulator-%s-%s.pid\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           # Compare the same immutable PR head as the legacy status, not a moving branch.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
           path: cassini-ios
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: codemyriad/cassini-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
@@ -71,7 +71,7 @@ jobs:
         if: always() && env.CASSINI_SIM_PREFIX != ''
         working-directory: cassini-ios
         run: scripts/simulator-gate.sh clean
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: simulator-gate-${{ github.run_id }}-${{ github.run_attempt }}
