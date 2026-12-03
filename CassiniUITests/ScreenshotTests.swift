@@ -427,9 +427,10 @@ final class ScreenshotTests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--reset-test-data"] + arguments + localeArguments
         app.launchAndWait()
         // One wait for either screen: waiting for the Library first cost a fixture launch its whole limit.
-        let search = app.textFields["librarySearch"], title = app.staticTexts["noteTitle"]
+        // First run hides librarySearch until the first meeting exists, showing heroTitle instead.
+        let search = app.textFields["librarySearch"], hero = app.staticTexts["heroTitle"], title = app.staticTexts["noteTitle"]
         XCTAssertTrue(poll(within: max(15, uiWaitFloor)) {
-            search.exists || title.exists || app.descendants(matching: .any)["badgeGallery"].exists
+            search.exists || hero.exists || title.exists || app.descendants(matching: .any)["badgeGallery"].exists
         })
         return app
     }
