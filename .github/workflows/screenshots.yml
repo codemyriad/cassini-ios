@@ -35,12 +35,12 @@ jobs:
     steps:
       - name: Name this run's simulator clones
         run: printf 'CASSINI_SIM_PREFIX=ts-ci-shots-%s\n' "$(printf '%s' "$RUNNER_NAME" | tr -cs 'A-Za-z0-9._-' '-')" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           path: cassini-ios
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           repository: codemyriad/cassini-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
@@ -65,7 +65,7 @@ jobs:
         if: always()
         working-directory: cassini-ios
         run: scripts/test.sh clean
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-${{ github.run_id }}-${{ github.run_attempt }}

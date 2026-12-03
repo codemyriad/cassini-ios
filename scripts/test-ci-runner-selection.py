@@ -233,7 +233,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
         self.assertNotIn("-only-testing", text)
         self.assertNotIn("CASSINI_IOS18_RUNTIME:", text)
         self.assertRegex(text, r"(?s)Remove only this run's simulator clones\n        if: always\(\).*?scripts/simulator-gate.sh clean")
-        self.assertRegex(text, r"(?s)actions/upload-artifact@v5\n        if: always\(\).*?test-logs\*")
+        self.assertRegex(text, r"(?s)actions/upload-artifact@v7\n        if: always\(\).*?test-logs\*")
 
     def test_simulator_prefix_belongs_to_one_rented_runner_service(self):
         text = (WORKFLOWS / "simulator-gate.yml").read_text()
@@ -354,7 +354,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
                                 "lock queuing must leave the existing build/performance work budget")
         self.assertIn('(CASSINI_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log', ci_text)
         self.assertLess(
-            ci_text.index("uses: actions/upload-artifact@v5"),
+            ci_text.index("uses: actions/upload-artifact@v7"),
             ci_text.index("- name: Remove only this run's simulator clones"),
         )
 
@@ -513,6 +513,33 @@ class CiRunnerSelectionTests(unittest.TestCase):
             self.assertEqual("ci-" + eval_gha(group_expr, event_name=event_name, run_id=555), "ci-run-555")
             self.assertFalse(bool(eval_gha(cancel_expr, event_name=event_name)))
             self.assertEqual(eval_gha(perf_expr, event_name=event_name), expected_perf)
+
+    def test_workflows_do_not_use_node20_deprecated_actions(self):
+        min_major = {
+            "actions/checkout": 5,
+            "actions/upload-artifact": 6,
+            "actions/download-artifact": 7,
+            "actions/cache": 5,
+            "actions/cache/restore": 5,
+            "actions/cache/save": 5,
+        }
+        files = sorted(WORKFLOWS.glob("*.yml")) + sorted((ROOT / ".github/actions").glob("**/action.yml"))
+        self.assertTrue(files)
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            for match in re.finditer(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@([^\s#]+)", text):
+                action, ref = match.group(1), match.group(2)
+                if action not in min_major:
+                    continue
+                if re.fullmatch(r"[0-9a-f]{40}", ref):
+                    continue
+                ver_match = re.match(r"v(\d+)(?:\.|$)", ref)
+                self.assertIsNotNone(ver_match, f"{path.name}: unexpected ref {action}@{ref}")
+                self.assertGreaterEqual(
+                    int(ver_match.group(1)),
+                    min_major[action],
+                    f"{path.name}: {action}@{ref} uses Node 20; upgrade to >= v{min_major[action]}",
+                )
 
 
 if __name__ == "__main__":
