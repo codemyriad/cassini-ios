@@ -249,6 +249,7 @@ import CassiniNotebook
         id = try await h.note("English recording")
         #expect(await h.coordinator.transcribe(id) == .queued(changed: true))
         let run = try await h.run(0)
+        run.pauseOnStop = false
         #expect(h.coordinator.stop(id))
         run.finish(.failed(.memory))
         await h.coordinator.awaitIdle()
