@@ -8,13 +8,18 @@ import CassiniNotebook
 /// them. A run pauses at once when it is asked to stop, unless its `pauseOnStop` is off; a cancel always ends it.
 public final class FakeJobRunner: TranscriptionJobRunning {
     private let started = Mutex<[FakeJobRun]>([])
+    private let beforeStopRead: (@Sendable () -> Void)?
 
-    public init() {}
+    public init() { self.beforeStopRead = nil }
+
+    internal init(beforeStopRead: (@Sendable () -> Void)?) {
+        self.beforeStopRead = beforeStopRead
+    }
 
     public var runs: [FakeJobRun] { started.withLock { $0 } }
 
     public func run(_ job: Job, stop: StopSignal, events: @escaping @Sendable (JobEvent) -> Void) async -> JobOutcome {
-        let run = FakeJobRun(job: job, stop: stop, events: events)
+        let run = FakeJobRun(job: job, stop: stop, events: events, beforeStopRead: beforeStopRead)
         started.withLock { $0.append(run) }
         let outcome = await run.outcome()
         events(.ended(outcome))
@@ -49,10 +54,12 @@ public final class FakeJobRun: Sendable {
     public let job: Job
     public let stop: StopSignal
     private let events: @Sendable (JobEvent) -> Void
+    private let beforeStopRead: (@Sendable () -> Void)?
     private let state = Mutex(State())
 
-    init(job: Job, stop: StopSignal, events: @escaping @Sendable (JobEvent) -> Void) {
-        self.job = job; self.stop = stop; self.events = events
+    init(job: Job, stop: StopSignal, events: @escaping @Sendable (JobEvent) -> Void,
+         beforeStopRead: (@Sendable () -> Void)? = nil) {
+        self.job = job; self.stop = stop; self.events = events; self.beforeStopRead = beforeStopRead
     }
 
     public var noteID: UUID { job.noteID }
@@ -65,6 +72,11 @@ public final class FakeJobRun: Sendable {
         set { state.withLock { $0.pauseOnStop = newValue } }
     }
 
+    /// Attempts to update `pauseOnStop` without blocking; returns `false` when `outcome()` holds the state mutex.
+    internal func trySetPauseOnStop(_ value: Bool) -> Bool {
+        state.withLockIfAvailable { $0.pauseOnStop = value } != nil
+    }
+
     public func finish(_ outcome: JobOutcome) { state.withLock { if $0.outcome == nil { $0.outcome = outcome } } }
 
     /// Sends `event` to the coordinator.
@@ -74,13 +86,16 @@ public final class FakeJobRun: Sendable {
 
     fileprivate func outcome() async -> JobOutcome {
         while true {
-            let (outcome, pauses) = state.withLock { ($0.outcome, $0.pauseOnStop) }
-            if let outcome { return outcome }
-            switch stop.request {
-            case .cancel: return .cancelled
-            case .pause(let reason) where pauses: return .paused(reason)
-            case .pause, nil: break
+            let resolved: JobOutcome? = state.withLock { state in
+                if let outcome = state.outcome { return outcome }
+                beforeStopRead?()
+                switch stop.request {
+                case .cancel: return .cancelled
+                case .pause(let reason) where state.pauseOnStop: return .paused(reason)
+                case .pause, nil: return nil
+                }
             }
+            if let resolved { return resolved }
             try? await Task.sleep(for: .milliseconds(2))
         }
     }
