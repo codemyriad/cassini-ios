@@ -97,10 +97,80 @@ def select_runner(
     return eval(expr, {"__builtins__": {}}, {"github": github, "vars": vars_ns, "fromJSON": json.loads})
 
 
+def extract_pull_request_paths(text: str) -> list[str]:
+    on_block = re.split(r"\n(?=[A-Za-z0-9_-]+:)", text.split("\non:\n", 1)[1], maxsplit=1)[0]
+    pr_match = re.search(r"(?m)^  pull_request:\n((?:    .*\n?)*)", on_block)
+    if not pr_match:
+        return []
+    pr_block = pr_match.group(1)
+    paths_match = re.search(r"(?m)^    paths:\n((?:      - .*\n?)+)", pr_block)
+    if not paths_match:
+        return []
+    return [
+        line.strip().removeprefix("- ").strip().strip("'\"")
+        for line in paths_match.group(1).splitlines()
+        if line.strip().startswith("- ")
+    ]
+
+
+def eval_gha_expr(
+    expr: str,
+    *,
+    event_name: str,
+    action: str = "",
+    added_label: str = "",
+    labels: tuple[str, ...] = (),
+    pr_number: int = 123,
+    run_id: int = 999,
+    needs_results: dict[str, str] | None = None,
+):
+    py_expr = expr.replace("&&", " and ").replace("||", " or ")
+    py_expr = re.sub(r"!(?!=)", "not ", py_expr)
+    py_expr = py_expr.replace("github.event.pull_request.labels.*.name", "pr_label_names")
+    pr = SimpleNamespace(number=pr_number) if event_name == "pull_request" else _NULL
+    label_obj = SimpleNamespace(name=_CIString(added_label)) if added_label else _NULL
+    event = SimpleNamespace(
+        action=_CIString(action) if action else _NULL,
+        label=label_obj,
+        pull_request=pr,
+    )
+    github = SimpleNamespace(
+        event_name=_CIString(event_name),
+        run_id=run_id,
+        event=event if event_name == "pull_request" else _NULL,
+    )
+    needs_ns = SimpleNamespace(
+        **{k.replace("-", "_"): SimpleNamespace(result=_CIString(v)) for k, v in (needs_results or {}).items()}
+    )
+    py_expr = re.sub(
+        r"needs\.([A-Za-z0-9_-]+)\.result",
+        lambda m: f"needs.{m.group(1).replace('-', '_')}.result",
+        py_expr,
+    )
+
+    def contains(haystack, needle):
+        if haystack is _NULL:
+            return False
+        return any(_CIString(item) == needle for item in haystack)
+
+    env = {
+        "github": github,
+        "needs": needs_ns,
+        "pr_label_names": tuple(_CIString(lbl) for lbl in labels) if event_name == "pull_request" else _NULL,
+        "contains": contains,
+        "format": lambda fmt, *args: fmt.format(*args),
+        "always": lambda: True,
+        "cancelled": lambda: False,
+        "failure": lambda: any(v == "failure" for v in (needs_results or {}).values()),
+        "success": lambda: all(v == "success" for v in (needs_results or {}).values()),
+    }
+    return eval(py_expr, {"__builtins__": {}}, env)
+
+
 class CiRunnerSelectionTests(unittest.TestCase):
     def test_simulator_cadence_and_ios18_modes(self):
         text = (WORKFLOWS / "simulator-gate.yml").read_text()
-        triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        triggers = text.split("\non:\n", 1)[1].split("\nconcurrency:", 1)[0]
         self.assertNotIn("\n  push:", triggers)
         self.assertIn("types: [opened, synchronize, reopened, labeled]", triggers)
         self.assertIn("schedule:\n    - cron:", triggers)
@@ -131,10 +201,70 @@ class CiRunnerSelectionTests(unittest.TestCase):
                                 (action != "labeled" or added == "full-ci") and
                                 (action != "opened" or "full-ci" not in labels)))
 
-    def test_observational_gate_adds_no_automatic_cancellation(self):
-        text = (WORKFLOWS / "simulator-gate.yml").read_text()
-        self.assertNotIn("\nconcurrency:", text, "D20: no new pending-run eviction or automatic cancellation")
-        self.assertNotIn("cancel-in-progress", text)
+    def test_simulator_gate_aligns_pr_paths_and_concurrency_with_ci(self):
+        ci_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        gate_text = (WORKFLOWS / "simulator-gate.yml").read_text(encoding="utf-8")
+
+        ci_paths = extract_pull_request_paths(ci_text)
+        gate_paths = extract_pull_request_paths(gate_text)
+        self.assertTrue(ci_paths, "ci.yml must define pull_request.paths")
+        self.assertEqual(gate_paths, ci_paths, "simulator-gate.yml pull_request.paths must stay aligned with ci.yml")
+        self.assertFalse(
+            any(path.startswith("docs/") for path in gate_paths),
+            "docs/screenshot-only PRs must not trigger simulator-gate.yml",
+        )
+
+        ci_group_expr = re.search(r"(?m)^  group: ci-\$\{\{ (.+) \}\}$", ci_text).group(1)
+        gate_group_match = re.search(r"(?m)^  group: simulator-gate-\$\{\{ (.+) \}\}$", gate_text)
+        self.assertIsNotNone(gate_group_match, "simulator-gate.yml must define a simulator-gate- concurrency group")
+        gate_group_expr = gate_group_match.group(1)
+        self.assertEqual(gate_group_expr, ci_group_expr)
+
+        ci_cancel_expr = re.search(r"(?m)^  cancel-in-progress: \$\{\{ (.+) \}\}$", ci_text).group(1)
+        gate_cancel_match = re.search(r"(?m)^  cancel-in-progress: \$\{\{ (.+) \}\}$", gate_text)
+        self.assertIsNotNone(gate_cancel_match, "simulator-gate.yml must define cancel-in-progress")
+        gate_cancel_expr = gate_cancel_match.group(1)
+        self.assertEqual(gate_cancel_expr, ci_cancel_expr)
+
+        for action in ("opened", "synchronize", "reopened"):
+            with self.subTest(event="pull_request", action=action):
+                self.assertEqual(
+                    "simulator-gate-" + eval_gha_expr(gate_group_expr, event_name="pull_request", action=action),
+                    "simulator-gate-pr-123",
+                )
+                self.assertTrue(bool(eval_gha_expr(gate_cancel_expr, event_name="pull_request", action=action)))
+
+        for added_label in ("full-ci", "docs"):
+            with self.subTest(event="pull_request", action="labeled", label=added_label):
+                self.assertEqual(
+                    "simulator-gate-"
+                    + eval_gha_expr(
+                        gate_group_expr,
+                        event_name="pull_request",
+                        action="labeled",
+                        added_label=added_label,
+                        run_id=777,
+                    ),
+                    "simulator-gate-pr-123-label-777",
+                )
+                self.assertFalse(
+                    bool(
+                        eval_gha_expr(
+                            gate_cancel_expr,
+                            event_name="pull_request",
+                            action="labeled",
+                            added_label=added_label,
+                        )
+                    )
+                )
+
+        for event_name in ("schedule", "workflow_dispatch"):
+            with self.subTest(event=event_name):
+                self.assertEqual(
+                    "simulator-gate-" + eval_gha_expr(gate_group_expr, event_name=event_name, run_id=555),
+                    "simulator-gate-run-555",
+                )
+                self.assertFalse(bool(eval_gha_expr(gate_cancel_expr, event_name=event_name)))
 
     def test_every_runs_on_is_a_hosted_image_or_the_guarded_selector(self):
         seen = list(job_runs_on_values())
@@ -388,60 +518,11 @@ class CiRunnerSelectionTests(unittest.TestCase):
                 jobs[job_match.group(1)] = (needs, cond)
             return jobs
 
-        def eval_gha(expr: str, *, event_name: str, action: str = "", added_label: str = "",
-                     labels: tuple[str, ...] = (), pr_number: int = 123, run_id: int = 999,
-                     needs_results: dict[str, str] | None = None):
-            py_expr = expr.replace("&&", " and ").replace("||", " or ")
-            py_expr = re.sub(r"!(?!=)", "not ", py_expr)
-            py_expr = py_expr.replace("github.event.pull_request.labels.*.name", "pr_label_names")
-            pr = (
-                SimpleNamespace(number=pr_number)
-                if event_name == "pull_request"
-                else _NULL
-            )
-            label_obj = SimpleNamespace(name=_CIString(added_label)) if added_label else _NULL
-            event = SimpleNamespace(
-                action=_CIString(action) if action else _NULL,
-                label=label_obj,
-                pull_request=pr,
-            )
-            github = SimpleNamespace(
-                event_name=_CIString(event_name),
-                run_id=run_id,
-                event=event if event_name == "pull_request" else _NULL,
-            )
-            needs_ns = SimpleNamespace(
-                **{k.replace("-", "_"): SimpleNamespace(result=_CIString(v)) for k, v in (needs_results or {}).items()}
-            )
-            py_expr = re.sub(
-                r"needs\.([A-Za-z0-9_-]+)\.result",
-                lambda m: f"needs.{m.group(1).replace('-', '_')}.result",
-                py_expr,
-            )
-
-            def contains(haystack, needle):
-                if haystack is _NULL:
-                    return False
-                return any(_CIString(item) == needle for item in haystack)
-
-            env = {
-                "github": github,
-                "needs": needs_ns,
-                "pr_label_names": tuple(_CIString(lbl) for lbl in labels) if event_name == "pull_request" else _NULL,
-                "contains": contains,
-                "format": lambda fmt, *args: fmt.format(*args),
-                "always": lambda: True,
-                "cancelled": lambda: False,
-                "failure": lambda: any(v == "failure" for v in (needs_results or {}).values()),
-                "success": lambda: all(v == "success" for v in (needs_results or {}).values()),
-            }
-            return eval(py_expr, {"__builtins__": {}}, env)
-
         def simulate_dag(jobs: dict[str, tuple[list[str], str]], **ctx) -> set[str]:
             results: dict[str, str] = {}
             for job_id, (needs, cond) in jobs.items():
                 need_map = {n: results[n] for n in needs}
-                active = bool(eval_gha(cond, needs_results=need_map, **ctx))
+                active = bool(eval_gha_expr(cond, needs_results=need_map, **ctx))
                 results[job_id] = "success" if active else "skipped"
             return {job_id for job_id, res in results.items() if res == "success"}
 
@@ -461,9 +542,9 @@ class CiRunnerSelectionTests(unittest.TestCase):
                 simulate_dag(ci_jobs, event_name="pull_request", action=action),
                 {"harness", "fast-and-build"},
             )
-            self.assertEqual("ci-" + eval_gha(group_expr, event_name="pull_request", action=action), "ci-pr-123")
-            self.assertTrue(bool(eval_gha(cancel_expr, event_name="pull_request", action=action)))
-            self.assertEqual(eval_gha(perf_expr, event_name="pull_request", action=action), "")
+            self.assertEqual("ci-" + eval_gha_expr(group_expr, event_name="pull_request", action=action), "ci-pr-123")
+            self.assertTrue(bool(eval_gha_expr(cancel_expr, event_name="pull_request", action=action)))
+            self.assertEqual(eval_gha_expr(perf_expr, event_name="pull_request", action=action), "")
 
         # 2. Labeled PR with full-ci: isolated non-cancelling group, full DAG runs, CASSINI_PERF_GATE == '1'
         self.assertEqual(
@@ -477,21 +558,21 @@ class CiRunnerSelectionTests(unittest.TestCase):
             {"harness", "fast-and-build"},
         )
         self.assertEqual(
-            "ci-" + eval_gha(group_expr, event_name="pull_request", action="labeled", added_label="full-ci", run_id=777),
+            "ci-" + eval_gha_expr(group_expr, event_name="pull_request", action="labeled", added_label="full-ci", run_id=777),
             "ci-pr-123-label-777",
         )
-        self.assertFalse(bool(eval_gha(cancel_expr, event_name="pull_request", action="labeled", added_label="full-ci")))
+        self.assertFalse(bool(eval_gha_expr(cancel_expr, event_name="pull_request", action="labeled", added_label="full-ci")))
         self.assertEqual(
-            eval_gha(perf_expr, event_name="pull_request", action="labeled", added_label="full-ci", labels=("full-ci",)),
+            eval_gha_expr(perf_expr, event_name="pull_request", action="labeled", added_label="full-ci", labels=("full-ci",)),
             "1",
         )
 
         # Opened-with-label also runs CI; its existing distinct group avoids cancellation.
         self.assertEqual(simulate_dag(ci_jobs, event_name="pull_request", action="opened",
                                      labels=("full-ci",)), {"harness", "fast-and-build"})
-        self.assertEqual("ci-" + eval_gha(group_expr, event_name="pull_request", action="opened",
+        self.assertEqual("ci-" + eval_gha_expr(group_expr, event_name="pull_request", action="opened",
                                         labels=("full-ci",)), "ci-pr-123")
-        self.assertEqual(eval_gha(perf_expr, event_name="pull_request", action="opened",
+        self.assertEqual(eval_gha_expr(perf_expr, event_name="pull_request", action="opened",
                                  labels=("full-ci",)), "1")
 
         # 3. Labeled PR with unrelated label: isolated non-cancelling group, zero jobs run
@@ -505,14 +586,14 @@ class CiRunnerSelectionTests(unittest.TestCase):
             ),
             set(),
         )
-        self.assertFalse(bool(eval_gha(cancel_expr, event_name="pull_request", action="labeled", added_label="docs")))
+        self.assertFalse(bool(eval_gha_expr(cancel_expr, event_name="pull_request", action="labeled", added_label="docs")))
 
         # 4. Push to main, nightly schedule, and workflow_dispatch: full DAG runs, never cancelled
         for event_name, expected_perf in (("push", ""), ("schedule", "1"), ("workflow_dispatch", "1")):
             self.assertEqual(simulate_dag(ci_jobs, event_name=event_name), {"harness", "fast-and-build"})
-            self.assertEqual("ci-" + eval_gha(group_expr, event_name=event_name, run_id=555), "ci-run-555")
-            self.assertFalse(bool(eval_gha(cancel_expr, event_name=event_name)))
-            self.assertEqual(eval_gha(perf_expr, event_name=event_name), expected_perf)
+            self.assertEqual("ci-" + eval_gha_expr(group_expr, event_name=event_name, run_id=555), "ci-run-555")
+            self.assertFalse(bool(eval_gha_expr(cancel_expr, event_name=event_name)))
+            self.assertEqual(eval_gha_expr(perf_expr, event_name=event_name), expected_perf)
 
     def test_workflows_do_not_use_node20_deprecated_actions(self):
         min_major = {

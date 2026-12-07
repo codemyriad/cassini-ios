@@ -3,11 +3,70 @@ name: Simulator gate
 
 on:
   pull_request:
+    paths:
+      - 'Cassini/**'
+      - 'CassiniActivity/**'
+      - 'CassiniShared/**'
+      - 'CassiniTests/**'
+      - 'CassiniUITests/**'
+      - 'contracts/**'
+      - 'Packages/**'
+      - 'Whistle/**'
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'project.yml'
+      - 'scripts/test.sh'
+      - 'scripts/simulator-gate.sh'
+      - 'scripts/test-events.py'
+      - 'scripts/test-test-events.py'
+      - 'scripts/test-swift-test-product.py'
+      - 'scripts/*embedded-minos.py'
+      - 'scripts/test-test-runtime.py'
+      - 'scripts/check-strings.sh'
+      - 'scripts/*whistle*.py'
+      - 'scripts/run-in-gui.py'
+      - 'scripts/test-run-in-gui.py'
+      - 'scripts/test-ci-runner-selection.py'
+      - 'scripts/pr-shots*'
+      - 'scripts/screenshot-manifest.py'
+      - 'scripts/screenshot-refresh.sh'
+      - 'scripts/screenshots.sh'
+      - 'scripts/test-pr-shots-local.py'
+      - 'scripts/test-screenshot-refresh.py'
+      - 'scripts/*status-badge*.py'
+      - 'scripts/*meeting-strings*.py'
+      - 'scripts/*library-strings*.py'
+      - 'scripts/*export-strings*.py'
+      - 'scripts/*settings-strings*.py'
+      - 'scripts/*wave5-strings*.py'
+      - 'scripts/*wave6-strings*.py'
+      - 'scripts/import-contract.py'
+      - 'scripts/ios18-smoke-tests.txt'
+      - 'scripts/*brand*.py'
+      - 'scripts/*testflight*'
+      - 'scripts/*devicefarm-qualify.py'
+      - 'scripts/launchd/**'
+      - '.github/actions/screenshot-refresh-setup/**'
+      - '.github/screenshot-refresh/**'
+      - '.github/workflows/daily-testflight.yml'
+      - '.github/workflows/screenshot-refresh.yml'
+      - '.github/workflows/simulator-gate.yml'
+      - '.github/actionlint.yaml'
+      - '.github/workflows/ci.yml'
     types: [opened, synchronize, reopened, labeled]
   # CI verifies every main push. Avoid repeating the simulator gate after each merge.
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
+
+# A newer push to a PR cancels that PR's older code-push run, while labeled runs use their own
+# non-cancelling group so opened/synchronize + labeled on the same head never leave CANCELLED jobs
+# (UNSTABLE check rollup); nightly schedule and manual runs are never cancelled.
+concurrency:
+  group: simulator-gate-${{ github.event_name == 'pull_request' && (github.event.action == 'labeled' && format('pr-{0}-label-{1}', github.event.pull_request.number, github.run_id) || format('pr-{0}', github.event.pull_request.number)) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 permissions:
   contents: read

@@ -75,7 +75,9 @@ deleting clones. Cancellation ends this run's build/shard descendants even when 
 the test script.
 Logs and result bundles from both runtime legs
 are uploaded on success or failure and retained for seven days, identified by run and attempt. Native step failure
-fails the job; no upload retry or test retry is added. No automatic cancellation is configured.
+fails the job; no upload retry or test retry is added. Pull requests use the same `pull_request.paths` filter and
+`labeled`-safe concurrency group as `ci.yml`, so docs/screenshot-only PRs skip the gate and superseded PR pushes cancel
+older in-flight runs without cancelling `labeled`, `schedule`, or `workflow_dispatch` runs.
 `CASSINI_POST_STATUS=0` means this job cannot manufacture the legacy status; its token has no statuses-write scope.
 
 ## One-day comparison, then a separate decision
@@ -83,9 +85,8 @@ fails the job; no upload retry or test retry is added. No automatic cancellation
 After merge, compare at least 24 hours of workflow and legacy exact-head results: test counts/coverage in both
 runtimes, failures, queue/run durations, resource contention, cancellation cleanup and artifacts. Keep the old
 status and merge policy throughout. Any flaky or infrastructure failure needs evidence and the existing D20 policy.
-Only the coordinator may approve a later branch-protection/cutover change. D20 still forbids adding automatic
-cancellation or a concurrency group that evicts pending runs (commit `5d9ad2a`); the existing CI concurrency policy
-is unchanged. Physical-device testing and release signing/uploads remain on drmeyers.
+Only the coordinator may approve a later branch-protection/cutover change. Pull-request concurrency matches `ci.yml`
+(`labeled`, `schedule`, and `workflow_dispatch` runs are never cancelled). Physical-device testing and release signing/uploads remain on drmeyers.
 
 ## D-1065 expected savings and validation boundary
 
