@@ -36,7 +36,12 @@ public struct PortableExportService: Sendable {
     /// retain their exact bytes even with local versions, so an archive cannot silently re-sign untrusted metadata.
     public func archiveSnapshot(_ note: Note, original: URL, playable: URL, into folder: URL) async throws -> URL {
         var originalBytes = ArchiveContents.preservesOriginal(note)
-        if !originalBytes, note.document != nil {
+        if originalBytes, note.document?.state == .ok, note.audio.isPlayable {
+            let metadata = try await CancellableFileWork.run { CassiniDocument.readMetadataChecked(original) }
+            if metadata.state != .plainAudio, !ArchiveContents.matchesImportedMoments(note, metadata) {
+                originalBytes = false
+            }
+        } else if !originalBytes, note.document != nil {
             let document = try await CancellableFileWork.run { PortableTranscript.read(from: original) }
             if let document { originalBytes = ArchiveContents.matchesImportedDocument(note, document) }
         }

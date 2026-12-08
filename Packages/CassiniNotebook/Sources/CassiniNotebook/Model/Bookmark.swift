@@ -13,8 +13,20 @@ public struct Bookmark: Identifiable, Hashable, Sendable {
     /// Compact JSON object string holding unknown fields on a portable `.opus` moment (preserved on round-trip).
     public var extraFieldsJSON: String?
 
-    /// Integer millisecond timestamp (`atMs`, >= 0) for the shared `D116` contract.
-    public var atMs: Int64 { Int64((max(0, time) * 1000).rounded()) }
+    /// Maximum portable millisecond timestamp (`2^53 - 1`, shared JSON safe-integer schema ceiling).
+    public static let maxAtMs: Int64 = 9_007_199_254_740_991
+
+    /// Converts seconds to a bounded, non-negative integer millisecond timestamp without trapping on non-finite or overflow values.
+    public static func milliseconds(from seconds: Double) -> Int64 {
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        let scaled = (seconds * 1000).rounded()
+        guard scaled.isFinite, scaled >= 0 else { return 0 }
+        if scaled >= Double(maxAtMs) { return maxAtMs }
+        return Int64(scaled)
+    }
+
+    /// Integer millisecond timestamp (`atMs`, `0...maxAtMs`) for the shared `D116` contract.
+    public var atMs: Int64 { Self.milliseconds(from: time) }
 
     /// Non-empty string `id` to emit in `.opus` `x["codemyriad.io"].meeting.moments`.
     public var resolvedPortableID: String {
@@ -27,7 +39,7 @@ public struct Bookmark: Identifiable, Hashable, Sendable {
     public init(id: UUID = UUID(), time: Double, label: String? = nil,
                 portableID: String? = nil, extraFieldsJSON: String? = nil) {
         self.id = id
-        self.time = max(0, time)
+        self.time = time.isFinite ? max(0, time) : 0
         self.label = Self.normalizedLabel(label)
         self.portableID = portableID
         self.extraFieldsJSON = extraFieldsJSON
@@ -36,10 +48,40 @@ public struct Bookmark: Identifiable, Hashable, Sendable {
     public init(id: UUID = UUID(), atMs: Int64, label: String? = nil,
                 portableID: String? = nil, extraFieldsJSON: String? = nil) {
         self.id = id
-        self.time = Double(max(0, atMs)) / 1000.0
+        let clamped = min(max(0, atMs), Self.maxAtMs)
+        self.time = Double(clamped) / 1000.0
         self.label = Self.normalizedLabel(label)
         self.portableID = portableID
         self.extraFieldsJSON = extraFieldsJSON
+    }
+
+    /// Merges portable moments from an imported document with pre-existing local bookmarks during D116 upgrade.
+    /// Keeps all imported moments (preserving portable IDs and unknown fields) and retains every local bookmark
+    /// that is not a duplicate by id or within the 1 s dedupe window, sorted ascending by `atMs`.
+    public static func merged(imported: [Bookmark], local: [Bookmark]) -> [Bookmark] {
+        var result: [Bookmark] = []
+        for moment in imported.sorted(by: { $0.atMs < $1.atMs }) {
+            if result.contains(where: {
+                $0.id == moment.id || $0.resolvedPortableID == moment.resolvedPortableID
+                    || abs($0.atMs - moment.atMs) < Note.momentDedupeWindowMs
+            }) {
+                continue
+            }
+            result.append(moment)
+        }
+        for bookmark in local.sorted(by: { $0.atMs < $1.atMs }) {
+            if let index = result.firstIndex(where: {
+                $0.id == bookmark.id || $0.resolvedPortableID == bookmark.resolvedPortableID
+                    || abs($0.atMs - bookmark.atMs) < Note.momentDedupeWindowMs
+            }) {
+                if result[index].label == nil, let localLabel = Self.normalizedLabel(bookmark.label) {
+                    result[index].label = localLabel
+                }
+                continue
+            }
+            result.append(bookmark)
+        }
+        return result.sorted { $0.atMs < $1.atMs }
     }
 }
 
@@ -49,7 +91,8 @@ extension Bookmark: Codable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
-        time = max(0, try c.decode(Double.self, forKey: .time))
+        let decodedTime = try c.decode(Double.self, forKey: .time)
+        time = decodedTime.isFinite ? max(0, decodedTime) : 0
         label = Self.normalizedLabel(try c.decodeIfPresent(String.self, forKey: .label))
         portableID = try c.decodeIfPresent(String.self, forKey: .portableID)
         extraFieldsJSON = try c.decodeIfPresent(String.self, forKey: .extraFieldsJSON)

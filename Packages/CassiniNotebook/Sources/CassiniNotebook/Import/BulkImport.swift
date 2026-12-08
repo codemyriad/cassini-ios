@@ -42,10 +42,13 @@ public enum ArchiveContents {
     /// A clean imported document is backed up as stored, even if its optional TITLE mirror is absent/stale.
     /// Compare portable content, not UUIDs assigned by the importer or Library-only fields such as stars.
     public static func matchesImportedDocument(_ note: Note, _ document: PortableTranscript) -> Bool {
+        let effectiveBookmarks = (note.origin == .importedDocument && !note.portableMomentsSynced)
+            ? Bookmark.merged(imported: document.moments, local: note.bookmarks)
+            : note.bookmarks
         guard note.document != nil, sameSegments(note.transcript, document.segments), sameSpeakers(note.speakers ?? [], document.speakers),
               note.language == document.language, note.meetingTime == document.meetingTime,
               note.userStartedAt == document.userStartedAt,
-              sameMoments(note.bookmarks, document.moments) else { return false }
+              sameMoments(effectiveBookmarks, document.moments) else { return false }
         if let title = NoteTitles.fit(document.title), note.title != title { return false }
         let versions = (note.versions ?? []).filter { !$0.segments.isEmpty }
         var originals: [String: TranscriptVersion] = [:]
@@ -84,6 +87,17 @@ public enum ArchiveContents {
                 && left.portableID == right.portableID
                 && left.extraFieldsJSON == right.extraFieldsJSON
         }
+    }
+
+    /// Whether `note`'s effective marked moments match those stored in `document`.
+    /// Used when `preservesOriginal(note)` would otherwise copy an empty-transcript verified document verbatim,
+    /// so deleting the final moment still triggers a rewrite instead of resurrecting it in the archive.
+    public static func matchesImportedMoments(_ note: Note, _ document: CassiniDocument) -> Bool {
+        let imported = PortableTranscript.readableStates.contains(document.state) ? PortableTranscript.moments(in: document) : []
+        let effective = (note.origin == .importedDocument && !note.portableMomentsSynced)
+            ? Bookmark.merged(imported: imported, local: note.bookmarks)
+            : note.bookmarks
+        return sameMoments(effective, imported)
     }
 
     public static func preservesOriginal(_ note: Note) -> Bool {

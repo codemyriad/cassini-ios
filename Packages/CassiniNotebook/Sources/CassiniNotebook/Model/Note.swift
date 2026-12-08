@@ -20,6 +20,9 @@ public struct Note: Identifiable, Hashable, Sendable {
     public var status: NoteStatus = .audioOnly
     public var transcript: [TranscriptSegment] = []
     public var bookmarks: [Bookmark] = []
+    /// Whether portable marked moments (`D116`) from an imported Cassini document have been hydrated into `bookmarks`.
+    /// False only for pre-D116 `note.json` files of imported documents until `NoteRepository.load()` migrates them.
+    public var portableMomentsSynced = true
     public var waveform: [Float] = []
     public var isFavorite = false
     public var trashedAt: Date?
@@ -68,7 +71,7 @@ public enum NoteDecodingError: Error, Equatable {
 
 extension Note: Codable {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, title, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, waveform
+        case schemaVersion, id, title, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
         case isFavorite, trashedAt, playbackPosition, language, audio, origin, document, sourceSha256, trashedJob
         case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID
         // Schema 1 only.
@@ -111,6 +114,11 @@ extension Note: Codable {
             origin = try c.decode(NoteOrigin.self, forKey: .origin)
             failure = try c.decodeIfPresent(JobFailure.self, forKey: .failure)
             speakerAnalysisFailure = try c.decodeIfPresent(JobFailure.self, forKey: .speakerAnalysisFailure)
+        }
+        if let synced = try c.decodeIfPresent(Bool.self, forKey: .portableMomentsSynced) {
+            portableMomentsSynced = synced
+        } else {
+            portableMomentsSynced = (origin != .importedDocument)
         }
         // Before D95 the recorder persisted its admission/start stamp in createdAt and never
         // changed it at finish or compression. An explicit schema-2 recorded origin identifies
@@ -157,6 +165,7 @@ extension Note: Codable {
         try c.encode(status, forKey: .status)
         try c.encode(transcript, forKey: .transcript)
         try c.encode(bookmarks, forKey: .bookmarks)
+        try c.encode(portableMomentsSynced, forKey: .portableMomentsSynced)
         try c.encode(waveform, forKey: .waveform)
         try c.encode(isFavorite, forKey: .isFavorite)
         try c.encodeIfPresent(trashedAt, forKey: .trashedAt)

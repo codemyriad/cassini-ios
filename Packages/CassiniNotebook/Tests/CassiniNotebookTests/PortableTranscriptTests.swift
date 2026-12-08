@@ -842,4 +842,43 @@ struct PortableConformanceImportTests {
         }
         #expect(rendered.contains("Legacy note stays in gocassini.com"))
     }
+
+    @Test func malformedAndOutOfRangePortableTimestampsAreRejectedWithoutCrashing() throws {
+        let directory = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rawMoments: [JSONObject] = [
+            JSONObject([("id", .string("m-int64max")), ("atMs", .number("9223372036854775807"))]),
+            JSONObject([("id", .string("m-over-max")), ("atMs", .number("9007199254740992"))]),
+            JSONObject([("id", .string("m-overflow")), ("atMs", .number("99999999999999999999999"))]),
+            JSONObject([("id", .string("m-negative")), ("atMs", .number("-500"))]),
+            JSONObject([("id", .string("m-float")), ("atMs", .number("12.5"))]),
+            JSONObject([("id", .string("m-string")), ("atMs", .string("5000"))]),
+            JSONObject([("id", .string("m-max-valid")), ("atMs", .number("9007199254740991"))]),
+            JSONObject([("id", .string("m-normal")), ("atMs", .number("2500")), ("label", .string("Valid"))]),
+        ]
+        let malformedBytes = try CassiniDocument.create(
+            PortableFixtures.silence(),
+            transcript: Transcript([Word("a", 0, 1000, "Hello")], language: "en"),
+            title: "Malformed moments",
+            processing: JSONObject(),
+            moments: rawMoments
+        )
+        let malformedURL = directory.appendingPathComponent("malformed-moments.opus")
+        try Data(malformedBytes).write(to: malformedURL)
+
+        let portable = try #require(PortableTranscript.read(from: malformedURL))
+        #expect(portable.state == .ok)
+        #expect(portable.moments.map(\.portableID) == ["m-normal", "m-max-valid"])
+        #expect(portable.moments[0].atMs == 2500)
+        #expect(portable.moments[0].label == "Valid")
+        #expect(portable.moments[1].atMs > 0 && portable.moments[1].atMs <= Bookmark.maxAtMs)
+
+        // Checked conversions on Bookmark never trap on non-finite or overflow values.
+        #expect(Bookmark(time: .infinity).atMs == 0)
+        #expect(Bookmark(time: .nan).atMs == 0)
+        #expect(Bookmark(time: -42).atMs == 0)
+        #expect(Bookmark(time: 1e30).atMs == Bookmark.maxAtMs)
+        #expect(Bookmark(atMs: .max).atMs <= Bookmark.maxAtMs)
+        #expect(Bookmark(atMs: -10).atMs == 0)
+    }
 }

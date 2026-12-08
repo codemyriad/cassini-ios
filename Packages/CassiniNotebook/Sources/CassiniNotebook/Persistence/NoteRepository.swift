@@ -44,12 +44,20 @@ public struct NoteRepository: Sendable {
                 let stored = try JSONDecoder().decode(StoredNote.self, from: Data(contentsOf: folder.appendingPathComponent(Self.metadataFilename)))
                 var note = stored.note
                 guard note.id.uuidString == folder.lastPathComponent, Self.isValid(note) else { throw RepositoryError.invalidDocument }
-                if note.origin == .importedDocument, !stored.hadMeetingTime {
+                let needsMeetingTime = note.origin == .importedDocument && !stored.hadMeetingTime
+                let needsMoments = note.origin == .importedDocument && !note.portableMomentsSynced
+                if needsMeetingTime || needsMoments {
                     let metadata = CassiniDocument.readMetadataChecked(originalAudioURL(for: note))
                     if PortableTranscript.readableStates.contains(metadata.state), metadata.manifest != nil {
-                        note.meetingTime = MeetingTime.read(metadata)
-                        // A valid manifest can also establish that the start is unknown. Persist either result once.
-                        // Failed I/O or unsupported/damaged metadata never replaces the catalogue's existing values.
+                        if needsMeetingTime {
+                            note.meetingTime = MeetingTime.read(metadata)
+                        }
+                        if needsMoments {
+                            note.bookmarks = Bookmark.merged(imported: PortableTranscript.moments(in: metadata), local: note.bookmarks)
+                            note.portableMomentsSynced = true
+                        }
+                        // A valid manifest can also establish that the start is unknown or that there are no portable moments.
+                        // Persist either result once. Failed I/O or unsupported/damaged metadata never replaces existing values.
                         // A failed metadata save leaves the legacy file intact and eligible for another attempt.
                         try? save(note)
                     }

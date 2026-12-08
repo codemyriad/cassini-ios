@@ -8,8 +8,8 @@ extension Note {
     /// The caller makes the id, so a note edit that adds a bookmark gives the same bookmark each time it runs.
     @discardableResult
     public mutating func addBookmark(at time: Double, id: UUID) -> Bool {
-        let clampedTime = max(0, time)
-        let candidateMs = Int64((clampedTime * 1000).rounded())
+        let clampedTime = time.isFinite ? max(0, time) : 0
+        let candidateMs = Bookmark.milliseconds(from: clampedTime)
         guard !bookmarks.contains(where: { abs($0.atMs - candidateMs) < Self.momentDedupeWindowMs }) else { return false }
         bookmarks.append(Bookmark(id: id, time: min(clampedTime, max(duration, clampedTime))))
         bookmarks.sort { $0.atMs < $1.atMs }
@@ -20,7 +20,7 @@ extension Note {
     @discardableResult
     public mutating func addBookmark(atMs: Int64, id: UUID, label: String? = nil,
                                      portableID: String? = nil, extraFieldsJSON: String? = nil) -> Bool {
-        let clamped = max(0, atMs)
+        let clamped = min(max(0, atMs), Bookmark.maxAtMs)
         guard !bookmarks.contains(where: { abs($0.atMs - clamped) < Self.momentDedupeWindowMs }) else { return false }
         bookmarks.append(Bookmark(id: id, atMs: clamped, label: label,
                                   portableID: portableID, extraFieldsJSON: extraFieldsJSON))
