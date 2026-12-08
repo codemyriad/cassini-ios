@@ -1,4 +1,4 @@
-// Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c; do not edit.
+// Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718; do not edit.
 import Foundation
 
 /// Shared Phase 1 meeting and speaker copy, resolved using the current app language.
@@ -29,6 +29,30 @@ enum MeetingPhase1Copy {
     }
     static var findPlaceholder: String {
         String(localized: "meeting.find.placeholder", table: "MeetingPhase1")
+    }
+    static var markedMomentsToggleA11y: String {
+        String(localized: "moments.card.toggle.a11y", table: "MeetingPhase1")
+    }
+    static var markDuringRecording: String {
+        String(localized: "moments.markDuringRecording", table: "MeetingPhase1")
+    }
+    static var markThisMoment: String {
+        String(localized: "moments.markThisMoment", table: "MeetingPhase1")
+    }
+    static var markedMomentAtA11yTemplate: String {
+        String(localized: "moments.markedAt.a11y", table: "MeetingPhase1")
+    }
+    static func markedMomentAtA11y(_ position: String) -> String {
+        markedMomentAtA11yTemplate.replacingOccurrences(of: "{position}", with: position)
+    }
+    static var removeMarkedMoment: String {
+        String(localized: "moments.remove", table: "MeetingPhase1")
+    }
+    static var markedMomentSeekA11yTemplate: String {
+        String(localized: "moments.seek.a11y", table: "MeetingPhase1")
+    }
+    static func markedMomentSeekA11y(_ position: String) -> String {
+        markedMomentSeekA11yTemplate.replacingOccurrences(of: "{position}", with: position)
     }
     static var resume: String {
         String(localized: "phone.row.resume", table: "MeetingPhase1")
@@ -164,6 +188,18 @@ enum MeetingPhase1Copy {
         text = text.replacingOccurrences(of: "{total}", with: total)
         return text
     }
+    static func markedMomentsHeading(singular: Bool, count: String) -> String {
+        let template = singular
+            ? String(localized: "moments.card.heading.one", table: "MeetingPhase1")
+            : String(localized: "moments.card.heading.other", table: "MeetingPhase1")
+        return template.replacingOccurrences(of: "{count}", with: count)
+    }
+    static func markedMomentsRowCountA11y(singular: Bool, count: String) -> String {
+        let template = singular
+            ? String(localized: "moments.rowCount.a11y.one", table: "MeetingPhase1")
+            : String(localized: "moments.rowCount.a11y.other", table: "MeetingPhase1")
+        return template.replacingOccurrences(of: "{count}", with: count)
+    }
     static func speakerBackgroundHidden(singular: Bool, n: String) -> String {
         let template = singular
             ? String(localized: "speakers.backgroundVoice.hidden.one", table: "MeetingPhase1")
@@ -212,6 +248,26 @@ enum MeetingPhase1Copy {
             return String(localized: "library.backToAllMeetings", table: "MeetingPhase1", bundle: localized, locale: locale)
         case "meeting.find.placeholder":
             return String(localized: "meeting.find.placeholder", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.card.heading.one":
+            return String(localized: "moments.card.heading.one", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.card.heading.other":
+            return String(localized: "moments.card.heading.other", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.card.toggle.a11y":
+            return String(localized: "moments.card.toggle.a11y", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.markDuringRecording":
+            return String(localized: "moments.markDuringRecording", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.markThisMoment":
+            return String(localized: "moments.markThisMoment", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.markedAt.a11y":
+            return String(localized: "moments.markedAt.a11y", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.remove":
+            return String(localized: "moments.remove", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.rowCount.a11y.one":
+            return String(localized: "moments.rowCount.a11y.one", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.rowCount.a11y.other":
+            return String(localized: "moments.rowCount.a11y.other", table: "MeetingPhase1", bundle: localized, locale: locale)
+        case "moments.seek.a11y":
+            return String(localized: "moments.seek.a11y", table: "MeetingPhase1", bundle: localized, locale: locale)
         case "phone.row.resume":
             return String(localized: "phone.row.resume", table: "MeetingPhase1", bundle: localized, locale: locale)
         case "player.pause":

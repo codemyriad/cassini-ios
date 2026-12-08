@@ -70,14 +70,14 @@ enum NoteCopy {
     static let playFromStartOfTurn = String(localized: "Play from start of turn", table: "Note")
     static let followPlayback = String(localized: "Follow playback", table: "Note")
     static let editPassage = String(localized: "Edit passage", table: "Note")
-    static let markThisMoment = String(localized: "Mark this moment", table: "Note")
+    static let markThisMoment = MeetingPhase1Copy.markThisMoment
 
-    // MARK: Bookmarks (an iOS extra)
+    // MARK: Marked moments (D116)
 
     static func markedMoments(_ count: Int) -> String {
-        String(localized: "\(count) marked moments", table: "Note", comment: "The bookmarks section of a note: 3 marked moments")
+        MeetingPhase1Copy.markedMomentsHeading(singular: count == 1, count: count.formatted(.number))
     }
-    static let removeBookmark = String(localized: "Remove bookmark", table: "Note")
+    static let removeBookmark = MeetingPhase1Copy.removeMarkedMoment
     static let copyText = String(localized: "Copy text", table: "Note")
     static let unknownSpeaker = String(localized: "Unknown speaker", table: "Note", comment: "A passage without a speaker")
 

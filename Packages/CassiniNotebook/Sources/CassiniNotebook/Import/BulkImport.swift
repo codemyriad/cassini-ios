@@ -40,11 +40,12 @@ public enum ArchiveAudio {
 
 public enum ArchiveContents {
     /// A clean imported document is backed up as stored, even if its optional TITLE mirror is absent/stale.
-    /// Compare portable content, not UUIDs assigned by the importer or Library-only fields such as bookmarks.
+    /// Compare portable content, not UUIDs assigned by the importer or Library-only fields such as stars.
     public static func matchesImportedDocument(_ note: Note, _ document: PortableTranscript) -> Bool {
         guard note.document != nil, sameSegments(note.transcript, document.segments), sameSpeakers(note.speakers ?? [], document.speakers),
               note.language == document.language, note.meetingTime == document.meetingTime,
-              note.userStartedAt == document.userStartedAt else { return false }
+              note.userStartedAt == document.userStartedAt,
+              sameMoments(note.bookmarks, document.moments) else { return false }
         if let title = NoteTitles.fit(document.title), note.title != title { return false }
         let versions = (note.versions ?? []).filter { !$0.segments.isEmpty }
         var originals: [String: TranscriptVersion] = [:]
@@ -75,17 +76,27 @@ public enum ArchiveContents {
     private static func sameSpeakers(_ lhs: [NoteSpeaker], _ rhs: [NoteSpeaker]) -> Bool {
         lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.id == $1.id && $0.name == $1.name }
     }
+    private static func sameMoments(_ lhs: [Bookmark], _ rhs: [Bookmark]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        return zip(lhs, rhs).allSatisfy { left, right in
+            left.atMs == right.atMs
+                && Bookmark.normalizedLabel(left.label) == Bookmark.normalizedLabel(right.label)
+                && left.portableID == right.portableID
+                && left.extraFieldsJSON == right.extraFieldsJSON
+        }
+    }
 
     public static func preservesOriginal(_ note: Note) -> Bool {
         if note.document?.state == .unknownFormat { return true }
         if case .unplayable = note.audio, note.holdsOnlyImportedVersions { return true }
-        // A user-set recording date must reach archiveSnapshot's document comparison (for verified
+        // A user-set recording date or marked moments must reach archiveSnapshot's document comparison (for verified
         // documents) or seal a Cassini document (for plain audio), rather than copying raw bytes.
-        let sealsUserDate = note.userStartedAt != nil && (note.document == nil || note.document?.state == .ok)
+        let sealsPortableMetadata = (note.userStartedAt != nil || !note.bookmarks.isEmpty)
+            && (note.document == nil || note.document?.state == .ok)
         let hasLocalWords = note.versions?.contains { $0.portableID == nil && !$0.segments.isEmpty } ?? false
-        if !note.hasFinishedTranscript && !sealsUserDate { return true }
+        if !note.hasFinishedTranscript && !sealsPortableMetadata { return true }
         // An imported document already carries its empty default and any earlier variants.
-        if note.document != nil && note.transcript.isEmpty && !hasLocalWords && !sealsUserDate { return true }
+        if note.document != nil && note.transcript.isEmpty && !hasLocalWords && !sealsPortableMetadata { return true }
         return false
     }
 }

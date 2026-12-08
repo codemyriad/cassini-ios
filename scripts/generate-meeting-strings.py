@@ -21,6 +21,12 @@ ENTRIES = {
     'library.allMeetings': ('allMeetings', None),
     'library.backToAllMeetings': ('backToAllMeetings', None),
     'meeting.find.placeholder': ('findPlaceholder', None),
+    'moments.card.toggle.a11y': ('markedMomentsToggleA11y', None),
+    'moments.markDuringRecording': ('markDuringRecording', None),
+    'moments.markThisMoment': ('markThisMoment', None),
+    'moments.markedAt.a11y': ('markedMomentAtA11y', 'position'),
+    'moments.remove': ('removeMarkedMoment', None),
+    'moments.seek.a11y': ('markedMomentSeekA11y', 'position'),
     'phone.row.resume': ('resume', None),
     'player.pause': ('pause', None),
     'speakers.backgroundVoice': ('speakerBackgroundVoice', None),
@@ -64,6 +70,8 @@ TEMPLATES = {
     'transcribing.stat.audioDoneValue': ('audioDoneValue', ('done', 'total')),
 }
 PLURALS = {
+    'moments.card.heading': ('markedMomentsHeading', 'count'),
+    'moments.rowCount.a11y': ('markedMomentsRowCountA11y', 'count'),
     'speakers.backgroundVoice.hidden': ('speakerBackgroundHidden', 'n'),
     'speakers.backgroundVoice.toast.count': ('speakerBackgroundToastCount', 'n'),
     'transcribing.eta.minutes': ('etaMinutes', 'n'),

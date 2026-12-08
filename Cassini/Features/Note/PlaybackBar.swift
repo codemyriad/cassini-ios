@@ -104,10 +104,14 @@ struct PlaybackBar: View {
     }
 
     private var bookmark: some View {
-        Button { markMoment(position) } label: {
+        Button {
+            let markedAt = position
+            markMoment(markedAt)
+            AccessibilityNotification.Announcement(MeetingPhase1Copy.markedMomentAtA11y(TimeText.clock(markedAt))).post()
+        } label: {
             Image(systemName: "bookmark").font(.system(size: 20)).frame(width: 44, height: 44)
         }
-        .accessibilityLabel(Text("Mark this moment", tableName: "Playback"))
+        .accessibilityLabel(MeetingPhase1Copy.markThisMoment)
     }
 
     /// "11:44 of 23:50".

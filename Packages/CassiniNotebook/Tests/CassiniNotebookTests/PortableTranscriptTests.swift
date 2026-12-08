@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 import CassiniCore
@@ -576,5 +577,269 @@ struct PortableConformanceImportTests {
         #expect(DocumentTrust.showsBanner(unverified, toggled: true))
         // The chip hides a banner shown by default.
         #expect(!DocumentTrust.showsBanner(DocumentInfo(state: .staleAudio), toggled: true))
+    }
+}
+
+@Suite struct PortableMarkedMomentsTests {
+    private static func resource(_ name: String) throws -> URL {
+        let file = name as NSString
+        return try #require(
+            Bundle.module.url(forResource: file.deletingPathExtension, withExtension: file.pathExtension, subdirectory: "marked-moments"),
+            "Missing Resources/marked-moments/\(name)"
+        )
+    }
+
+    private static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test func vendoredMarkedMomentsVectorsMatchUpstreamPin() throws {
+        let pinData = try Data(contentsOf: try Self.resource("UPSTREAM.json"))
+        let pin = try JSON.parseObject(String(decoding: pinData, as: UTF8.self))
+        let files = try #require(pin["files"]?.object)
+        #expect(files.keys.sorted() == [
+            "mark-moment.json",
+            "marked-moments-passthrough.expected.json",
+            "marked-moments-passthrough.opus",
+            "marked-moments.expected.json",
+            "marked-moments.md",
+            "marked-moments.opus",
+        ])
+        for name in files.keys {
+            let expectedHash = try #require(files[name]?.object?["sha256"]?.string)
+            let data = try Data(contentsOf: try Self.resource(name))
+            #expect(Self.sha256(data) == expectedHash, "SHA-256 drift for \(name)")
+        }
+    }
+
+    @Test func markedMomentsOpusVectorRoundTripsAndPreservesLegacyNotes() throws {
+        let vectorURL = try Self.resource("marked-moments.opus")
+        let expectedData = try Data(contentsOf: try Self.resource("marked-moments.expected.json"))
+        let expected = try JSON.parseObject(String(decoding: expectedData, as: UTF8.self))
+        let expectedMoments = try #require(expected["rebuiltMeetingJson"]?.object?["moments"]?.array)
+        let expectedLegacyNotes = try #require(expected["legacyNotesUntouched"]?.array)
+
+        let portable = try #require(PortableTranscript.read(from: vectorURL))
+        #expect(portable.state == .ok)
+        #expect(portable.moments.count == 3)
+        #expect(portable.moments.map(\.atMs) == [0, 4500, 14000])
+        #expect(portable.moments.map(\.resolvedPortableID) == [
+            "10000000-0000-4000-8000-000000000001",
+            "10000000-0000-4000-8000-000000000002",
+            "10000000-0000-4000-8000-000000000003",
+        ])
+        #expect(portable.moments.map(\.label) == ["Kickoff", nil, "Action item"])
+
+        var note = ImportedNote.make(
+            id: UUID(), displayName: "marked-moments.opus", fallbackTitle: "Fallback",
+            sha256: "test", importedAt: Date(timeIntervalSince1970: 1_796_724_000),
+            audio: ImportedAudio(filename: "playback.caf", originalFilename: "marked-moments.opus", duration: 20),
+            document: portable
+        )
+        #expect(note.bookmarks == portable.moments)
+        #expect(ArchiveContents.matchesImportedDocument(note, portable))
+
+        let directory = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let exportedURL = directory.appendingPathComponent("roundtrip.opus")
+        try PortableTranscript.export(note: note, opus: vectorURL, destination: exportedURL, unassignedLabel: "Unknown speaker", allowEmpty: true)
+
+        let exportedDoc = CassiniDocument.read(exportedURL)
+        #expect(exportedDoc.state == .ok)
+        let cm = try #require(exportedDoc.manifest?["x"]?.object?["codemyriad.io"]?.object)
+        let writtenMoments = try #require(cm["meeting"]?.object?["moments"]?.array)
+        #expect(writtenMoments == expectedMoments)
+        #expect(cm["passthrough"] == nil, "D116 writers never place moments in passthrough")
+        let legacyNotes = try #require(exportedDoc.manifest?["x"]?.object?["gocassini.com"]?.object?["notes"]?.array)
+        #expect(legacyNotes == expectedLegacyNotes, "Legacy gocassini.com notes stay untouched")
+
+        // Re-reading the exported file reproduces the same moments.
+        let reimported = try #require(PortableTranscript.read(from: exportedURL))
+        #expect(reimported.moments == portable.moments)
+
+        // Modifying bookmarks invalidates clean-archive match; clearing bookmarks omits moments (never writes []).
+        note.removeBookmark(note.bookmarks[1].id)
+        #expect(!ArchiveContents.matchesImportedDocument(note, portable))
+        note.bookmarks = []
+        let clearedURL = directory.appendingPathComponent("cleared.opus")
+        try PortableTranscript.export(note: note, opus: vectorURL, destination: clearedURL, unassignedLabel: "Unknown speaker", allowEmpty: true)
+        let clearedDoc = CassiniDocument.read(clearedURL)
+        #expect(clearedDoc.manifest?["x"]?.object?["codemyriad.io"]?.object?["meeting"]?.object?["moments"] == nil)
+        #expect(clearedDoc.manifest?["x"]?.object?["gocassini.com"]?.object?["notes"]?.array == expectedLegacyNotes)
+    }
+
+    @Test func markedMomentsPassthroughVectorMigratesToMeetingMomentsOnWrite() throws {
+        let vectorURL = try Self.resource("marked-moments-passthrough.opus")
+        let portable = try #require(PortableTranscript.read(from: vectorURL))
+        #expect(portable.state == .ok)
+        #expect(portable.moments.count == 3)
+        #expect(portable.moments.map(\.atMs) == [1200, 6000, 12000])
+        #expect(portable.moments[0].portableID == nil, "Missing id accepted on read")
+        #expect(portable.moments[1].portableID == "10000000-0000-4000-8000-000000000010")
+        #expect(portable.moments[1].label == nil, "Legacy 'Marked moment' placeholder stripped")
+        #expect(portable.moments[2].label == "Follow-up")
+
+        let note = ImportedNote.make(
+            id: UUID(), displayName: "marked-moments-passthrough.opus", fallbackTitle: "Fallback",
+            sha256: "test", importedAt: Date(timeIntervalSince1970: 1_796_727_600),
+            audio: ImportedAudio(filename: "playback.caf", originalFilename: "marked-moments-passthrough.opus", duration: 20),
+            document: portable
+        )
+        let directory = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let migratedURL = directory.appendingPathComponent("migrated.opus")
+        try PortableTranscript.export(note: note, opus: vectorURL, destination: migratedURL, unassignedLabel: "Unknown speaker", allowEmpty: true)
+
+        let migratedDoc = CassiniDocument.read(migratedURL)
+        #expect(migratedDoc.state == .ok)
+        let cm = try #require(migratedDoc.manifest?["x"]?.object?["codemyriad.io"]?.object)
+        let moments = try #require(cm["meeting"]?.object?["moments"]?.array)
+        #expect(moments.count == 3)
+
+        let first = try #require(moments[0].object)
+        let assignedID = try #require(first["id"]?.string)
+        #expect(!assignedID.isEmpty && UUID(uuidString: assignedID) != nil, "Missing id assigned a UUID on write")
+        #expect(first["atMs"] == .int(1200))
+        #expect(first["label"] == nil)
+        #expect(first["futureMeta"]?.object?["origin"] == .string("legacy-ios"))
+
+        let second = try #require(moments[1].object)
+        #expect(second["id"] == .string("10000000-0000-4000-8000-000000000010"))
+        #expect(second["atMs"] == .int(6000))
+        #expect(second["label"] == nil, "Legacy placeholder never re-emitted")
+
+        let third = try #require(moments[2].object)
+        #expect(third["id"] == .string("10000000-0000-4000-8000-000000000011"))
+        #expect(third["atMs"] == .int(12000))
+        #expect(third["label"] == .string("Follow-up"))
+
+        let passthrough = try #require(cm["passthrough"]?.object)
+        #expect(passthrough["moments"] == nil, "passthrough.moments removed after migration")
+        #expect(passthrough["legacyAppKey"] == .int(42), "Other passthrough keys preserved")
+    }
+
+    @Test func freshExportWritesMomentsWhenPresentAndOmitsXWhenAbsent() throws {
+        let directory = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("audio.opus")
+        try Data(try PortableFixtures.silence()).write(to: source)
+
+        var emptyNote = Note(title: "No moments")
+        emptyNote.duration = 20
+        emptyNote.transcript = [TranscriptSegment(text: "Hello", start: 0, end: 1)]
+        let emptyOut = directory.appendingPathComponent("empty.opus")
+        try PortableTranscript.export(note: emptyNote, opus: source, destination: emptyOut, unassignedLabel: "Unknown speaker")
+        #expect(CassiniDocument.read(emptyOut).manifest?["x"] == nil, "Absence stays absent")
+
+        var markedNote = emptyNote
+        let firstID = UUID(), secondID = UUID()
+        markedNote.addBookmark(at: 14.5, id: secondID)
+        markedNote.addBookmark(at: 4.0, id: firstID)
+        let markedOut = directory.appendingPathComponent("marked.opus")
+        try PortableTranscript.export(note: markedNote, opus: source, destination: markedOut, unassignedLabel: "Unknown speaker")
+
+        let doc = CassiniDocument.read(markedOut)
+        let moments = try #require(doc.manifest?["x"]?.object?["codemyriad.io"]?.object?["meeting"]?.object?["moments"]?.array)
+        #expect(moments.count == 2)
+        #expect(moments[0].object?["id"] == .string(firstID.uuidString.lowercased()))
+        #expect(moments[0].object?["atMs"] == .int(4000))
+        #expect(moments[0].object?["label"] == nil)
+        #expect(moments[1].object?["id"] == .string(secondID.uuidString.lowercased()))
+        #expect(moments[1].object?["atMs"] == .int(14500))
+        #expect(moments[1].object?["label"] == nil)
+
+        let roundTripped = try #require(PortableTranscript.read(from: markedOut))
+        #expect(roundTripped.moments.map(\.id) == [firstID, secondID])
+        #expect(roundTripped.moments.map(\.atMs) == [4000, 14500])
+    }
+
+    @Test func markMomentBehaviourVectorMatchesContract() throws {
+        let data = try Data(contentsOf: try Self.resource("mark-moment.json"))
+        let root = try JSON.parseObject(String(decoding: data, as: UTF8.self))
+
+        for entry in try #require(root["markCases"]?.array) {
+            let item = try #require(entry.object)
+            let name = try #require(item["name"]?.string)
+            var note = Note(title: name); note.duration = 60
+            for existing in try #require(item["existing"]?.array) {
+                let obj = try #require(existing.object)
+                let idStr = try #require(obj["id"]?.string)
+                let atMs = try obj.number("atMs")
+                note.bookmarks.append(Bookmark(id: try #require(UUID(uuidString: idStr)), atMs: atMs, portableID: idStr))
+            }
+            let insert = try #require(item["insert"]?.object)
+            let insertID = try #require(insert["id"]?.string)
+            let insertAtMs = try insert.number("atMs")
+            let added = note.addBookmark(atMs: insertAtMs, id: try #require(UUID(uuidString: insertID)), portableID: insertID)
+            #expect(added == (item["expectedAdded"]?.bool == true), "\(name)")
+            let expected = try #require(item["expectedMoments"]?.array)
+            #expect(note.bookmarks.map(\.resolvedPortableID) == expected.compactMap { $0.object?["id"]?.string }, "\(name)")
+            #expect(note.bookmarks.map(\.atMs) == (try expected.map { try #require($0.object).number("atMs") }), "\(name)")
+        }
+
+        for entry in try #require(root["readerNormalizationCases"]?.array) {
+            let item = try #require(entry.object)
+            let name = try #require(item["name"]?.string)
+            let input = try #require(item["input"]?.object)
+            let expectedLabel = item["expectedLabel"]?.string
+            #expect(Bookmark.normalizedLabel(input["label"]?.string) == expectedLabel, "\(name)")
+            let hasID = input["id"]?.string?.isEmpty == false
+            #expect((!hasID) == (item["requiresIdAssignmentOnWrite"]?.bool == true), "\(name)")
+        }
+
+        for entry in try #require(root["removeCases"]?.array) {
+            let item = try #require(entry.object)
+            let name = try #require(item["name"]?.string)
+            var note = Note(title: name); note.duration = 60
+            for existing in try #require(item["existing"]?.array) {
+                let obj = try #require(existing.object)
+                let idStr = try #require(obj["id"]?.string)
+                let atMs = try obj.number("atMs")
+                note.bookmarks.append(Bookmark(id: try #require(UUID(uuidString: idStr)), atMs: atMs, portableID: idStr))
+            }
+            let removeIDString = try #require(item["removeId"]?.string)
+            let removeID = try #require(UUID(uuidString: removeIDString))
+            note.removeBookmark(removeID)
+            let expected = try #require(item["expectedMoments"]?.array)
+            #expect(note.bookmarks.map(\.resolvedPortableID) == expected.compactMap { $0.object?["id"]?.string }, "\(name)")
+        }
+    }
+
+    @Test func markedMomentsVectorMarkdownExcludesMomentsAndMatchesGolden() throws {
+        let vectorURL = try Self.resource("marked-moments.opus")
+        let golden = try String(contentsOf: try Self.resource("marked-moments.md"), encoding: .utf8)
+        let doc = CassiniDocument.read(vectorURL)
+        let portable = try #require(PortableTranscript(doc))
+        var note = ImportedNote.make(
+            id: UUID(), displayName: "marked-moments.opus", fallbackTitle: "Fallback",
+            sha256: "test", importedAt: Date(timeIntervalSince1970: 1_796_724_000),
+            audio: ImportedAudio(filename: "playback.caf", originalFilename: "marked-moments.opus", duration: 20),
+            document: portable
+        )
+        // Desktop round-trip vectors store words in a sidecar transcript; populate the matching turns.
+        note.speakers = [
+            NoteSpeaker(id: "spk-1", name: "Sam", colourIndex: 0, provenance: .user),
+            NoteSpeaker(id: "spk-2", name: "Robin", colourIndex: 1, provenance: .user),
+        ]
+        note.transcript = [
+            TranscriptSegment(text: "Welcome to the design review.", start: 0, end: 3, speakerID: "spk-1"),
+            TranscriptSegment(text: "Marked moments travel in the Opus file.", start: 4, end: 8, speakerID: "spk-2"),
+            TranscriptSegment(text: "Let us ship the contract first.", start: 14, end: 17, speakerID: "spk-1"),
+        ]
+        let copy = MarkdownCopy(speakersLine: "Speakers: {names}", transcriptHeading: "Transcript",
+                                notesHeading: "Notes", overLine: "(over {names})",
+                                speakerList: { $0.joined(separator: ", ") })
+        let transcript = ExportTranscript(note: note, unassignedLabel: "Unknown speaker")
+        let rendered = MarkdownExport.write(
+            transcript,
+            dateLine: "Tuesday 8 December 2026, 10:00 · under 1 min",
+            copy: copy,
+            notes: MarkdownExport.notes(in: doc.manifest)
+        )
+        #expect(rendered.trimmingCharacters(in: .newlines) == golden.trimmingCharacters(in: .newlines))
+        for excluded in ["Kickoff", "Action item", "futureMeta"] {
+            #expect(!rendered.contains(excluded), "Marked moments must not appear in Markdown export: \(excluded)")
+        }
+        #expect(rendered.contains("Legacy note stays in gocassini.com"))
     }
 }
