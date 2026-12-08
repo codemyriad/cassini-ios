@@ -89,7 +89,7 @@ import CassiniWhistle
                     case .whistle:
                         guard let speechModels else { return .none }
                         return .whistle(.init(acceptance: { speechModels.whistleCapability }))
-                    case .appleSpeech:
+                    case .cohereNano, .appleSpeech:
                         return .none
                     }
                 },

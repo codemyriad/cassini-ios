@@ -20,6 +20,7 @@ on:
       - 'contracts/**'
       - 'Packages/**'
       - 'Whistle/**'
+      - 'Cohere/**'
       - 'Sources/**'
       - 'Tests/**'
       - 'Package.swift'
@@ -34,6 +35,7 @@ on:
       - 'scripts/test-test-runtime.py'
       - 'scripts/check-strings.sh'
       - 'scripts/*whistle*.py'
+      - 'scripts/*cohere*.py'
       - 'scripts/run-in-gui.py'
       - 'scripts/test-run-in-gui.py'
       - 'scripts/test-ci-runner-selection.py'
@@ -120,6 +122,8 @@ jobs:
           python3 scripts/generate-meeting-strings.py --check
           python3 scripts/generate-library-strings.py --check
           python3 scripts/generate-wave5-strings.py --check
+          python3 scripts/generate-cohere-strings.py --check
+          python3 scripts/test-cohere-strings.py
           python3 scripts/test-library-strings.py
           python3 scripts/test-wave5-strings.py
           python3 scripts/test-status-badge-strings.py
@@ -180,8 +184,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_27.0.app
           xcodebuild -version
           swift --version
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen and CMake
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          command -v cmake >/dev/null || brew install cmake
       - name: String catalogs and package tests
         working-directory: cassini-ios
         run: scripts/test.sh fast

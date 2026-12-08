@@ -135,3 +135,91 @@ public final class SpeechWordDecoder: WordDecoder {
         }
     }
 }
+
+/// The installed GGUF file of Cohere Transcribe 2 Nano Q4_K_M (`ModelCatalog.cohereNano`).
+public struct CohereFiles: Hashable, Sendable {
+    public let model: URL
+
+    public init(model: URL) { self.model = model }
+
+    public init(directory: URL) {
+        self.init(model: directory.appendingPathComponent(ModelCatalog.cohereNanoModel.name))
+    }
+
+    public init(root: URL) { self.init(directory: ModelCatalog.cohereNano.directory(in: root)) }
+
+    public func present() -> Bool { ModelFiles.isFile(model) }
+}
+
+/// Configuration for `transcribe.cpp` 0.6.0 (`COHERE-TRANSCRIBE-2.0-NANO-Q4-POC.md` §2).
+public struct CohereConfig: Hashable, Sendable {
+    public var model: String
+    /// `min(4, physical_cores)` to avoid `ggml` spin-wait barrier regression.
+    public var numThreads: Int32
+    /// Optional 2-letter ISO code from `CohereWords.supportedLanguages`, or `nil` for auto-detect.
+    public var language: String?
+    /// Prefer Metal on device (falling back to CPU); false forces CPU.
+    public var preferMetal: Bool
+
+    public init(_ files: CohereFiles, physicalCores: Int = ProcessInfo.processInfo.processorCount,
+                language: String? = nil, preferMetal: Bool = true) {
+        self.model = files.model.path
+        self.numThreads = Self.recommendedThreads(physicalCores: physicalCores)
+        self.language = CohereWords.normalizedLanguage(language)
+        self.preferMetal = preferMetal
+    }
+
+    /// `min(4, physical_cores)`, clamped to at least 1.
+    public static func recommendedThreads(physicalCores: Int) -> Int32 {
+        Int32(min(4, max(1, physicalCores)))
+    }
+}
+
+/// One native Cohere Transcribe 2 Nano recognizer (`CassiniCohere`'s `CohereDecoder`). Not thread-safe: owned by
+/// the inference thread that creates and releases it.
+public protocol CohereDecoding: AnyObject {
+    /// Decodes 16 kHz mono float32 PCM samples in one call, returning 10 ms word timestamps and punctuation.
+    func decode(_ samples: [Float], language: String?) throws -> CohereRecognizedWords
+}
+
+/// Makes the native Cohere recognizer and Silero VAD detector. The app passes `CohereRuntime` + `SherpaRuntime`;
+/// tests pass fakes so CI runs completely offline without native code.
+public struct CohereSpeechRuntime: Sendable {
+    public var makeDecoder: @Sendable (CohereConfig) throws -> any CohereDecoding
+    public var makeDetector: @Sendable (SileroConfig) throws -> any SpeechDetecting
+
+    public init(makeDecoder: @escaping @Sendable (CohereConfig) throws -> any CohereDecoding,
+                makeDetector: @escaping @Sendable (SileroConfig) throws -> any SpeechDetecting) {
+        self.makeDecoder = makeDecoder
+        self.makeDetector = makeDetector
+    }
+}
+
+/// `WordDecoder` adapter over `CohereDecoding`, feeding `ParakeetDecode` / `DecodeSession` with 10 ms word
+/// timestamps and punctuation.
+public final class CohereWordDecoder: WordDecoder {
+    private let recognizer: any CohereDecoding
+    private let language: String?
+    private let cancelled: () -> Bool
+
+    public init(_ recognizer: any CohereDecoding, language: String? = nil,
+                cancelled: @escaping () -> Bool = { false }) {
+        self.recognizer = recognizer
+        self.language = CohereWords.normalizedLanguage(language)
+        self.cancelled = cancelled
+    }
+
+    public func decode(_ audio: PcmAudio, start: Int, length: Int, headPad: Int, tailPad: Int) throws -> [DecodedWord] {
+        if cancelled() { throw CancellationError() }
+        let samples: [Float]
+        if headPad == 0, tailPad == 0, start == 0, length == audio.samples.count {
+            samples = audio.samples
+        } else {
+            var padded = [Float](repeating: 0, count: headPad + length + tailPad)
+            padded.replaceSubrange(headPad..<(headPad + length), with: audio.samples[start..<(start + length)])
+            samples = padded
+        }
+        let result = try recognizer.decode(samples, language: language)
+        return try CohereWords.decodedWords(result)
+    }
+}

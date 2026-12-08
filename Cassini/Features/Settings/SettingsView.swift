@@ -441,6 +441,83 @@ private struct SpeechChoicesView: View {
                 choice(.parakeet, title: SettingsPhase2Copy.parakeet, subtitle: SettingsPhase2Copy.parakeetDescription)
             }
         }
+        if store.cohereCapable {
+            cohereChoice
+            Text(CohereNanoCopy.tradeoffNote)
+                .font(.footnote)
+                .foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("cohereNanoTradeoffNote")
+        }
+    }
+
+    private var cohereChoice: some View {
+        let installed = store.cohereInstallation == .verified
+        let action = SpeechModelRowAction.cohereNano(installation: store.cohereInstallation, runnable: store.cohereRunnable)
+        let status = cohereRowStatus
+        return HStack(alignment: .top, spacing: 12) {
+            Button {
+                switch action {
+                case .choose: store.choose(.cohereNano)
+                case .verify: store.refreshCohere()
+                case .download: store.downloadCohereNano()
+                case .none: break
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: store.displayRecognizer == .cohereNano ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(store.displayRecognizer == .cohereNano ? Color.accent : Color.muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(CohereNanoCopy.name).foregroundStyle(Color.ink)
+                        Text(CohereNanoCopy.descriptionShort).font(.subheadline).foregroundStyle(Color.muted)
+                        if installed {
+                            if let detail = ModelSize.precision(ModelCatalog.cohereNanoPrecision,
+                                                                bytes: ModelCatalog.cohereNanoBytes).label(locale: locale) {
+                                Text(detail).font(.caption).foregroundStyle(Color.muted)
+                                    .accessibilityIdentifier("installedCohereNanoSize")
+                            }
+                            Text(ModelRowStatus.ready.label).font(.caption).foregroundStyle(Color.muted)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.plain).disabled(action == .none)
+                .accessibilityIdentifier("chooseCohereNano")
+                .accessibilityAddTraits(store.displayRecognizer == .cohereNano ? [.isSelected] : [])
+            if !installed {
+                VStack(spacing: 4) {
+                    if action == .download {
+                        Button(SettingsPhase2Copy.download) { store.downloadCohereNano() }
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .accessibilityIdentifier("downloadCohereNano")
+                    } else if case .downloading = store.cohereInstallState {
+                        Button(Wave6Copy.commonCancel) { store.cancelCohereNanoDownload() }
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .accessibilityIdentifier("cancelCohereNano")
+                    }
+                    Text(SizeCopy.text(ModelCatalog.cohereNanoBytes, locale: locale)).font(.caption).foregroundStyle(Color.muted)
+                    if let status, status != .notDownloaded {
+                        Text(status.label).font(.caption).foregroundStyle(status.tone.color)
+                    }
+                }
+            }
+        }.padding(.vertical, 6)
+    }
+
+    private var cohereRowStatus: ModelRowStatus? {
+        switch store.cohereInstallState {
+        case .downloading(let percent): return .downloading(percent: percent)
+        case .verifying: return .checking
+        case .failed: return .failed
+        case .idle:
+            switch store.cohereInstallation {
+            case .verified: return .ready
+            case .checking: return .checking
+            case .installing: return .downloading(percent: 0)
+            case .unavailable: return .failed
+            case .missing: return .notDownloaded
+            }
+        }
     }
 
     private func choice(_ recognizer: SpeechRecognizer, title: String, subtitle: String) -> some View {

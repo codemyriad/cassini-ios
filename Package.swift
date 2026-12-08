@@ -38,6 +38,8 @@ let package = Package(
         .library(name: "CassiniInference", targets: ["CassiniInference"]),
         // The lazy, private bundled Needle C API; no native framework is linked into the app at launch.
         .library(name: "CassiniWhistle", targets: ["CassiniWhistle"]),
+        // The lazy, private bundled transcribe.cpp C API; no native framework is linked into the app at launch.
+        .library(name: "CassiniCohere", targets: ["CassiniCohere"]),
         .library(name: "CassiniAudio", targets: ["CassiniAudio"]),
         // The only importer of SherpaOnnxC, which iOS builds link (see above); on macOS it has no native code.
         .library(name: "CassiniSherpa", targets: ["CassiniSherpa"])
@@ -55,6 +57,11 @@ let package = Package(
                                  .linkedFramework("CoreFoundation", .when(platforms: [.iOS])),
                                  .linkedFramework("CoreML", .when(platforms: [.iOS])),
                                  .linkedFramework("Accelerate", .when(platforms: [.iOS]))]),
+        .target(name: "CCohereBridge", path: "Sources/CCohereBridge", publicHeadersPath: "include"),
+        .target(name: "CassiniCohere", dependencies: ["CCohereBridge", "CassiniEngine", "CassiniNotebook"],
+                path: "Packages/CassiniCohere/Sources/CassiniCohere"),
+        .testTarget(name: "CassiniCohereTests", dependencies: ["CassiniCohere", "CassiniEngine", "CassiniNotebook"],
+                    path: "Packages/CassiniCohere/Tests/CassiniCohereTests"),
         .target(name: "CassiniWhistle", dependencies: ["CWhistleDSP", "CassiniNotebook"],
                 path: "Packages/CassiniWhistle/Sources/CassiniWhistle", resources: [.process("Resources")]),
         .testTarget(name: "CassiniWhistleTests", dependencies: ["CassiniWhistle"],

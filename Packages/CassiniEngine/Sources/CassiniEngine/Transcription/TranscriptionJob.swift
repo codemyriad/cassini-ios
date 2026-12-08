@@ -436,6 +436,11 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             run = .parakeetRun(model: ModelCatalog.parakeetProvenanceModel,
                                revision: ModelCatalog.parakeetRevision, segmentation: segmentation ?? "",
                                inferenceMs: words.inferenceMs, resumedFromMs: words.resumedFromMs, device: device())
+        case .cohereNano:
+            let segmentation = if let known = context.segmentation { known } else { await transcriber.segmentation() }
+            run = .cohereNanoRun(model: ModelCatalog.cohereNanoProvenanceModel,
+                                 revision: ModelCatalog.cohereNanoRevision, segmentation: segmentation ?? "",
+                                 inferenceMs: words.inferenceMs, resumedFromMs: words.resumedFromMs, device: device())
         case .whistle:
             let continuation = words.whistle == nil ? "deterministic reread on resume" : "checkpointed DSP; seekable source"
             run = TranscriptProvenance(backend: "Needle C API (CPU, on-device)", engine: "Whistle",

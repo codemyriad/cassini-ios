@@ -1,4 +1,5 @@
 import SwiftUI
+import CassiniCohere
 import CassiniEngine
 import CassiniInference
 import CassiniWhistle
@@ -145,10 +146,31 @@ import CassiniEngineTesting
         let whistleCapability = WhistleCapability.bundled(arm64: arm64,
             osSupported: LivePlatform.whistleOperatingSystemSupported, cpuSupported: LivePlatform.whistleCPUSupported,
             bundleVerified: WhistleRuntime.cachedBundleVerification() == true, physicalMemory: ProcessInfo.processInfo.physicalMemory)
-        let speechModels = SpeechModelsStore(root: modelRoot, defaults: defaults, storage: storage,
-            whistle: whistleCapability, parakeetLinked: SherpaRuntime.isLinked, platform: platform)
+        let cohereLinked = CohereRuntime.isAvailable
+        @MainActor final class StoreRef { weak var value: SpeechModelsStore? }
+        let storeRef = StoreRef()
         let models = PinnedModels(root: modelRoot, defaults: defaults, storage: storage,
-            onInstallChange: { status in Task { @MainActor in AppEnvironment.modelInstallerChanged(status, speechModels: speechModels) } })
+            onInstallChange: { status in
+                Task { @MainActor in
+                    if let speechModels = storeRef.value {
+                        AppEnvironment.modelInstallerChanged(status, speechModels: speechModels)
+                    }
+                }
+            })
+        let cohereInstall = CohereNanoInstall(
+            repository: models.repository,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline },
+            onChange: { state in
+                Task { @MainActor in
+                    storeRef.value?.cohereInstallChanged(state)
+                }
+            }
+        )
+        let speechModels = SpeechModelsStore(root: modelRoot, defaults: defaults, storage: storage,
+            whistle: whistleCapability, parakeetLinked: SherpaRuntime.isLinked, platform: platform,
+            cohereLinked: cohereLinked, cohereInstaller: cohereInstall)
+        storeRef.value = speechModels
         let first = speechTranscriber(models: models, defaults: defaults, platform: platform)
         let apple = appleSpeechCandidate(platform: platform)
         let legacy = legacySpeechTranscriber(first: first, apple: apple)
@@ -156,6 +178,13 @@ import CassiniEngineTesting
             acceptanceProvider: { speechModels.whistleCapability })
         var candidates: [any Transcribing] = [apple, whistle]
         if first.recognizer == .parakeet { candidates.append(first) }
+        if cohereLinked && SpeechCapability.cohereCapable(physicalMemory: ProcessInfo.processInfo.physicalMemory) {
+            let cohere = CohereTranscriber(
+                models: .init(root: models.root),
+                runtime: CohereRuntime.speech(makeDetector: SherpaRuntime.speech.makeDetector)
+            )
+            candidates.append(cohere)
+        }
         let speech = RoutedTranscriber(legacy: legacy, candidates: candidates) { speechModels.selectedRecognizer() }
         var value = AppEnvironment(
             root: root,

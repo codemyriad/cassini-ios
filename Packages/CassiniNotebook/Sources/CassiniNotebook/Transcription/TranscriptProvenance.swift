@@ -197,6 +197,22 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
                              resumedFromMs: resumedFromMs)
     }
 
+    /// The processing step's `backend` and `engine` of a Cohere Transcribe 2 Nano run (`transcribe.cpp` 0.6.0).
+    public static let transcribeCppBackend = "transcribe.cpp"
+    public static let cohereNanoEngine = "Cohere Transcribe 2 Nano"
+    /// The pinned `transcribe.cpp` release (`fcdf11ce`, MIT).
+    public static let transcribeCppVersion = "0.6.0"
+
+    /// The record of a Cohere Transcribe 2 Nano run (`cohere-transcribe-2-nano-q4km-v1@<source_sha256>`).
+    public static func cohereNanoRun(model: String, revision: String, segmentation: String, inferenceMs: Int64,
+                                     resumedFromMs: Int64, device: RunDevice) -> TranscriptProvenance {
+        TranscriptProvenance(backend: transcribeCppBackend, engine: cohereNanoEngine, model: model,
+                             device: device.description, source: recordingSource,
+                             version: "transcribe.cpp \(transcribeCppVersion); model revision \(revision)",
+                             language: TranscriptLanguage.ofRun(reported: nil), inferenceMs: inferenceMs,
+                             segmentation: segmentation, resumedFromMs: resumedFromMs)
+    }
+
     /// The record as an export writes it.
     public func record() -> JSONObject {
         var record = JSONObject()
