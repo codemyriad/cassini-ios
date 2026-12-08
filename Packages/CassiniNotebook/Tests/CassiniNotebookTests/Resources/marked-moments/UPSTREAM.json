@@ -1,0 +1,30 @@
+{
+  "repository": "https://github.com/codemyriad/cassini-ux",
+  "commit": "2cfb69fcb8a285bfed6971961d9e92786dc6b718",
+  "files": {
+    "marked-moments.opus": {
+      "source": "vectors/library-vectors/round-trip/marked-moments.opus",
+      "sha256": "212d5fb436c59641b7b771e4c13c183a8c10b10d11ed6587b530832ec076364f"
+    },
+    "marked-moments.expected.json": {
+      "source": "vectors/library-vectors/round-trip/marked-moments.expected.json",
+      "sha256": "5dc18c12e5798d13737e3157e14dfa58bf2a669f6f2b9e2c032f3b91c1bca0b9"
+    },
+    "marked-moments.md": {
+      "source": "vectors/library-vectors/round-trip/marked-moments.md",
+      "sha256": "10e380d904ec5b4ab4a8d58cda9fadcbb54923d96ce2399b7f854fa6618a47fe"
+    },
+    "marked-moments-passthrough.opus": {
+      "source": "vectors/library-vectors/round-trip/marked-moments-passthrough.opus",
+      "sha256": "6ece9879e708b87e1141b298eba8bebab421562c2245531b570b40dd9bfabb04"
+    },
+    "marked-moments-passthrough.expected.json": {
+      "source": "vectors/library-vectors/round-trip/marked-moments-passthrough.expected.json",
+      "sha256": "d1d6a0efb0dc251ab7cf0b3354bd1c6d3b21ed6b4fe95cef586930465048d1d6"
+    },
+    "mark-moment.json": {
+      "source": "vectors/library-vectors/round-trip/mark-moment.json",
+      "sha256": "74a2237998afa0715f4f605c015446add7f82950afad2b35524eb8c70acb5a98"
+    }
+  }
+}

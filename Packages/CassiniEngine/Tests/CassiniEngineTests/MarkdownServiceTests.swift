@@ -158,6 +158,32 @@ struct MarkdownServiceTests {
         return note
     }
 
+    @Test func portableMomentsInOpusImportToBookmarksButStayOutOfMarkdownExport() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let privateData = #"{"gocassini.com":{"notes":[{"atMs":2000,"text":"Personal note stays in Markdown"}]},"codemyriad.io":{"schema":1,"meeting":{"moments":[{"id":"10000000-0000-4000-8000-000000000001","atMs":0,"label":"Kickoff moment"},{"id":"10000000-0000-4000-8000-000000000002","atMs":4500},{"id":"10000000-0000-4000-8000-000000000003","atMs":14000,"label":"Secret action item"}]}}}"#
+        let source = Data(try ImportFixtures.documentWithPrivateData(privateData, title: "Moments privacy"))
+        let portable = try #require(PortableTranscript(CassiniDocument.read(Array(source))))
+        #expect(portable.moments.count == 3)
+        let note = ImportedNote.make(id: UUID(), displayName: "source.opus", fallbackTitle: "Fallback",
+            sha256: "unused-test-digest", importedAt: Date(timeIntervalSince1970: 1_796_724_000),
+            audio: ImportedAudio(filename: "playback.caf", originalFilename: "source.opus", duration: ImportFixtures.duration),
+            document: portable)
+        #expect(note.bookmarks.count == 3)
+        #expect(note.bookmarks.map(\.atMs) == [0, 4500, 14000])
+        try await notes.save(note)
+        let original = notes.originalAudioURL(for: note)
+        try source.write(to: original)
+
+        let output = try await service.exportTranscript(note.id, format: .markdown, texts: texts)
+        let markdown = try String(contentsOf: output, encoding: .utf8)
+        #expect(markdown.contains("Personal note stays in Markdown"))
+        for excluded in ["Kickoff moment", "Secret action item", "marked moment", "00:00:14"] {
+            #expect(!markdown.lowercased().contains(excluded.lowercased()), "Excluded from Markdown: \(excluded)")
+        }
+        #expect(try Data(contentsOf: original) == source, "Markdown export never rewrites the source .opus")
+        await service.discard(output).value
+    }
+
     @Test func markdownUsesS5FilenameAndDisplayFallbackWithoutChangingOtherFormats() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         var note = Note(title: " A/B\\C ")

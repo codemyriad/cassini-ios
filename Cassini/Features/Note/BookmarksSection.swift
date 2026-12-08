@@ -2,7 +2,7 @@ import SwiftUI
 import CassiniEngine
 import CassiniNotebook
 
-/// The note's marked moments (an iOS extra), in a card in the normal text colour: each shows its time, speaker and
+/// The note's marked moments (`D116`), in a card in the normal text colour: each shows its time, speaker and
 /// words on one line, seeks to its moment, and can be removed.
 struct BookmarksSection: View {
     let note: Note
@@ -35,6 +35,7 @@ struct BookmarksSection: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isButton)
+            .accessibilityHint(MeetingPhase1Copy.markedMomentsToggleA11y)
             .accessibilityIdentifier("markedMomentsToggle")
 
             if isExpanded {
@@ -83,6 +84,8 @@ struct BookmarksSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(MeetingPhase1Copy.markedMomentSeekA11y(TimeText.clock(bookmark.time)))
+            .accessibilityValue(bookmarkAccessibilityValue(bookmark, preview: preview))
 
             Button(NoteCopy.removeBookmark, systemImage: "minus.circle") {
                 model.removeBookmark(bookmark.id)
@@ -102,5 +105,14 @@ struct BookmarksSection: View {
                 + Text(words).foregroundStyle(Color.muted)
         }
         return Text(words).foregroundStyle(Color.ink)
+    }
+
+    private func bookmarkAccessibilityValue(_ bookmark: Bookmark, preview: (speaker: SpeakerName?, words: String)?) -> String {
+        if let custom = bookmark.label, !custom.isEmpty { return custom }
+        guard let preview else { return "" }
+        if let speaker = preview.speaker {
+            return "\(NoteCopy.speakerName(speaker)) \(preview.words)"
+        }
+        return preview.words
     }
 }

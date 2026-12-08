@@ -16,9 +16,10 @@ extension CassiniDocument {
                               speakerHints: [String: JSONObject] = [:],
                               carrying source: CassiniDocument? = nil, recordedAt: Date? = nil,
                               userStartedAt: String? = nil,
+                              moments: [JSONObject]? = nil,
                               speakerLabelsByID: [Data: String] = [:], speakerHintsByID: [Data: JSONObject] = [:]) throws -> [UInt8] {
         let (comments, digest) = try seal(OggOpus.scan(ArraySource(audioBytes)), transcript, title, processing,
-                                          existing, speakerLabels, source, recordedAt, userStartedAt, speakerHints,
+                                          existing, speakerLabels, source, recordedAt, userStartedAt, moments, speakerHints,
                                           speakerLabelsByID, speakerHintsByID)
         let out = ArraySink()
         try check(try OggOpus.rewrite(ArraySource(audioBytes), tags: comments.packet, to: out).digest() == digest, "Audio changed while sealing")
@@ -32,10 +33,11 @@ extension CassiniDocument {
                               speakerLabels: [String: String], speakerHints: [String: JSONObject] = [:],
                               carrying source: CassiniDocument? = nil, recordedAt: Date? = nil,
                               userStartedAt: String? = nil,
+                              moments: [JSONObject]? = nil,
                               speakerLabelsByID: [Data: String] = [:], speakerHintsByID: [Data: JSONObject] = [:],
                               target: URL) throws -> CassiniDocument {
         let (comments, digest) = try seal(OggOpus.scan(audio), transcript, title, processing,
-                                          existing, speakerLabels, source, recordedAt, userStartedAt, speakerHints,
+                                          existing, speakerLabels, source, recordedAt, userStartedAt, moments, speakerHints,
                                           speakerLabelsByID, speakerHintsByID)
         do {
             try writeWithTags(audio, comments, digest, target)
@@ -188,6 +190,7 @@ extension CassiniDocument {
                      _ existing: CassiniDocument?, _ speakerLabels: [String: String],
                      _ source: CassiniDocument? = nil, _ recordedAt: Date? = nil,
                      _ userStartedAt: String? = nil,
+                     _ moments: [JSONObject]? = nil,
                      _ speakerHints: [String: JSONObject] = [:],
                      _ speakerLabelsByID: [Data: String] = [:],
                      _ speakerHintsByID: [Data: JSONObject] = [:]) throws -> (comments: Comments, digest: String) {
@@ -285,6 +288,40 @@ extension CassiniDocument {
             codemyriad["meeting"] = .object(xMeeting)
             x["codemyriad.io"] = .object(codemyriad)
             manifest["x"] = .object(x)
+        }
+        // D116 (D-1289): portable marked moments live in x["codemyriad.io"].meeting.moments, never in passthrough.
+        // Absence stays absent; pre-D116 passthrough.moments is migrated into meeting.moments (and passthrough dropped if empty).
+        if let moments {
+            if !moments.isEmpty {
+                var x = manifest["x"]?.object ?? JSONObject()
+                var codemyriad = x["codemyriad.io"]?.object ?? JSONObject()
+                var xMeeting = codemyriad["meeting"]?.object ?? JSONObject()
+                xMeeting["moments"] = .array(moments.map { .object($0) })
+                codemyriad["meeting"] = .object(xMeeting)
+                if var passthrough = codemyriad["passthrough"]?.object, passthrough["moments"] != nil {
+                    passthrough["moments"] = nil
+                    codemyriad["passthrough"] = passthrough.pairs.isEmpty ? nil : .object(passthrough)
+                }
+                x["codemyriad.io"] = .object(codemyriad)
+                manifest["x"] = .object(x)
+            } else if var x = manifest["x"]?.object,
+                      var codemyriad = x["codemyriad.io"]?.object {
+                var changed = false
+                if var xMeeting = codemyriad["meeting"]?.object, xMeeting["moments"] != nil {
+                    xMeeting["moments"] = nil
+                    codemyriad["meeting"] = xMeeting.pairs.isEmpty ? nil : .object(xMeeting)
+                    changed = true
+                }
+                if var passthrough = codemyriad["passthrough"]?.object, passthrough["moments"] != nil {
+                    passthrough["moments"] = nil
+                    codemyriad["passthrough"] = passthrough.pairs.isEmpty ? nil : .object(passthrough)
+                    changed = true
+                }
+                if changed {
+                    x["codemyriad.io"] = codemyriad.pairs.isEmpty ? nil : .object(codemyriad)
+                    manifest["x"] = x.pairs.isEmpty ? nil : .object(x)
+                }
+            }
         }
         var comments: Comments
         if let existing {

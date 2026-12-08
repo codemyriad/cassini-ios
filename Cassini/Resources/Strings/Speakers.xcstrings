@@ -656,7 +656,7 @@
       }
     },
     "Cassini stops recognising all %lld saved voices and deletes the voiceprints from every meeting. Names already in your meetings stay.": {
-      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, android.savedVoices.forgetEveryone.body.",
+      "comment": "Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718, android.savedVoices.forgetEveryone.body.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -841,7 +841,7 @@
       }
     },
     "Deletes the voiceprints of every meeting. Names already in your meetings stay.": {
-      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, ios.savedVoices.forgetAllData.body.",
+      "comment": "Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718, ios.savedVoices.forgetAllData.body.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2115,7 +2115,7 @@
       }
     },
     "People in this meeting": {
-      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, ios.speakers.peopleInMeeting.",
+      "comment": "Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718, ios.speakers.peopleInMeeting.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2662,7 +2662,7 @@
       }
     },
     "The meeting could not be saved. Nothing was changed.": {
-      "comment": "Generated from cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, ios.speakers.meetingSaveFailed.",
+      "comment": "Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718, ios.speakers.meetingSaveFailed.",
       "extractionState": "manual",
       "localizations": {
         "en": {

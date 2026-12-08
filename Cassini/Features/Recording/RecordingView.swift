@@ -36,9 +36,11 @@ struct RecordingView: View {
                         }
                         Spacer(minLength: 16)
                         Button {
+                            let markedAt = screen.elapsed
                             recording.addBookmark(); bookmarkFeedback += 1
+                            AccessibilityNotification.Announcement(MeetingPhase1Copy.markedMomentAtA11y(TimeText.clock(markedAt))).post()
                         } label: {
-                            Label { Text("Mark a moment", tableName: "Recording") } icon: { Image(systemName: "bookmark") }
+                            Label { Text(MeetingPhase1Copy.markDuringRecording) } icon: { Image(systemName: "bookmark") }
                                 .font(.subheadline).padding(.horizontal, 20).padding(.vertical, 12)
                                 .background(Color.recordingButtonWash, in: Capsule())
                         }

@@ -34,6 +34,8 @@ public struct PortableTranscript: Hashable, Sendable {
     public let vendor: String?
     /// `meeting.id`.
     public let meetingID: String?
+    /// Portable marked moments (`D116`) from `x["codemyriad.io"].meeting.moments` (or pre-D116 `passthrough.moments`).
+    public let moments: [Bookmark]
 
     public var selected: TranscriptVersion? { versions.first { $0.id == selectedVersionID } }
     public var hasTranscript: Bool { selected != nil }
@@ -108,6 +110,7 @@ public struct PortableTranscript: Hashable, Sendable {
         selectedVersionID = selectedID
         self.language = language
         unavailableVariants = unavailable
+        moments = Self.readableStates.contains(document.state) ? Self.moments(in: document) : []
     }
 
     /// The OpusTags vendor string of the file; nil when its headers cannot be read.
@@ -146,6 +149,37 @@ public struct PortableTranscript: Hashable, Sendable {
             }
         }
         return ids
+    }
+
+    /// Portable marked moments (`D116`): reads `x["codemyriad.io"].meeting.moments` or falls back to
+    /// pre-D116 `x["codemyriad.io"].passthrough.moments` when `meeting.moments` is absent.
+    public static func moments(in document: CassiniDocument) -> [Bookmark] {
+        guard let cm = document.manifest?["x"]?.object?["codemyriad.io"]?.object else { return [] }
+        let meetingMoments = cm["meeting"]?.object?["moments"]?.array
+        let passthroughMoments = cm["passthrough"]?.object?["moments"]?.array
+        guard let raw = meetingMoments ?? passthroughMoments else { return [] }
+        var parsed: [Bookmark] = []
+        for item in raw {
+            guard let obj = item.object, let atMs = portableAtMs(obj["atMs"]) else { continue }
+            let rawID = obj["id"]?.string.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+            }
+            let uuid = rawID.flatMap(UUID.init(uuidString:)) ?? UUID()
+            let label = Bookmark.normalizedLabel(obj["label"]?.string)
+            let extras = obj.pairs.filter { $0.key != "id" && $0.key != "atMs" && $0.key != "label" }
+            let extraJSON = extras.isEmpty ? nil : JSON.object(JSONObject(extras)).serialized()
+            parsed.append(Bookmark(id: uuid, atMs: atMs, label: label, portableID: rawID, extraFieldsJSON: extraJSON))
+        }
+        return parsed.sorted { $0.atMs < $1.atMs }
+    }
+
+    private static func portableAtMs(_ value: JSON?) -> Int64? {
+        guard case .number(let text) = value,
+              !text.isEmpty,
+              text.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }),
+              let parsed = Int64(text),
+              parsed <= Bookmark.maxAtMs else { return nil }
+        return parsed
     }
 
     /// Speakers retain canonical word order and the document-wide, byte-exact palette.
@@ -272,11 +306,51 @@ extension PortableTranscript {
         // Only a new entry takes it: the seal labels the speakers the manifest does not have yet.
         var newLabels = labels
         if newLabels[Data(ExportTranscript.unassignedSpeaker.utf8)] == nil { newLabels[Data(ExportTranscript.unassignedSpeaker.utf8)] = unassignedLabel }
+        let exportedMoments: [JSONObject]
+        if note.origin == .importedDocument, !note.portableMomentsSynced, Self.readableStates.contains(source.state) {
+            exportedMoments = Self.portableMoments(from: Bookmark.merged(imported: Self.moments(in: source), local: note.bookmarks))
+        } else {
+            exportedMoments = Self.portableMoments(of: note)
+        }
         return try CassiniDocument.create(opus, transcript: transcript, title: note.title, processing: processing,
                                           existing: existing, speakerLabels: [:], carrying: carried,
                                           recordedAt: (note.origin == .recorded || note.origin == .recovered) ? note.meetingTime.instant : nil,
                                           userStartedAt: note.userStartedAt,
+                                          moments: exportedMoments,
                                           speakerLabelsByID: newLabels, speakerHintsByID: hints, target: destination).defaultId
+    }
+
+    /// Serializes `note.bookmarks` into `D116` `x["codemyriad.io"].meeting.moments` objects: sorted ascending by `atMs`,
+    /// 1 s deduped, always emitting a non-empty `id`, omitting `label` when absent/legacy, and preserving unknown fields.
+    static func portableMoments(of note: Note) -> [JSONObject] {
+        portableMoments(from: note.bookmarks)
+    }
+
+    static func portableMoments(from bookmarks: [Bookmark]) -> [JSONObject] {
+        let sorted = bookmarks.sorted { $0.atMs < $1.atMs }
+        var deduped: [Bookmark] = []
+        for bookmark in sorted {
+            if let last = deduped.last, abs(bookmark.atMs - last.atMs) < Note.momentDedupeWindowMs {
+                deduped[deduped.count - 1].label = Bookmark.mergedLabel(last.label, with: bookmark.label)
+                continue
+            }
+            deduped.append(bookmark)
+        }
+        return deduped.map { bookmark in
+            var obj = JSONObject([
+                ("id", .string(bookmark.resolvedPortableID)),
+                ("atMs", .int(bookmark.atMs)),
+            ])
+            if let label = Bookmark.normalizedLabel(bookmark.label) {
+                obj["label"] = .string(label)
+            }
+            if let extraJSON = bookmark.extraFieldsJSON, let extras = try? JSON.parseObject(extraJSON) {
+                for (key, value) in extras.pairs where key != "id" && key != "atMs" && key != "label" {
+                    obj[key] = value
+                }
+            }
+            return obj
+        }
     }
 
     /// The note's words; a passage without word timing becomes words that each span the whole passage, and one

@@ -12,6 +12,8 @@ xcuserdata/
 *.opus
 # The cross-app vectors (coordination ux-draft/cross-app-vectors) are test inputs, pinned by their SHA-256.
 !Packages/*/Tests/*/Resources/cross-app-vectors/*.opus
+# The D116 marked-moments round-trip vectors (cassini-ux vectors/library-vectors/round-trip) are test inputs, pinned by their SHA-256.
+!Packages/*/Tests/*/Resources/marked-moments/*.opus
 *.wav
 *.caf
 *.m4a

@@ -74,6 +74,13 @@ struct LibraryFormat {
             parts.append(LibraryPhase1Copy.template("phone.row.noSpeech", language: language).lowercased(with: locale))
         default: break
         }
+        if row.bookmarkCount > 0 {
+            let key = row.bookmarkCount == 1 ? "moments.rowCount.a11y.one" : "moments.rowCount.a11y.other"
+            let countText = row.bookmarkCount.formatted(.number.locale(locale))
+            let momentsLabel = MeetingPhase1Copy.template(key, language: language)
+                .replacingOccurrences(of: "{count}", with: countText)
+            parts.append(momentsLabel.lowercased(with: locale))
+        }
         if row.isFavorite { parts.append(LibraryCopy.starredLabel.lowercased(with: locale)) }
         if let preview = row.preview { parts.append(preview.text) }
         return parts.joined(separator: ", ")

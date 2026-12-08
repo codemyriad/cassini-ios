@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "b375acb240b90eeb859f59360cebf9802986de4c",
+  "commit": "2cfb69fcb8a285bfed6971961d9e92786dc6b718",
   "path": "strings/strings.json",
-  "sha256": "649d860a8641a5eccd543366d3733bc04fdcf767f5f0f66234bb501b782c1e0b",
+  "sha256": "1ab790942124b78e2c54e6616d2f3c9a9d88d719e53d20735b54e0a85e3aa906",
   "vendored_path": "Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/strings/strings.json"
 }

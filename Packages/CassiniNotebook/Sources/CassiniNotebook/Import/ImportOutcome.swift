@@ -58,6 +58,7 @@ public enum ImportedNote {
         note.document = document.info
         note.meetingTime = document.meetingTime
         note.userStartedAt = document.userStartedAt
+        note.bookmarks = document.moments
         if let title = NoteTitles.fit(document.title) { note.title = title }
         if let createdAt = document.createdAt { note.createdAt = createdAt }
         if let duration = document.duration { note.duration = duration }

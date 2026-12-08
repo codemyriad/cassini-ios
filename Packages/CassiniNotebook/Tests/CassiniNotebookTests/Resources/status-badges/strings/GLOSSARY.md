@@ -73,6 +73,7 @@ How to use it:
 | name (of a person) | nome | nom | nombre | nome | nome | |
 | title (of a meeting) | titolo | titre | título | título | título | |
 | note (Add a Note…) | nota | note | nota | nota | nota | |
+| marked moment / {count} marked moments | momento segnato / {count} momenti segnati | moment marqué / {count} moments marqués | momento marcado / {count} momentos marcados | momento marcado / {count} momentos marcados | momento marcado / {count} momentos marcados | `D116` (`D-1289`, `moments.card.heading`, `moments.rowCount.a11y`). Cross-app portable marked moments (replaces iOS-only bookmarks in `D53.1`). In fr and pt-BR `one` covers 0 and 1, so always keep `{count}` in the `one` form. |
 | summary | riassunto | résumé | resumen | resumo | resumo | Filter "Has summary": "Con riassunto" / "Avec résumé" / "Con resumen" / "Com resumo". |
 | Cassini file | file Cassini | fichier Cassini | archivo Cassini | arquivo Cassini | ficheiro Cassini | The exported/shared single file. Android "documento Cassini" is the mobile term for the same thing; desktop strings say "file", so use "file" here. |
 | Markdown | Markdown | Markdown | Markdown | Markdown | Markdown | Format name, never translated. |
@@ -177,6 +178,8 @@ Button forms: it imperative (tu); fr, es, pt-BR infinitive. See section 4.
 | Settings… (menu item) | Impostazioni… | Réglages… | Ajustes… | Ajustes… | Definições… | macOS label; on GNOME use the Preferences word. |
 | More actions / Main menu | Altre azioni / Menu principale | Plus d’actions / Menu principal | Más acciones / Menú principal | Mais ações / Menu principal | Mais ações / Menu principal | it "Altre azioni" from Android. |
 | Back to Library | Torna alla Libreria | Retour à la bibliothèque | Volver a la biblioteca | Voltar à biblioteca | Voltar à Biblioteca | |
+| Mark a moment / Mark this moment | Segna un momento / Segna questo momento | Marquer un moment / Marquer ce moment | Marcar un momento / Marcar este momento | Marcar um momento / Marcar este momento | Marcar um momento / Marcar este momento | `D116` (`D-1289`): `moments.markDuringRecording` (recording screen/pane, desktop shortcut `Ctrl+Shift+M` / `⇧⌘M`), `moments.markThisMoment` (player bar right side `L-56`, transcript turn context menu). |
+| Remove marked moment | Rimuovi momento segnato | Supprimer le moment marqué | Quitar momento marcado | Remover momento marcado | Remover momento marcado | `D116` (`D-1289`): `moments.remove` (single canonical remove action across all four platforms; do not use "bookmark"). |
 
 ## 3. States, statuses and badges
 

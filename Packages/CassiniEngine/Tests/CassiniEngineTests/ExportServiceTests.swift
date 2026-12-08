@@ -299,6 +299,73 @@ struct ExportServiceTests {
         #expect(try Data(contentsOf: dedupOutput) == archivedBytes)
     }
 
+    @Test func archiveSnapshotDropsDeletedMomentsOnEmptyTranscriptDocument() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let originalDate = try #require(CassiniDocument.parseInstant("2026-11-20T10:00:00Z"))
+        let momentObj = JSONObject([
+            ("id", .string("10000000-0000-4000-8000-000000000099")),
+            ("atMs", .int(4500)),
+            ("label", .string("Decision")),
+        ])
+        let originalBytes = Data(try CassiniDocument.create(
+            ImportFixtures.opus(packets: 100),
+            transcript: Transcript([]),
+            title: "Empty with moment",
+            processing: JSONObject(),
+            recordedAt: originalDate,
+            moments: [momentObj]
+        ))
+        let original = base.appendingPathComponent("empty-moment.opus")
+        try originalBytes.write(to: original)
+        let imported = try #require(PortableTranscript.read(from: original))
+        #expect(imported.segments.isEmpty)
+        #expect(imported.moments.count == 1)
+
+        var note = ImportedNote.make(
+            id: UUID(), displayName: nil, fallbackTitle: "Import", sha256: "hash-moment",
+            importedAt: originalDate,
+            audio: ImportedAudio(filename: "empty-moment.opus", originalFilename: "empty-moment.opus", duration: 10),
+            document: imported
+        )
+        #expect(note.userStartedAt == nil)
+        #expect(note.bookmarks.count == 1)
+
+        // Clean note still deduplicates by copying original bytes.
+        let portable = PortableExportService(audio: FakeAudioProcessing(), provenance: FakeProvenance(), unassignedLabel: "Unknown speaker")
+        let cleanDir = base.appendingPathComponent("clean", isDirectory: true)
+        try FileManager.default.createDirectory(at: cleanDir, withIntermediateDirectories: true)
+        let cleanOutput = try await portable.archiveSnapshot(note, original: original, playable: original, into: cleanDir)
+        #expect(try Data(contentsOf: cleanOutput) == originalBytes)
+
+        // Remove the final moment and export a Library ZIP.
+        note.removeBookmark(note.bookmarks[0].id)
+        #expect(note.bookmarks.isEmpty)
+
+        let zipURL = try await BulkExportService(folder: base.appendingPathComponent("exports")) { snapshot, work in
+            try await portable.archiveSnapshot(snapshot, original: original, playable: original, into: work)
+        }.export([note])
+
+        let zip = try ZIPArchive(url: zipURL)
+        let entry = try #require(zip.entries.first)
+        #expect(entry.name.hasSuffix(".opus"))
+        var archivedBytes = Data(); try zip.read(entry, remainingBytes: 1_000_000) { archivedBytes.append($0) }
+        #expect(archivedBytes != originalBytes, "Clearing the final moment must rewrite the document rather than copying original bytes")
+
+        let archivedURL = base.appendingPathComponent("archived.opus")
+        try archivedBytes.write(to: archivedURL)
+        let reimported = try #require(PortableTranscript.read(from: archivedURL))
+        #expect(reimported.state == .ok)
+        #expect(reimported.moments.isEmpty, "Deleted moments must not be resurrected on reimport")
+        let restoredNote = ImportedNote.make(
+            id: UUID(), displayName: nil, fallbackTitle: "Import", sha256: "hash-restored",
+            importedAt: originalDate,
+            audio: ImportedAudio(filename: "archived.opus", originalFilename: "archived.opus", duration: 10),
+            document: reimported
+        )
+        #expect(restoredNote.bookmarks.isEmpty)
+    }
+
     // ports: DocumentRepositoryTest#exportsEqualTheExpectedBytes
     @Test func exportsEqualTheExpectedBytes() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
