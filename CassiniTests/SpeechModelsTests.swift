@@ -237,4 +237,121 @@ import CassiniWhistle
         store.dismissSuggestion()
         XCTAssertFalse(store.shows(.settings)); XCTAssertFalse(store.shows(.afterWhistle))
     }
+
+    private func seedModelDirectory(_ model: ModelDescriptor, in root: URL) throws -> URL {
+        let dir = model.directory(in: root)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("notice".utf8).write(to: dir.appendingPathComponent(ModelDescriptor.noticeFile))
+        return dir
+    }
+
+    func testD117TwoStepParakeetRemovalFallsBackToWhistleWhenSupported() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "cassini.d117.whistle.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let parakeetDir = try seedModelDirectory(ModelCatalog.parakeet, in: root)
+        let store = SpeechModelsStore(root: root, defaults: defaults, storage: FakeStorage(), whistle: accepted,
+            parakeetLinked: true, platform: .iOS26, physicalMemory: 6 << 30, availableMemory: { ParakeetMemory.beforeLoadBytes },
+            installed: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verified: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verify: { FileManager.default.fileExists(atPath: parakeetDir.path) })
+        let parakeet = FakeTranscriber(.returns([], total: 1), status: .ready, recognizer: .parakeet)
+        let test = TestGraph(root: root, suite: suite, transcriber: parakeet, speechModels: store, modelRoot: root)
+        defer { test.tearDown() }
+        test.graph.settings.recordConsent()
+        let settingsModel = SettingsModel(ports: test.graph.settingsPorts)
+        await settingsModel.appeared()
+        XCTAssertEqual(store.displayRecognizer, .parakeet)
+        XCTAssertTrue(settingsModel.canRemove(.speech))
+
+        // Step 1: opens confirmation 6 without deleting model files on disk.
+        settingsModel.requestRemoveModel(.speech)
+        XCTAssertEqual(settingsModel.pendingRemoval, ModelRemovalPrompt(part: .speech, installedBytes: ModelCatalog.parakeet.artifactBytes))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: parakeetDir.path))
+        XCTAssertEqual(store.displayRecognizer, .parakeet)
+
+        // Cancel keeps files intact.
+        settingsModel.cancelRemoveModel()
+        XCTAssertNil(settingsModel.pendingRemoval)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: parakeetDir.path))
+
+        // Step 2: confirm deletes files, falls back to Whistle, and shows models.parakeetUltra.removedFallback.
+        settingsModel.requestRemoveModel(.speech)
+        await settingsModel.confirmRemoveModel()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: parakeetDir.path))
+        XCTAssertEqual(store.installation, .missing)
+        XCTAssertEqual(store.displayRecognizer, .whistle)
+        XCTAssertEqual(store.selectedRecognizer(), .whistle)
+        XCTAssertTrue(settingsModel.speechRemovedFallbackVisible)
+        XCTAssertEqual(SettingsPhase2Copy.parakeetRemovedFallback, "Parakeet Ultra was removed. New meetings use Whistle.")
+        XCTAssertNil(test.graph.settings.modelsConsentAt)
+    }
+
+    func testD117ParakeetRemovalWithWhistleUnavailableNeverSelectsWhistleOrShowsFallback() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "cassini.d117.no-whistle.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let parakeetDir = try seedModelDirectory(ModelCatalog.parakeet, in: root)
+        let noWhistle = WhistleCapability(arm64: true, operatingSystemSupported: true, bundleVerified: true,
+                                          pipelineAccepted: false, deviceAccepted: false)
+        let store = SpeechModelsStore(root: root, defaults: defaults, storage: FakeStorage(), whistle: noWhistle,
+            parakeetLinked: true, platform: .iOS18, physicalMemory: 6 << 30, availableMemory: { ParakeetMemory.beforeLoadBytes },
+            installed: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verified: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verify: { FileManager.default.fileExists(atPath: parakeetDir.path) })
+        let parakeet = FakeTranscriber(.returns([], total: 1), status: .ready, recognizer: .parakeet)
+        let test = TestGraph(root: root, suite: suite, transcriber: parakeet, speechModels: store, modelRoot: root, platform: .iOS18)
+        defer { test.tearDown() }
+        test.graph.settings.recordConsent()
+        let settingsModel = SettingsModel(ports: test.graph.settingsPorts)
+        await settingsModel.appeared()
+        XCTAssertFalse(store.whistleAvailable)
+        XCTAssertEqual(store.displayRecognizer, .parakeet)
+        XCTAssertTrue(settingsModel.canRemove(.speech))
+
+        settingsModel.requestRemoveModel(.speech)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: parakeetDir.path))
+        await settingsModel.confirmRemoveModel()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: parakeetDir.path))
+        XCTAssertEqual(store.installation, .missing)
+        XCTAssertNotEqual(store.displayRecognizer, .whistle)
+        XCTAssertNotEqual(store.selectedRecognizer(), .whistle)
+        XCTAssertEqual(store.displayRecognizer, .parakeet, "A10/no-Whistle device lands on model-download-required state")
+        XCTAssertFalse(settingsModel.speechRemovedFallbackVisible)
+        XCTAssertNil(test.graph.settings.modelsConsentAt)
+    }
+
+    func testD117TwoStepSpeakerModelsRemovalDeletesBothDirectories() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "cassini.d117.speakers.\(UUID())"
+        let diarizerDir = try seedModelDirectory(ModelCatalog.diarization, in: root)
+        let voiceprintDir = try seedModelDirectory(ModelCatalog.voiceprint, in: root)
+        let test = TestGraph(root: root, suite: suite, analyzer: FakeAnalyzer(), modelRoot: root)
+        defer { test.tearDown() }
+        test.graph.settings.recordSpeakerConsent()
+        let settingsModel = SettingsModel(ports: test.graph.settingsPorts)
+        await settingsModel.appeared()
+        XCTAssertTrue(settingsModel.canRemove(.speakers))
+        XCTAssertFalse(settingsModel.canRemove(.voices))
+
+        // Step 1 + Cancel keep both directories intact.
+        settingsModel.requestRemoveModel(.speakers)
+        XCTAssertEqual(settingsModel.pendingRemoval, ModelRemovalPrompt(
+            part: .speakers,
+            installedBytes: ModelCatalog.diarization.artifactBytes + ModelCatalog.voiceprint.artifactBytes))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: diarizerDir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: voiceprintDir.path))
+        settingsModel.cancelRemoveModel()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: diarizerDir.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: voiceprintDir.path))
+
+        // Step 2: confirm deletes both speaker model directories and clears speaker consent.
+        settingsModel.requestRemoveModel(.speakers)
+        await settingsModel.confirmRemoveModel()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: diarizerDir.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: voiceprintDir.path))
+        XCTAssertNil(test.graph.settings.speakerModelsConsentAt)
+        XCTAssertFalse(settingsModel.speechRemovedFallbackVisible)
+    }
 }

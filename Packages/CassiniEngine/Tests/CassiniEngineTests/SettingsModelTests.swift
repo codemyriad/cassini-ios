@@ -30,6 +30,19 @@ import CassiniNotebook
         func speechLanguages() async -> [SpeechLanguage] { languages }
         var recognizer = SpeechRecognizer.appleSpeech
         var platform = PlatformFacts.iOS26
+        var removable: Set<ModelPart> = []
+        var removedParts: [ModelPart] = []
+        var fallbackOnSpeechRemoval = true
+        var onRemove: ((ModelPart) async throws -> Void)?
+
+        func canRemove(_ part: ModelPart) -> Bool { removable.contains(part) }
+        func removeModel(_ part: ModelPart) async throws -> Bool {
+            removedParts.append(part)
+            try await onRemove?(part)
+            removable.remove(part)
+            modelStatuses[part] = .notDownloaded
+            return part == .speech && fallbackOnSpeechRemoval
+        }
     }
 
     @MainActor private final class Effects { var list: [SettingsModel.Effect] = [] }
@@ -202,5 +215,76 @@ import CassiniNotebook
             (.notDownloaded, .plain), (.unavailable, .plain),
         ]
         for (status, tone) in tones { #expect(status.tone == tone, "\(status)") }
+    }
+
+    @Test func twoStepModelRemovalKeepsFilesOnFirstTapAndCancelAndDeletesOnlyOnConfirm() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cassini-d117-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let parakeetDir = ModelCatalog.parakeet.directory(in: root)
+        try FileManager.default.createDirectory(at: parakeetDir, withIntermediateDirectories: true)
+        try Data("notice".utf8).write(to: parakeetDir.appendingPathComponent(ModelDescriptor.noticeFile))
+
+        ports.modelStatuses = [.speech: .ready, .speakers: .ready]
+        ports.removable = [.speech, .speakers]
+        ports.fallbackOnSpeechRemoval = true
+        ports.onRemove = { part in try await ModelRepository.removePart(part, in: root) }
+        let model = await model()
+
+        // Step 1: opens confirmation 6 with manifest size and does not delete files.
+        model.requestRemoveModel(.speech)
+        #expect(model.pendingRemoval == ModelRemovalPrompt(part: .speech, installedBytes: ModelCatalog.parakeet.artifactBytes))
+        #expect(ports.removedParts.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: parakeetDir.path))
+        #expect(!model.speechRemovedFallbackVisible)
+
+        // Cancel leaves every file on disk intact.
+        model.cancelRemoveModel()
+        #expect(model.pendingRemoval == nil)
+        #expect(ports.removedParts.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: parakeetDir.path))
+
+        // Step 2: confirming deletes files on disk and surfaces the Whistle fallback line.
+        model.requestRemoveModel(.speech)
+        await model.confirmRemoveModel()
+        #expect(model.pendingRemoval == nil)
+        #expect(ports.removedParts == [.speech])
+        #expect(!FileManager.default.fileExists(atPath: parakeetDir.path))
+        #expect(model.speechRemovedFallbackVisible)
+    }
+
+    @Test func staleConfirmationDoesNotDeleteWhenModelBecomesNonRemovableOrBusy() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cassini-d117-stale-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let diarizerDir = ModelCatalog.diarization.directory(in: root)
+        try FileManager.default.createDirectory(at: diarizerDir, withIntermediateDirectories: true)
+        try Data("notice".utf8).write(to: diarizerDir.appendingPathComponent(ModelDescriptor.noticeFile))
+
+        ports.modelStatuses = [.speakers: .ready]
+        ports.removable = [.speakers]
+        ports.onRemove = { part in try await ModelRepository.removePart(part, in: root) }
+        let model = await model()
+
+        model.requestRemoveModel(.speakers)
+        #expect(model.pendingRemoval == ModelRemovalPrompt(part: .speakers,
+            installedBytes: ModelCatalog.diarization.artifactBytes + ModelCatalog.voiceprint.artifactBytes))
+
+        // Model becomes non-removable / not idle before step 2 fires.
+        ports.removable.remove(.speakers)
+        await model.confirmRemoveModel()
+        #expect(model.pendingRemoval == nil)
+        #expect(ports.removedParts.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: diarizerDir.path))
+    }
+
+    @Test func speechRemovalWithoutWhistleFallbackNeverShowsFallbackLine() async {
+        ports.modelStatuses = [.speech: .ready]
+        ports.removable = [.speech]
+        ports.fallbackOnSpeechRemoval = false
+        let model = await model()
+
+        model.requestRemoveModel(.speech)
+        await model.confirmRemoveModel()
+        #expect(ports.removedParts == [.speech])
+        #expect(!model.speechRemovedFallbackVisible)
     }
 }

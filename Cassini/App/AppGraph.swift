@@ -154,7 +154,8 @@ import CassiniWhistle
         }
         settingsPorts = SettingsAdapter(settings: settings, library: library, voices: voices, processing: processing,
                                         notices: noticeCenter, transcriber: environment.transcriber,
-                                        platform: environment.platform, defaults: environment.defaults)
+                                        platform: environment.platform, modelsRoot: environment.models,
+                                        defaults: environment.defaults)
         notices = NoticesStore(center: noticeCenter, router: router, processing: processing, recording: recording)
         registerNotices()
         registerStartup()

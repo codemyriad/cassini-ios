@@ -31,6 +31,29 @@ import CassiniNotebook
     func refreshNotices() async
     /// `CFBundleShortVersionString`.
     var version: String { get }
+    /// Whether `part` is a downloaded, non-bundled model that can currently be removed (ready and idle).
+    func canRemove(_ part: ModelPart) -> Bool
+    /// Removes the downloaded files of `part` on disk, updates selection/consent, and refreshes model status.
+    /// Returns `true` only when removing the active speech model fell back to Whistle (so Settings shows
+    /// `models.parakeetUltra.removedFallback`).
+    func removeModel(_ part: ModelPart) async throws -> Bool
+}
+
+public extension SettingsPorts {
+    func canRemove(_ part: ModelPart) -> Bool { false }
+    func removeModel(_ part: ModelPart) async throws -> Bool { false }
+}
+
+/// The model queued for HARMONY §7 confirmation 6 (`D117`, `D-1343`).
+public struct ModelRemovalPrompt: Hashable, Sendable, Identifiable {
+    public var part: ModelPart
+    /// Installed size in bytes from the manifest (`ModelCatalog`), for `confirm.removeModel.body`.
+    public var installedBytes: Int64
+    public var id: ModelPart { part }
+    public init(part: ModelPart, installedBytes: Int64) {
+        self.part = part
+        self.installedBytes = installedBytes
+    }
 }
 
 /// Settings: the model rows, the counts of the Privacy rows, the library totals, the version and the
@@ -53,6 +76,12 @@ import CassiniNotebook
 
     /// The languages of speech on offer, as last read; empty until the screen appears.
     public private(set) var speechLanguages: [SpeechLanguage] = []
+    /// Non-nil while HARMONY §7 confirmation 6 is open (`D117`).
+    public private(set) var pendingRemoval: ModelRemovalPrompt?
+    /// True while confirmed file deletion is running off-main.
+    public private(set) var isRemovingModel = false
+    /// True after removing the active speech model fell back to Whistle (`models.parakeetUltra.removedFallback`).
+    public private(set) var speechRemovedFallbackVisible = false
 
     @ObservationIgnored private let ports: any SettingsPorts
     @ObservationIgnored public var onEffect: (Effect) -> Void = { _ in }
@@ -77,6 +106,9 @@ import CassiniNotebook
         await ports.refreshNotices()
         await ports.refreshModels()
         speechLanguages = await ports.speechLanguages()
+        if models.first(where: { $0.part == .speech })?.status == .ready {
+            speechRemovedFallbackVisible = false
+        }
     }
 
     /// Cassini is back on the screen: the notification permission may have changed in the Settings app, and models
@@ -85,6 +117,9 @@ import CassiniNotebook
         await ports.refreshNotices()
         await ports.refreshModels()
         speechLanguages = await ports.speechLanguages()
+        if models.first(where: { $0.part == .speech })?.status == .ready {
+            speechRemovedFallbackVisible = false
+        }
     }
 
     /// Whether Transcription shows the Speech language picker: only Apple Speech takes a language (its models are per
@@ -118,6 +153,44 @@ import CassiniNotebook
     public func openLicenses() { onEffect(.open(.licenses)) }
     public func turnOnNotifications() { onEffect(.openNotificationSettings) }
     public func openAppLanguage() { onEffect(.openAppLanguageSettings) }
+
+    /// Whether `part` may offer the low-prominence Remove trigger (`D117`).
+    public func canRemove(_ part: ModelPart) -> Bool {
+        !isRemovingModel && ports.canRemove(part)
+    }
+
+    /// Step 1 (`D117`): opens confirmation 6 without deleting any files.
+    public func requestRemoveModel(_ part: ModelPart) {
+        guard canRemove(part) else { return }
+        pendingRemoval = ModelRemovalPrompt(part: part, installedBytes: Self.installedBytes(for: part))
+    }
+
+    /// Dismisses confirmation 6, leaving every file on disk intact.
+    public func cancelRemoveModel() {
+        pendingRemoval = nil
+    }
+
+    /// Step 2 (`D117`): deletes the downloaded model's files only after confirmation, re-checking removability and
+    /// idle state to guard against stale/late confirmation.
+    public func confirmRemoveModel() async {
+        guard let prompt = pendingRemoval else { return }
+        pendingRemoval = nil
+        guard canRemove(prompt.part) else { return }
+        isRemovingModel = true
+        defer { isRemovingModel = false }
+        let fellBackToWhistle = (try? await ports.removeModel(prompt.part)) ?? false
+        if prompt.part == .speech {
+            speechRemovedFallbackVisible = fellBackToWhistle
+        }
+    }
+
+    /// Installed bytes from the manifest (`ModelCatalog`), never typed by hand (HARMONY §12).
+    public nonisolated static func installedBytes(for part: ModelPart) -> Int64 {
+        switch part {
+        case .speech: ModelCatalog.parakeet.artifactBytes
+        case .speakers, .voices: ModelCatalog.diarization.artifactBytes + ModelCatalog.voiceprint.artifactBytes
+        }
+    }
 
     /// Notes in Recently Deleted count in neither total.
     public nonisolated static func totals(of notes: [Note]) -> LibraryTotals {
