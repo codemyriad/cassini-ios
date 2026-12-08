@@ -330,7 +330,10 @@ extension PortableTranscript {
         let sorted = bookmarks.sorted { $0.atMs < $1.atMs }
         var deduped: [Bookmark] = []
         for bookmark in sorted {
-            if let last = deduped.last, abs(bookmark.atMs - last.atMs) < Note.momentDedupeWindowMs { continue }
+            if let last = deduped.last, abs(bookmark.atMs - last.atMs) < Note.momentDedupeWindowMs {
+                deduped[deduped.count - 1].label = Bookmark.mergedLabel(last.label, with: bookmark.label)
+                continue
+            }
             deduped.append(bookmark)
         }
         return deduped.map { bookmark in

@@ -58,13 +58,15 @@ public struct Bookmark: Identifiable, Hashable, Sendable {
     /// Merges portable moments from an imported document with pre-existing local bookmarks during D116 upgrade.
     /// Keeps all imported moments (preserving portable IDs and unknown fields) and retains every local bookmark
     /// that is not a duplicate by id or within the 1 s dedupe window, sorted ascending by `atMs`.
+    /// When collapsing two moments with distinct nonempty labels, both annotations are preserved.
     public static func merged(imported: [Bookmark], local: [Bookmark]) -> [Bookmark] {
         var result: [Bookmark] = []
         for moment in imported.sorted(by: { $0.atMs < $1.atMs }) {
-            if result.contains(where: {
+            if let index = result.firstIndex(where: {
                 $0.id == moment.id || $0.resolvedPortableID == moment.resolvedPortableID
                     || abs($0.atMs - moment.atMs) < Note.momentDedupeWindowMs
             }) {
+                result[index].label = Self.mergedLabel(result[index].label, with: moment.label)
                 continue
             }
             result.append(moment)
@@ -74,14 +76,42 @@ public struct Bookmark: Identifiable, Hashable, Sendable {
                 $0.id == bookmark.id || $0.resolvedPortableID == bookmark.resolvedPortableID
                     || abs($0.atMs - bookmark.atMs) < Note.momentDedupeWindowMs
             }) {
-                if result[index].label == nil, let localLabel = Self.normalizedLabel(bookmark.label) {
-                    result[index].label = localLabel
-                }
+                result[index].label = Self.mergedLabel(result[index].label, with: bookmark.label)
                 continue
             }
             result.append(bookmark)
         }
         return result.sorted { $0.atMs < $1.atMs }
+    }
+
+    /// Combines two moment labels when collapsing conflicting moments, preserving both distinct annotations
+    /// without duplicating identical text.
+    public static func mergedLabel(_ existing: String?, with incoming: String?) -> String? {
+        let first = Self.normalizedLabel(existing)
+        let second = Self.normalizedLabel(incoming)
+        switch (first, second) {
+        case (nil, nil):
+            return nil
+        case (let label?, nil), (nil, let label?):
+            return label
+        case (let first?, let second?):
+            let existingParts = first
+                .components(separatedBy: " · ")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let incomingParts = second
+                .components(separatedBy: " · ")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            var seen = Set(existingParts)
+            var additions: [String] = []
+            for part in incomingParts where seen.insert(part).inserted {
+                additions.append(part)
+            }
+            guard !additions.isEmpty else { return first }
+            let base = first.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ([base] + additions).joined(separator: " · ")
+        }
     }
 }
 

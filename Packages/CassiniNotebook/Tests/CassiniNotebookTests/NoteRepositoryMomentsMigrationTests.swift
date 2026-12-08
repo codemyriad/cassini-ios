@@ -132,6 +132,52 @@ struct NoteRepositoryMomentsMigrationTests {
         #expect(reimportedMerged.moments.map(\.label) == ["Kickoff", nil, "Local", "Action item"])
     }
 
+    @Test func legacyImportedNoteWithConflictingNonemptyLabelsPreservesBothAcrossReloadAndExport() throws {
+        let root = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try NoteRepository(root: root)
+        let vectorURL = try Self.resource("marked-moments.opus")
+        let portable = try #require(PortableTranscript.read(from: vectorURL))
+
+        // Imported vector has 0.0s "Kickoff", 4.5s (unlabelled), 14.0s "Action item".
+        let duplicateLabelLocal = Bookmark(time: 0.2, label: "Kickoff")
+        let conflictingLabelLocal = Bookmark(time: 14.2, label: "Call Alice")
+        let note = importedNote(bookmarks: [duplicateLabelLocal, conflictingLabelLocal])
+        try writePreD116(note, repository)
+        let original = repository.originalAudioURL(for: note)
+        try Data(contentsOf: vectorURL).write(to: original)
+
+        // Unmigrated note with a conflicting local label must not match the unmodified original document's moments.
+        var unmigrated = note
+        unmigrated.portableMomentsSynced = false
+        #expect(!ArchiveContents.matchesImportedMoments(unmigrated, CassiniDocument.readMetadataChecked(original)))
+
+        // First load migrates and combines conflicting nonempty labels without duplicating identical ones.
+        let migrated = try #require(try repository.load().notes.first)
+        #expect(migrated.portableMomentsSynced)
+        #expect(migrated.bookmarks.map(\.atMs) == [0, 4500, 14000])
+        #expect(migrated.bookmarks.map(\.label) == ["Kickoff", nil, "Action item · Call Alice"])
+        #expect(migrated.bookmarks[2].portableID == "10000000-0000-4000-8000-000000000003")
+
+        // Warm reload from persisted note.json keeps both annotations intact.
+        let reloaded = try #require(try repository.load().notes.first)
+        #expect(reloaded.portableMomentsSynced)
+        #expect(reloaded.bookmarks.map(\.atMs) == [0, 4500, 14000])
+        #expect(reloaded.bookmarks.map(\.label) == ["Kickoff", nil, "Action item · Call Alice"])
+
+        // Exporting to .opus and re-importing preserves both annotations, portable ID, and unknown fields.
+        let exported = root.appendingPathComponent("migrated-conflicting-labels.opus")
+        try PortableTranscript.export(
+            note: reloaded, opus: original, destination: exported,
+            unassignedLabel: "Unknown speaker", allowEmpty: true
+        )
+        let reimported = try #require(PortableTranscript.read(from: exported))
+        #expect(reimported.moments.map(\.atMs) == [0, 4500, 14000])
+        #expect(reimported.moments.map(\.label) == ["Kickoff", nil, "Action item · Call Alice"])
+        #expect(reimported.moments[2].portableID == "10000000-0000-4000-8000-000000000003")
+        #expect(reimported.moments[2].extraFieldsJSON == portable.moments[2].extraFieldsJSON)
+    }
+
     @Test func missingSourceRetriesMomentsMigrationOnNextLoad() throws {
         let root = try PortableFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
