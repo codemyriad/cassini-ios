@@ -303,7 +303,10 @@ import CassiniWhistle
 
     func refreshCohere() {
         guard cohereVerificationTask == nil, !isCohereInstalling(cohereInstallState) else { return }
-        guard cohereCapable else { publishCohere(.missing); return }
+        guard cohereCapable else {
+            if cohereInstallation != .missing { publishCohere(.missing) }
+            return
+        }
         let verify = verifyCohere, installed = cohereInstalled, verified = cohereVerified
         let revision = cohereInstallationRevision
         cohereVerificationTask = Task { [weak self] in
@@ -346,6 +349,7 @@ import CassiniWhistle
     }
 
     private func publishCohere(_ value: ParakeetInstallation) {
+        guard cohereInstallation != value else { return }
         cohereInstallation = value
         selection.withLock { $0.cohereInstallation = value }
         onChange()
