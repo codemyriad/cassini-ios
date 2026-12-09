@@ -416,4 +416,187 @@ import Testing
         #expect(transcribeCount.withLock { $0 } == countAfterStop,
                 "Stale wakeups after stop/preempt must never restart live transcription")
     }
+
+    // MARK: - 5. WakeSignal Timeout Delivered Before Continuation Registration
+
+    @Test func wakeSignalDoesNotLoseTimeoutDeliveredBeforeWaiterRegistration() async {
+        let signal = WakeSignal()
+        let epoch = signal.currentEpoch()
+        let capturedFire = Mutex<(@Sendable () -> Void)?>(nil)
+        let firedBeforeRegister = Mutex(false)
+
+        await signal.wait(
+            since: epoch,
+            timeout: .seconds(60),
+            cancel: CancelFlag(),
+            beforeRegister: {
+                let fire = capturedFire.withLock { $0 }
+                fire?()
+                firedBeforeRegister.withLock { $0 = true }
+            },
+            scheduleTimeout: { fire in
+                capturedFire.withLock { $0 = fire }
+                return Task {}
+            }
+        )
+
+        #expect(firedBeforeRegister.withLock { $0 }, "Timeout was deterministically delivered before continuation registration")
+    }
+
+    // MARK: - 6. Cancelled Parakeet Restoration Preserves Checkpoint & Clips
+
+    private final class StubSpeechDecoder: SpeechDecoding {
+        func decode(_ samples: [Float]) throws -> RecognizedTokens {
+            RecognizedTokens(text: "▁hello", tokens: ["▁hello"], timestamps: [0.2], durations: [0.3])
+        }
+    }
+
+    private final class StubSpeechDetector: SpeechDetecting, @unchecked Sendable {
+        func reset() {}
+        func acceptWaveform(_ window: [Float]) {}
+        func empty() -> Bool { true }
+        func front() -> SpeechFeed.Segment { .init(0, []) }
+        func pop() {}
+        func flush() {}
+    }
+
+    private final class StubDiarizer: StreamingDiarizer, @unchecked Sendable {
+        var turns: [DiarizerTurn] = []
+        var elapsedMs: Int64 = 0
+        var state: DiarizerState { DiarizerState(cache: [0.5], elapsedMs: elapsedMs, turns: turns) }
+        init(restored: DiarizerState?) {
+            if let restored { turns = restored.turns; elapsedMs = restored.elapsedMs }
+        }
+        func process(_ audio: PcmAudio, startMs: Int64) throws -> [DiarizerTurn] {
+            let durationMs = Int64(audio.samples.count) * 1000 / Int64(audio.sampleRate)
+            let turn = DiarizerTurn(startMs, startMs + durationMs, 0)
+            turns.append(turn)
+            elapsedMs += 10
+            return [turn]
+        }
+    }
+
+    private struct StubSpeakerEngines: SpeakerEngines {
+        func openDiarizer(restored: DiarizerState?) throws -> any StreamingDiarizer {
+            StubDiarizer(restored: restored)
+        }
+        func prints(_ audio: any PcmSource, windows: [String: [PrintWindow]],
+                    active: () throws -> Void) throws -> [String: Voiceprint] { [:] }
+        func run<Value: Sendable>(_ work: @Sendable () throws -> Value) async throws -> Value { try work() }
+    }
+
+    private static func installSparseModel(_ model: ModelDescriptor, in root: URL) throws {
+        let dir = model.directory(in: root)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for artifact in model.artifacts {
+            let url = dir.appendingPathComponent(artifact.name)
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: UInt64(artifact.size))
+            try handle.close()
+        }
+        try Data("notices".utf8).write(to: dir.appendingPathComponent(ModelDescriptor.noticeFile))
+    }
+
+    @Test func parakeetCancelledPrefixVerificationPreservesCheckpointAndClips() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let modelsRoot = dir.appendingPathComponent("models", isDirectory: true)
+        try Self.installSparseModel(ModelCatalog.parakeet, in: modelsRoot)
+        try Self.installSparseModel(ModelCatalog.speechDetector, in: modelsRoot)
+
+        let store = try NoteStore(root: dir.appendingPathComponent("notes", isDirectory: true))
+        let checkpoints = CheckpointFiles(notes: store)
+        let note = Note(title: "ParakeetClipPreserve", audioFilename: "capture.caf")
+        try await store.save(note)
+        let cafURL = store.audioURL(for: note)
+        let fullPCM = Self.make48kPCM16LE(seconds: 35)
+        try Self.writeCAF(to: cafURL, pcm: fullPCM, finalized: false)
+
+        // Seed a valid Parakeet precompute checkpoint + clips.pcm sidecar.
+        let clipsURL = try #require(checkpoints.clipsURL(for: note.id))
+        let expectedClipSamples = 16_000
+        let clipBytes = Data(repeating: 0x3F, count: expectedClipSamples * 4)
+        try FileManager.default.createDirectory(at: clipsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try clipBytes.write(to: clipsURL)
+
+        let reader = try LiveCAFReader(url: cafURL)
+        var hasher = LiveCAFReader.IncrementalPrefixHasher()
+        let committedFrames: UInt64 = 30 * 48_000
+        let prefixSha = try hasher.advance(to: committedFrames, using: reader)
+        reader.close()
+
+        let seeded = CheckpointState(
+            source: cafURL.lastPathComponent,
+            signature: CheckpointState.signature(of: cafURL),
+            model: SpeechRecognizer.parakeet.checkpointModel(language: ""),
+            segments: [TranscriptSegment(text: "hello", start: 0.2, end: 0.5, words: [TimedWord(text: "hello", start: 0.2, end: 0.5)])],
+            doneMs: 28_000,
+            totalMs: 0,
+            elapsedMs: 100,
+            inferenceMs: 50,
+            resumedFromMs: 0,
+            wordsComplete: false,
+            recognition: RecognitionCheckpoint(start: 416_000, end: 448_000, position: 448_000),
+            speakers: SpeakerCheckpoint(prefix: "spk", failed: false, diarizer: DiarizerState(cache: [0.5], elapsedMs: 10, turns: []), clipSamples: expectedClipSamples, voiceClips: [:]),
+            origin: .precompute,
+            recognitionSampleCount: 448_000,
+            committedPrefix: CommittedPrefix(
+                kind: .cafPcm16LeFrames,
+                sourceSampleRateHz: 48_000,
+                committedUnitCount: committedFrames,
+                prefixSha256: prefixSha
+            )
+        )
+        try checkpoints.save(seeded, for: note.id)
+
+        // Trigger thermal .serious on the 4th thermalState() read (inside verifyHasher.advance during restoration).
+        let thermalChecks = Mutex(0)
+        let speakerEnginesCalled = Mutex(false)
+        let runtime = SpeechRuntime(
+            makeDecoder: { _ in StubSpeechDecoder() },
+            makeDetector: { _ in StubSpeechDetector() }
+        )
+
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: checkpoints,
+            budget: NativeBudget(),
+            mode: { .transcribeWhileRecording },
+            engine: {
+                .parakeet(.init(
+                    models: ParakeetTranscriber.Models(root: modelsRoot),
+                    runtime: runtime,
+                    speakerEngines: {
+                        speakerEnginesCalled.withLock { $0 = true }
+                        return StubSpeakerEngines()
+                    },
+                    identifySpeakers: { true },
+                    printsReady: { true }
+                ))
+            },
+            pressure: PrecomputePressure(
+                isAppActive: { true },
+                thermalState: {
+                    let count = thermalChecks.withLock { $0 += 1; return $0 }
+                    // Calls 1..3: runOnce entry, runPass entry, LiveCAFReader open loop; call 4+: verifyHasher.advance.
+                    return count >= 4 ? .serious : .nominal
+                },
+                availableMemory: { 4 << 30 },
+                isLowPowerModeEnabled: { false },
+                physicalMemory: { 6 << 30 }
+            ),
+            safetyMarginFrames: 4_800
+        )
+
+        await pre.runOnce(noteID: note.id, captureURL: cafURL)
+
+        // Prefix verification cancellation must return immediately before opening ClipFile or touching clips.pcm.
+        #expect(!speakerEnginesCalled.withLock { $0 }, "Cancelled verification must exit before opening ClipFile")
+        let preservedClips = try Data(contentsOf: clipsURL)
+        #expect(preservedClips == clipBytes, "clips.pcm must remain untouched when prefix verification is cancelled")
+        let preservedCheckpoint = try #require(try checkpoints.load(note.id))
+        #expect(preservedCheckpoint.speakers?.clipSamples == expectedClipSamples)
+    }
 }

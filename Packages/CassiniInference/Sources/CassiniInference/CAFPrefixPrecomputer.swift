@@ -72,10 +72,15 @@ public struct PrecomputePressure: Sendable {
 }
 
 /// Thread-safe, epoch-stamped wake signal for pausing/resuming the follower loop without fixed sleeps.
-private final class WakeSignal: Sendable {
+final class WakeSignal: Sendable {
+    private enum Waiter: Sendable {
+        case pending
+        case waiting(CheckedContinuation<Void, Never>)
+    }
+
     private struct State: Sendable {
         var epoch: UInt64 = 0
-        var waiters: [UInt64: CheckedContinuation<Void, Never>] = [:]
+        var waiters: [UInt64: Waiter] = [:]
         var nextID: UInt64 = 1
     }
 
@@ -88,7 +93,10 @@ private final class WakeSignal: Sendable {
     func signal() {
         let continuations: [CheckedContinuation<Void, Never>] = lock.withLock { s in
             s.epoch &+= 1
-            let pending = Array(s.waiters.values)
+            let pending: [CheckedContinuation<Void, Never>] = s.waiters.values.compactMap {
+                if case .waiting(let cont) = $0 { return cont }
+                return nil
+            }
             s.waiters.removeAll(keepingCapacity: true)
             return pending
         }
@@ -97,25 +105,56 @@ private final class WakeSignal: Sendable {
         }
     }
 
-    func wait(since epoch: UInt64, timeout: Duration, cancel: CancelFlag) async {
+    func wait(
+        since epoch: UInt64,
+        timeout: Duration,
+        cancel: CancelFlag,
+        beforeRegister: (@Sendable () -> Void)? = nil,
+        scheduleTimeout: (@Sendable (@escaping @Sendable () -> Void) -> Task<Void, Never>)? = nil
+    ) async {
         if cancel.isSet || Task.isCancelled { return }
-        let waiterID: UInt64 = lock.withLock { s in
+        let waiterID: UInt64? = lock.withLock { s in
+            if cancel.isSet || Task.isCancelled || s.epoch != epoch {
+                return nil
+            }
             let id = s.nextID
             s.nextID &+= 1
+            s.waiters[id] = .pending
             return id
         }
-        let timer = Task.detached(priority: .utility) { [weak self] in
-            try? await Task.sleep(for: timeout)
+        guard let waiterID else { return }
+
+        let fireTimeout: @Sendable () -> Void = { [weak self] in
             self?.resumeWaiter(id: waiterID)
         }
-        defer { timer.cancel() }
+        let timer: Task<Void, Never>
+        if let scheduleTimeout {
+            timer = scheduleTimeout(fireTimeout)
+        } else {
+            timer = Task.detached(priority: .utility) {
+                try? await Task.sleep(for: timeout)
+                fireTimeout()
+            }
+        }
+        defer {
+            timer.cancel()
+            lock.withLock { _ = $0.waiters.removeValue(forKey: waiterID) }
+        }
+
+        beforeRegister?()
+
         await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 let resumeImmediately: Bool = lock.withLock { s in
-                    if cancel.isSet || Task.isCancelled || s.epoch != epoch {
+                    guard case .pending = s.waiters[waiterID] else {
+                        // Already woken by signal(), timeout, or cancellation before registration.
                         return true
                     }
-                    s.waiters[waiterID] = cont
+                    if cancel.isSet || Task.isCancelled || s.epoch != epoch {
+                        s.waiters.removeValue(forKey: waiterID)
+                        return true
+                    }
+                    s.waiters[waiterID] = .waiting(cont)
                     return false
                 }
                 if resumeImmediately {
@@ -129,7 +168,9 @@ private final class WakeSignal: Sendable {
 
     private func resumeWaiter(id: UInt64) {
         let cont: CheckedContinuation<Void, Never>? = lock.withLock { s in
-            s.waiters.removeValue(forKey: id)
+            guard let entry = s.waiters.removeValue(forKey: id) else { return nil }
+            if case .waiting(let cont) = entry { return cont }
+            return nil
         }
         cont?.resume()
     }
@@ -551,14 +592,40 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
            prefix.kind == .cafPcm16LeFrames,
            prefix.sourceSampleRateHz == sourceRate {
             var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-            if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
-                cancel.isSet || pressure.shouldYield(
-                    minMemoryBytes: ParakeetMemory.beforeLoadBytes,
-                    minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
-                )
-            }), sha == prefix.prefixSha256 {
-                prefixHasher = verifyHasher
-                resumedCheckpoint = loaded
+            let verifiedSha: String?
+            do {
+                verifiedSha = try verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
+                    cancel.isSet || pressure.shouldYield(
+                        minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                        minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+                    )
+                })
+            } catch is CancellationError {
+                // Yield/cancel interrupted verification: return immediately without touching checkpoint or clips.pcm.
+                return
+            } catch {
+                verifiedSha = nil
+            }
+            if verifiedSha == prefix.prefixSha256 {
+                // Validate speaker clip sidecar availability before accepting restoration so we never restore
+                // a checkpoint whose referenced voice clips are missing or truncated.
+                let clipsValid: Bool
+                if let speakerCP = loaded.speakers, speakerCP.clipSamples > 0 {
+                    if let url = checkpoints.clipsURL(for: noteID),
+                       let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+                       size >= 0,
+                       UInt64(size) >= UInt64(speakerCP.clipSamples) * 4 {
+                        clipsValid = true
+                    } else {
+                        clipsValid = false
+                    }
+                } else {
+                    clipsValid = true
+                }
+                if clipsValid {
+                    prefixHasher = verifyHasher
+                    resumedCheckpoint = loaded
+                }
             }
         }
 
@@ -566,11 +633,27 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         var windowSpeakers: WindowSpeakers?
         if config.identifySpeakers(), let engines = await config.speakerEngines?() {
             let printsReady = await config.printsReady()
+            if cancel.isSet || pressure.shouldYield(
+                minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) {
+                return
+            }
             let keepingClips = resumedCheckpoint?.speakers?.clipSamples
-            let clips: ClipFile? = if printsReady, let url = checkpoints.clipsURL(for: noteID) {
-                try? ClipFile(url: url, keeping: keepingClips)
+            let clips: ClipFile?
+            if printsReady, let url = checkpoints.clipsURL(for: noteID) {
+                if let opened = try? ClipFile(url: url, keeping: keepingClips) {
+                    clips = opened
+                } else if keepingClips != nil {
+                    // Clip restoration failed despite validation; drop restoration rather than running without clips.
+                    resumedCheckpoint = nil
+                    prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
+                    clips = try? ClipFile(url: url, keeping: nil)
+                } else {
+                    clips = nil
+                }
             } else {
-                nil
+                clips = nil
             }
             windowSpeakers = try? WindowSpeakers(
                 engines: engines,
@@ -934,12 +1017,20 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 _ = restoredRaw.withUnsafeMutableBytes { decodedState.raw.copyBytes(to: $0) }
                 if restoredRaw.allSatisfy(\.isFinite) {
                     var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-                    if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
-                        cancel.isSet || pressure.shouldYield(
-                            minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
-                            minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
-                        )
-                    }), sha == prefix.prefixSha256,
+                    let verifiedSha: String?
+                    do {
+                        verifiedSha = try verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
+                            cancel.isSet || pressure.shouldYield(
+                                minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+                                minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+                            )
+                        })
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        verifiedSha = nil
+                    }
+                    if verifiedSha == prefix.prefixSha256,
                        (try? resampler.restore(decodedState.fir, inputCount: inputCount, outputCount: whistleCP.processedSamples)) != nil,
                        (try? vad.restore(decodedState.vad)) != nil {
                         prefixHasher = verifyHasher
