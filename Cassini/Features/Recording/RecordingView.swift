@@ -8,50 +8,87 @@ import CassiniNotebook
 /// the capture runs and while it is saved, the caption says why and Stop, Pause and Mark a moment are disabled.
 struct RecordingView: View {
     @Environment(RecordingStore.self) private var recording
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bookmarkFeedback = 0
+    @State private var follow = DraftFollow()
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     private var screen: RecordingScreenModel { recording.screen }
     private var capturing: Bool { screen.phase == .recording || screen.phase == .paused }
+    private static let liveEndID = "recordingLiveTranscriptEnd"
 
     var body: some View {
         VStack(spacing: 0) {
             RecordingHeader(phase: screen.phase, minimise: screen.minimise)
                 .padding(.horizontal, 16).padding(.top, 6)
             GeometryReader { geometry in
-                // Title, banner and meter scroll together, so the header and the controls stay reachable in short
-                // windows and at large text sizes; on a tall screen the meter stays centred in the free height.
-                ScrollView {
-                    VStack(spacing: 0) {
-                        RecordingTitleField(title: Binding(get: { screen.title }, set: { screen.setTitle($0) }))
-                            .padding(.top, 18)
-                        if let banner = screen.banner {
-                            Banner(spec: banner, onAction: { screen.perform($0) })
-                            .padding(.top, 8)
+                // Title, banner, meter, and live transcript scroll together, so the header and the controls stay
+                // reachable in short windows and at large text sizes; on a tall screen with no live transcript yet,
+                // the meter stays centred in the free height.
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            RecordingTitleField(title: Binding(get: { screen.title }, set: { screen.setTitle($0) }))
+                                .padding(.top, 18)
+                            if let banner = screen.banner {
+                                Banner(spec: banner, onAction: { screen.perform($0) })
+                                .padding(.top, 8)
+                            }
+                            Spacer(minLength: 16)
+                            VStack(spacing: 24) {
+                                RecordingTimer(screen: screen)
+                                LiveRecordingWaveform(screen: screen)
+                                RecordingCaption(screen: screen)
+                            }
+                            Spacer(minLength: 16)
+                            Button {
+                                let markedAt = screen.elapsed
+                                recording.addBookmark(); bookmarkFeedback += 1
+                                AccessibilityNotification.Announcement(MeetingPhase1Copy.markedMomentAtA11y(TimeText.clock(markedAt))).post()
+                            } label: {
+                                Label { Text(MeetingPhase1Copy.markDuringRecording) } icon: { Image(systemName: "bookmark") }
+                                    .font(.subheadline).padding(.horizontal, 20).padding(.vertical, 12)
+                                    .background(Color.recordingButtonWash, in: Capsule())
+                            }
+                            .disabled(!capturing).sensoryFeedback(.success, trigger: bookmarkFeedback)
+                            .padding(.bottom, 8)
+                            if !screen.liveTranscript.transcript.isEmpty {
+                                RecordingLiveTranscriptSection(transcript: screen.liveTranscript.transcript)
+                                    .padding(.top, 16)
+                                    .padding(.bottom, 12)
+                                Color.canvasClear.frame(height: 1)
+                                    .id(Self.liveEndID)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                        Spacer(minLength: 16)
-                        VStack(spacing: 24) {
-                            RecordingTimer(screen: screen)
-                            LiveRecordingWaveform(screen: screen)
-                            RecordingCaption(screen: screen)
-                        }
-                        Spacer(minLength: 16)
-                        Button {
-                            let markedAt = screen.elapsed
-                            recording.addBookmark(); bookmarkFeedback += 1
-                            AccessibilityNotification.Announcement(MeetingPhase1Copy.markedMomentAtA11y(TimeText.clock(markedAt))).post()
-                        } label: {
-                            Label { Text(MeetingPhase1Copy.markDuringRecording) } icon: { Image(systemName: "bookmark") }
-                                .font(.subheadline).padding(.horizontal, 20).padding(.vertical, 12)
-                                .background(Color.recordingButtonWash, in: Capsule())
-                        }
-                        .disabled(!capturing).sensoryFeedback(.success, trigger: bookmarkFeedback)
-                        .padding(.bottom, 8)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: ReadableWidth.content, minHeight: geometry.size.height)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: ReadableWidth.content, minHeight: geometry.size.height)
-                    .frame(maxWidth: .infinity)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollPosition($scrollPosition)
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { old, new in
+                        guard !screen.liveTranscript.transcript.isEmpty, old > 0, new > old, follow.followsNewText else { return }
+                        withAnimation(reduceMotion ? nil : .default) {
+                            if #available(iOS 26.0, *) {
+                                scrollPosition.scrollTo(edge: .bottom)
+                            } else {
+                                proxy.scrollTo(Self.liveEndID, anchor: .bottom)
+                            }
+                        }
+                    }
+                    .onScrollPhaseChange { old, new, context in
+                        if new == .interacting { follow.scrollBegan() }
+                        if new == .idle, old == .interacting || old == .decelerating {
+                            let geo = context.geometry
+                            follow.scrollEnded(atEnd: DraftFollow.isAtEnd(
+                                offset: geo.contentOffset.y + geo.contentInsets.top,
+                                visibleHeight: geo.containerSize.height - geo.contentInsets.top - geo.contentInsets.bottom,
+                                contentHeight: geo.contentSize.height
+                            ))
+                        }
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize)
             }
             RecordingControls(isPaused: screen.phase == .paused, capturing: capturing,
                               allMeetings: screen.minimise, pauseOrResume: screen.pauseOrResume, stop: screen.finish)
@@ -274,5 +311,24 @@ private struct SideControl<Glyph: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Live "Transcript so far" section shown below recording controls when closed-segment words arrive during recording.
+private struct RecordingLiveTranscriptSection: View {
+    let transcript: NoteTranscript
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Rectangle().fill(Color.recordingLine).frame(height: 1)
+                .accessibilityHidden(true)
+            Text(MeetingPhase1Copy.transcriptSoFar)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.recordingSecondary)
+                .accessibilityAddTraits(.isHeader)
+            TranscriptList(transcript: transcript, style: .draft, renamable: false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("recordingLiveTranscript")
     }
 }

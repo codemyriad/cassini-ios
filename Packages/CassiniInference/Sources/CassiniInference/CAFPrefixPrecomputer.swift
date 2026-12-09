@@ -8,32 +8,171 @@ import Synchronization
 
 /// Resource and lifecycle signals inspected by `CAFPrefixPrecomputer` before starting and before every committed block.
 public struct PrecomputePressure: Sendable {
+    /// Why recording-time live transcription paused or yielded.
+    public enum YieldReason: Hashable, Sendable {
+        case cancelled
+        case backgrounded
+        case thermal
+        case lowPowerMode
+        case physicalMemoryFloor
+        case lowMemoryHeadroom
+        case foregroundJob
+    }
+
+    /// Minimum reported physical memory for recording-time live transcription (D75.1 3 GB iOS device class floor,
+    /// matching `WhistleCapability.bundled`).
+    public static let minimumPhysicalMemoryBytes: UInt64 = 2 << 30
+
     public var isAppActive: @Sendable () -> Bool
     public var thermalState: @Sendable () -> ProcessInfo.ThermalState
     public var availableMemory: @Sendable () -> Int64?
     public var hasForegroundSavedJob: @Sendable () -> Bool
+    public var isLowPowerModeEnabled: @Sendable () -> Bool
+    public var physicalMemory: @Sendable () -> UInt64
 
     public init(
         isAppActive: @escaping @Sendable () -> Bool = { true },
         thermalState: @escaping @Sendable () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState },
         availableMemory: @escaping @Sendable () -> Int64? = TranscriptionJob.availableMemory,
-        hasForegroundSavedJob: @escaping @Sendable () -> Bool = { false }
+        hasForegroundSavedJob: @escaping @Sendable () -> Bool = { false },
+        isLowPowerModeEnabled: @escaping @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled },
+        physicalMemory: @escaping @Sendable () -> UInt64 = { ProcessInfo.processInfo.physicalMemory }
     ) {
         self.isAppActive = isAppActive
         self.thermalState = thermalState
         self.availableMemory = availableMemory
         self.hasForegroundSavedJob = hasForegroundSavedJob
+        self.isLowPowerModeEnabled = isLowPowerModeEnabled
+        self.physicalMemory = physicalMemory
     }
 
-    public func shouldYield(minMemoryBytes: Int64? = nil) -> Bool {
-        if Task.isCancelled { return true }
-        if !isAppActive() { return true }
-        if thermalState().rawValue >= ProcessInfo.ThermalState.serious.rawValue { return true }
-        if hasForegroundSavedJob() { return true }
+    public func yieldReason(
+        minMemoryBytes: Int64? = nil,
+        minPhysicalMemoryBytes: UInt64? = nil
+    ) -> YieldReason? {
+        if Task.isCancelled { return .cancelled }
+        if !isAppActive() { return .backgrounded }
+        if thermalState().rawValue >= ProcessInfo.ThermalState.serious.rawValue { return .thermal }
+        if isLowPowerModeEnabled() { return .lowPowerMode }
+        let floor = minPhysicalMemoryBytes ?? Self.minimumPhysicalMemoryBytes
+        if physicalMemory() < floor { return .physicalMemoryFloor }
+        if hasForegroundSavedJob() { return .foregroundJob }
         if let minMemoryBytes, let free = availableMemory(), free > 0, free < minMemoryBytes {
-            return true
+            return .lowMemoryHeadroom
         }
-        return false
+        return nil
+    }
+
+    public func shouldYield(
+        minMemoryBytes: Int64? = nil,
+        minPhysicalMemoryBytes: UInt64? = nil
+    ) -> Bool {
+        yieldReason(minMemoryBytes: minMemoryBytes, minPhysicalMemoryBytes: minPhysicalMemoryBytes) != nil
+    }
+}
+
+/// Thread-safe, epoch-stamped wake signal for pausing/resuming the follower loop without fixed sleeps.
+final class WakeSignal: Sendable {
+    private enum Waiter: Sendable {
+        case pending
+        case waiting(CheckedContinuation<Void, Never>)
+    }
+
+    private struct State: Sendable {
+        var epoch: UInt64 = 0
+        var waiters: [UInt64: Waiter] = [:]
+        var nextID: UInt64 = 1
+    }
+
+    private let lock = Mutex(State())
+
+    func currentEpoch() -> UInt64 {
+        lock.withLock { $0.epoch }
+    }
+
+    func signal() {
+        let continuations: [CheckedContinuation<Void, Never>] = lock.withLock { s in
+            s.epoch &+= 1
+            let pending: [CheckedContinuation<Void, Never>] = s.waiters.values.compactMap {
+                if case .waiting(let cont) = $0 { return cont }
+                return nil
+            }
+            s.waiters.removeAll(keepingCapacity: true)
+            return pending
+        }
+        for cont in continuations {
+            cont.resume()
+        }
+    }
+
+    func wait(
+        since epoch: UInt64,
+        timeout: Duration,
+        cancel: CancelFlag,
+        beforeRegister: (@Sendable () -> Void)? = nil,
+        scheduleTimeout: (@Sendable (@escaping @Sendable () -> Void) -> Task<Void, Never>)? = nil
+    ) async {
+        if cancel.isSet || Task.isCancelled { return }
+        let waiterID: UInt64? = lock.withLock { s in
+            if cancel.isSet || Task.isCancelled || s.epoch != epoch {
+                return nil
+            }
+            let id = s.nextID
+            s.nextID &+= 1
+            s.waiters[id] = .pending
+            return id
+        }
+        guard let waiterID else { return }
+
+        let fireTimeout: @Sendable () -> Void = { [weak self] in
+            self?.resumeWaiter(id: waiterID)
+        }
+        let timer: Task<Void, Never>
+        if let scheduleTimeout {
+            timer = scheduleTimeout(fireTimeout)
+        } else {
+            timer = Task.detached(priority: .utility) {
+                try? await Task.sleep(for: timeout)
+                fireTimeout()
+            }
+        }
+        defer {
+            timer.cancel()
+            lock.withLock { _ = $0.waiters.removeValue(forKey: waiterID) }
+        }
+
+        beforeRegister?()
+
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                let resumeImmediately: Bool = lock.withLock { s in
+                    guard case .pending = s.waiters[waiterID] else {
+                        // Already woken by signal(), timeout, or cancellation before registration.
+                        return true
+                    }
+                    if cancel.isSet || Task.isCancelled || s.epoch != epoch {
+                        s.waiters.removeValue(forKey: waiterID)
+                        return true
+                    }
+                    s.waiters[waiterID] = .waiting(cont)
+                    return false
+                }
+                if resumeImmediately {
+                    cont.resume()
+                }
+            }
+        } onCancel: {
+            self.resumeWaiter(id: waiterID)
+        }
+    }
+
+    private func resumeWaiter(id: UInt64) {
+        let cont: CheckedContinuation<Void, Never>? = lock.withLock { s in
+            guard let entry = s.waiters.removeValue(forKey: id) else { return nil }
+            if case .waiting(let cont) = entry { return cont }
+            return nil
+        }
+        cont?.resume()
     }
 }
 
@@ -100,6 +239,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     }
 
     private struct ActiveState: Sendable {
+        var generation: UInt64 = 0
         var noteID: UUID?
         var task: Task<Void, Never>?
         var cancelFlag: CancelFlag?
@@ -118,6 +258,9 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     private let pollInterval: Duration
     private let whistleCheckpointIntervalSeconds: UInt64
     private let onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)?
+    private let onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)?
+    private let onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)?
+    private let wakeSignal = WakeSignal()
     private let state = Mutex(ActiveState())
 
     public init(
@@ -129,7 +272,9 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         safetyMarginFrames: UInt64 = LiveCAFReader.defaultSafetyMarginFrames,
         pollInterval: Duration = .milliseconds(500),
         whistleCheckpointIntervalSeconds: UInt64 = defaultWhistleCheckpointIntervalSeconds,
-        onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)? = nil
+        onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)? = nil,
+        onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)? = nil,
+        onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)? = nil
     ) {
         self.checkpoints = checkpoints
         self.budget = budget
@@ -140,6 +285,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         self.pollInterval = pollInterval
         self.whistleCheckpointIntervalSeconds = max(1, whistleCheckpointIntervalSeconds)
         self.onCheckpointSaved = onCheckpointSaved
+        self.onLiveWords = onLiveWords
+        self.onPressureStateChanged = onPressureStateChanged
     }
 
     public func start(noteID: UUID, captureURL: URL) {
@@ -150,29 +297,38 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             platformSupportsPrecompute: true
         )
         guard policy.spawnWorkerDuringRecording else { return }
-        guard !pressure.shouldYield() else { return }
+        // Physical RAM below the 3 GB class floor cannot recover during a recording.
+        guard pressure.physicalMemory() >= PrecomputePressure.minimumPhysicalMemoryBytes else { return }
 
         let cancel = CancelFlag()
-        let previous: (Task<Void, Never>?, CancelFlag?) = state.withLock { s in
-            if s.noteID == noteID, s.task != nil { return (nil, nil) }
+        let result: (previous: (Task<Void, Never>?, CancelFlag?), alreadyRunning: Bool) = state.withLock { s in
+            if s.noteID == noteID, s.task != nil { return ((nil, nil), true) }
             let old = (s.task, s.cancelFlag)
+            s.generation &+= 1
+            let generation = s.generation
             s.noteID = noteID
             s.cancelFlag = cancel
             s.task = Task.detached(priority: .utility) { [weak self] in
                 old.1?.set()
                 old.0?.cancel()
                 await old.0?.value
-                await self?.followLoop(noteID: noteID, captureURL: captureURL, cancel: cancel)
+                await self?.followLoop(noteID: noteID, captureURL: captureURL, generation: generation, cancel: cancel)
             }
-            return old
+            return (old, false)
         }
-        previous.1?.set()
-        previous.0?.cancel()
+        if result.alreadyRunning {
+            wakeSignal.signal()
+            return
+        }
+        result.previous.1?.set()
+        wakeSignal.signal()
+        result.previous.0?.cancel()
     }
 
     public func stop(noteID: UUID) async {
         let running: (Task<Void, Never>?, CancelFlag?) = state.withLock { s in
             guard s.noteID == noteID else { return (nil, nil) }
+            s.generation &+= 1
             let pair = (s.task, s.cancelFlag)
             s.noteID = nil
             s.task = nil
@@ -180,12 +336,14 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             return pair
         }
         running.1?.set()
+        wakeSignal.signal()
         running.0?.cancel()
         await running.0?.value
     }
 
     public func preempt() async {
         let running: (Task<Void, Never>?, CancelFlag?) = state.withLock { s in
+            s.generation &+= 1
             let pair = (s.task, s.cancelFlag)
             s.noteID = nil
             s.task = nil
@@ -193,8 +351,14 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             return pair
         }
         running.1?.set()
+        wakeSignal.signal()
         running.0?.cancel()
         await running.0?.value
+    }
+
+    /// Signals a paused follower loop to re-check thermal, Low Power Mode, and memory headroom immediately.
+    public func wake() {
+        wakeSignal.signal()
     }
 
     public func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool {
@@ -214,41 +378,159 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         )
         guard policy.spawnWorkerDuringRecording, !pressure.shouldYield() else { return }
         let cancel = CancelFlag()
-        await runPass(noteID: noteID, captureURL: captureURL, cancel: cancel, continuous: false)
+        _ = await runPass(noteID: noteID, captureURL: captureURL, cancel: cancel, continuous: false)
     }
 
     // MARK: - Follower loop
 
-    private func followLoop(noteID: UUID, captureURL: URL, cancel: CancelFlag) async {
-        await runPass(noteID: noteID, captureURL: captureURL, cancel: cancel, continuous: true)
-        state.withLock { s in
-            if s.noteID == noteID, s.cancelFlag === cancel {
-                s.noteID = nil
-                s.task = nil
-                s.cancelFlag = nil
+    private func isCurrent(generation: UInt64) -> Bool {
+        state.withLock { $0.generation == generation }
+    }
+
+    private func followLoop(noteID: UUID, captureURL: URL, generation: UInt64, cancel: CancelFlag) async {
+        var pausedReason: PrecomputePressure.YieldReason?
+        defer {
+            if pausedReason != nil {
+                onPressureStateChanged?(noteID, nil)
             }
+            state.withLock { s in
+                if s.generation == generation, s.noteID == noteID, s.cancelFlag === cancel {
+                    s.noteID = nil
+                    s.task = nil
+                    s.cancelFlag = nil
+                }
+            }
+        }
+
+        while !cancel.isSet && !Task.isCancelled && isCurrent(generation: generation) {
+            let epoch = wakeSignal.currentEpoch()
+            let policy = TranscriptionModePolicy.evaluate(
+                rawMode: mode().rawValue,
+                hasForegroundSavedJob: pressure.hasForegroundSavedJob(),
+                manualTranscribeRequested: false,
+                platformSupportsPrecompute: true
+            )
+            guard policy.spawnWorkerDuringRecording else { break }
+
+            let chosen = engine()
+            guard case .none = chosen else {
+                let (minMemory, minPhysical) = memoryRequirements(for: chosen)
+                if let reason = pressure.yieldReason(minMemoryBytes: minMemory, minPhysicalMemoryBytes: minPhysical) {
+                    if pausedReason != reason {
+                        pausedReason = reason
+                        onPressureStateChanged?(noteID, reason)
+                    }
+                    if reason == .physicalMemoryFloor || reason == .cancelled {
+                        break
+                    }
+                    await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
+                    continue
+                }
+                if pausedReason != nil {
+                    pausedReason = nil
+                    onPressureStateChanged?(noteID, nil)
+                }
+                let passResult = await runPass(
+                    noteID: noteID,
+                    captureURL: captureURL,
+                    chosen: chosen,
+                    cancel: cancel,
+                    continuous: true
+                )
+                guard !cancel.isSet && !Task.isCancelled && isCurrent(generation: generation) else { break }
+                switch passResult {
+                case .unusableEngine:
+                    break
+                case .yielded(let reason):
+                    if pausedReason != reason {
+                        pausedReason = reason
+                        onPressureStateChanged?(noteID, reason)
+                    }
+                    if reason == .physicalMemoryFloor || reason == .cancelled {
+                        return
+                    }
+                    let waitEpoch = wakeSignal.currentEpoch()
+                    // Re-check before waiting so a wakeup that arrived during pass teardown is never missed.
+                    if pressure.yieldReason(minMemoryBytes: minMemory, minPhysicalMemoryBytes: minPhysical) != nil {
+                        await wakeSignal.wait(since: waitEpoch, timeout: pollInterval, cancel: cancel)
+                    }
+                case .busyOrStopped:
+                    await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
+                }
+                if case .unusableEngine = passResult { break }
+                continue
+            }
+            break
         }
     }
 
-    private func runPass(noteID: UUID, captureURL: URL, cancel: CancelFlag, continuous: Bool) async {
-        let chosen = engine()
+    private enum PassOutcome {
+        case unusableEngine
+        case yielded(PrecomputePressure.YieldReason)
+        case busyOrStopped
+    }
+
+    private func memoryRequirements(for choice: EngineChoice) -> (minMemory: Int64?, minPhysical: UInt64) {
+        switch choice {
+        case .parakeet:
+            return (ParakeetMemory.beforeLoadBytes, SpeechCapability.minimumPhysicalMemory)
+        case .whistle:
+            return (Int64(WhistleCapability.loadHeadroom), PrecomputePressure.minimumPhysicalMemoryBytes)
+        case .none:
+            return (nil, PrecomputePressure.minimumPhysicalMemoryBytes)
+        }
+    }
+
+    @discardableResult
+    private func runPass(
+        noteID: UUID,
+        captureURL: URL,
+        chosen: EngineChoice? = nil,
+        cancel: CancelFlag,
+        continuous: Bool
+    ) async -> PassOutcome {
+        let chosen = chosen ?? engine()
         switch chosen {
         case .none:
-            return
+            return .unusableEngine
         case .parakeet(let config):
-            guard config.models.speechReady, ParakeetFiles(root: config.models.root).present() else { return }
-            guard !pressure.shouldYield(minMemoryBytes: ParakeetMemory.beforeLoadBytes) else { return }
-            guard budget.tryAcquire() else { return }
+            guard config.models.speechReady, ParakeetFiles(root: config.models.root).present() else { return .unusableEngine }
+            if let reason = pressure.yieldReason(
+                minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) {
+                return .yielded(reason)
+            }
+            guard budget.tryAcquire() else { return .busyOrStopped }
             defer { budget.release() }
             await followParakeet(noteID: noteID, captureURL: captureURL, config: config, cancel: cancel, continuous: continuous)
+            if let reason = pressure.yieldReason(
+                minMemoryBytes: ParakeetMemory.beforeWindowBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) {
+                return .yielded(reason)
+            }
+            return .busyOrStopped
         case .whistle(let config):
             var cap = config.acceptance()
             cap.bundleVerified = config.skipBundleVerification ? true : await WhistleRuntime.verifyBundle(config.bundle)
-            guard cap.available else { return }
-            guard !pressure.shouldYield(minMemoryBytes: Int64(WhistleCapability.loadHeadroom)) else { return }
-            guard budget.tryAcquire() else { return }
+            guard cap.available else { return .unusableEngine }
+            if let reason = pressure.yieldReason(
+                minMemoryBytes: Int64(WhistleCapability.loadHeadroom),
+                minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+            ) {
+                return .yielded(reason)
+            }
+            guard budget.tryAcquire() else { return .busyOrStopped }
             defer { budget.release() }
             await followWhistle(noteID: noteID, captureURL: captureURL, config: config, capability: cap, cancel: cancel, continuous: continuous)
+            if let reason = pressure.yieldReason(
+                minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+                minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+            ) {
+                return .yielded(reason)
+            }
+            return .busyOrStopped
         }
     }
 
@@ -264,11 +546,15 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         // Wait for the CAF header to appear on disk (only in continuous mode).
         var reader: LiveCAFReader?
         while reader == nil {
-            if cancel.isSet || pressure.shouldYield(minMemoryBytes: ParakeetMemory.beforeLoadBytes) { return }
+            let epoch = wakeSignal.currentEpoch()
+            if cancel.isSet || pressure.shouldYield(
+                minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) { return }
             if let opened = try? LiveCAFReader(url: captureURL) {
                 reader = opened
             } else if continuous {
-                try? await Task.sleep(for: pollInterval)
+                await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
             } else {
                 return
             }
@@ -283,26 +569,6 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             return
         }
 
-        // Optional streaming Sortformer + clips.pcm (matching TranscriptionJob's streaming speaker plan).
-        var windowSpeakers: WindowSpeakers?
-        if config.identifySpeakers(), let engines = await config.speakerEngines?() {
-            let printsReady = await config.printsReady()
-            let clips: ClipFile? = if printsReady, let url = checkpoints.clipsURL(for: noteID) {
-                try? ClipFile(url: url, keeping: nil)
-            } else {
-                nil
-            }
-            windowSpeakers = try? WindowSpeakers(
-                engines: engines,
-                clips: clips,
-                restored: nil,
-                availableMemory: pressure.availableMemory
-            )
-        }
-        defer { windowSpeakers?.close() }
-
-        let speech: (any SpeechDetecting)? = detector.flatMap { try? config.runtime.makeDetector(SileroConfig(model: $0)) }
-        let files = ParakeetFiles(root: config.models.root)
         let sourceRate = reader.sampleRate
         let blockFrames = UInt64(AppleSpeechWindows.samples(AppleSpeechWindows.blockMs, sampleRate: sourceRate))
         let lookahead = sourceRate == 48_000 ? Int(LiveCAFReader.firLookaheadFrames) : 0
@@ -313,13 +579,104 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         let converter: AVAudioConverter? = sourceFormat == outputFormat ? nil : AVAudioConverter(from: sourceFormat, to: outputFormat)
         converter?.downmix = true
 
+        // Attempt to resume from a verified precompute checkpoint (e.g. after thermal/Low Power Mode pause).
+        var prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
+        var resumedCheckpoint: CheckpointState?
+        if let loaded = (try? checkpoints.load(noteID)) ?? nil,
+           loaded.isPrecompute,
+           loaded.source == captureURL.lastPathComponent,
+           loaded.model == SpeechRecognizer.parakeet.checkpointModel(language: ""),
+           let recognition = loaded.recognition,
+           recognition.position > 0,
+           let prefix = loaded.committedPrefix,
+           prefix.kind == .cafPcm16LeFrames,
+           prefix.sourceSampleRateHz == sourceRate {
+            var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
+            let verifiedSha: String?
+            do {
+                verifiedSha = try verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
+                    cancel.isSet || pressure.shouldYield(
+                        minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                        minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+                    )
+                })
+            } catch is CancellationError {
+                // Yield/cancel interrupted verification: return immediately without touching checkpoint or clips.pcm.
+                return
+            } catch {
+                verifiedSha = nil
+            }
+            if verifiedSha == prefix.prefixSha256 {
+                // Validate speaker clip sidecar availability before accepting restoration so we never restore
+                // a checkpoint whose referenced voice clips are missing or truncated.
+                let clipsValid: Bool
+                if let speakerCP = loaded.speakers, speakerCP.clipSamples > 0 {
+                    if let url = checkpoints.clipsURL(for: noteID),
+                       let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize),
+                       size >= 0,
+                       UInt64(size) >= UInt64(speakerCP.clipSamples) * 4 {
+                        clipsValid = true
+                    } else {
+                        clipsValid = false
+                    }
+                } else {
+                    clipsValid = true
+                }
+                if clipsValid {
+                    prefixHasher = verifyHasher
+                    resumedCheckpoint = loaded
+                }
+            }
+        }
+
+        // Optional streaming Sortformer + clips.pcm (matching TranscriptionJob's streaming speaker plan).
+        var windowSpeakers: WindowSpeakers?
+        if config.identifySpeakers(), let engines = await config.speakerEngines?() {
+            let printsReady = await config.printsReady()
+            if cancel.isSet || pressure.shouldYield(
+                minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) {
+                return
+            }
+            let keepingClips = resumedCheckpoint?.speakers?.clipSamples
+            let clips: ClipFile?
+            if printsReady, let url = checkpoints.clipsURL(for: noteID) {
+                if let opened = try? ClipFile(url: url, keeping: keepingClips) {
+                    clips = opened
+                } else if keepingClips != nil {
+                    // Clip restoration failed despite validation; drop restoration rather than running without clips.
+                    resumedCheckpoint = nil
+                    prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
+                    clips = try? ClipFile(url: url, keeping: nil)
+                } else {
+                    clips = nil
+                }
+            } else {
+                clips = nil
+            }
+            windowSpeakers = try? WindowSpeakers(
+                engines: engines,
+                clips: clips,
+                restored: resumedCheckpoint?.speakers,
+                availableMemory: pressure.availableMemory
+            )
+        }
+        defer { windowSpeakers?.close() }
+
+        let speech: (any SpeechDetecting)? = detector.flatMap { try? config.runtime.makeDetector(SileroConfig(model: $0)) }
+        let files = ParakeetFiles(root: config.models.root)
+
         var decoder: SpeechWordDecoder?
-        let input: SpeechInput? = speech != nil ? SpeechInput(start: 0) : nil
+        let input: SpeechInput? = speech != nil ? SpeechInput(start: resumedCheckpoint?.recognition?.start ?? 0) : nil
         var inferenceNanoseconds: UInt64 = 0
         let startedAt = TranscriptionJob.uptimeMs()
 
         let recognize: (PcmAudio, Int64) throws -> Transcript = { [pressure, runtime = config.runtime] audio, startMs in
-            if cancel.isSet || pressure.shouldYield(minMemoryBytes: decoder == nil ? ParakeetMemory.beforeLoadBytes : ParakeetMemory.beforeWindowBytes) {
+            if cancel.isSet || pressure.shouldYield(
+                minMemoryBytes: decoder == nil ? ParakeetMemory.beforeLoadBytes : ParakeetMemory.beforeWindowBytes,
+                minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+            ) {
                 throw CancellationError()
             }
             if decoder == nil {
@@ -339,19 +696,90 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             inferenceNanoseconds += DispatchTime.now().uptimeNanoseconds - began
             input?.discard(before: start + Int64(audio.samples.count - IncrementalTranscript.overlapSamples))
             let words = Transcript(decoded.words.map { Word("", $0.startMs, $0.endMs, $0.text) })
-            if cancel.isSet || pressure.shouldYield() { throw CancellationError() }
+            if cancel.isSet || pressure.shouldYield(minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory) {
+                throw CancellationError()
+            }
             return try windowSpeakers?.window(audio, startMs: startMs, words: words) {
                 if cancel.isSet { throw CancellationError() }
             } ?? words
         }
 
-        guard let transcript = try? IncrementalTranscript(recognize: recognize) else { return }
-
+        var transcript: IncrementalTranscript?
         var framesRead: UInt64 = 0
         var reportedMs: Int64 = 0
-        var prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
 
-        while !cancel.isSet && !pressure.shouldYield() {
+        if let resumed = resumedCheckpoint, let recognition = resumed.recognition {
+            // Fast-forward converted audio up to `recognition.position` without invoking `recognize`, keeping only
+            // `[recognition.start ..< recognition.position)` for the restored incremental window.
+            var convertedPosition: Int64 = 0
+            var window: [Float] = []
+            var trailing: [Float] = []
+            guard let safeThrough = try? reader.safeThroughFrame(safetyMarginFrames: safetyMarginFrames) else { return }
+            while convertedPosition < recognition.position && framesRead + blockFrames <= safeThrough {
+                if cancel.isSet || pressure.shouldYield(
+                    minMemoryBytes: ParakeetMemory.beforeLoadBytes,
+                    minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+                ) { return }
+                guard let floats = try? reader.readFloats(fromFrame: framesRead, frameCount: blockFrames) else { return }
+                let samples16k: [Float]
+                if let converter {
+                    guard let converted = Self.convertBlock(floats, sourceFormat: sourceFormat, outputFormat: outputFormat, converter: converter) else { return }
+                    samples16k = converted
+                } else {
+                    samples16k = floats
+                }
+                framesRead += blockFrames
+                let need = Int(min(Int64(samples16k.count), recognition.position - convertedPosition))
+                let windowStart = Int(max(0, recognition.start - convertedPosition))
+                if windowStart < need {
+                    window.append(contentsOf: samples16k[windowStart..<need])
+                }
+                convertedPosition += Int64(need)
+                if convertedPosition == recognition.position, need < samples16k.count {
+                    trailing = Array(samples16k[need...])
+                }
+            }
+            if convertedPosition == recognition.position,
+               let restoredTranscript = try? IncrementalTranscript(
+                   restored: recognition.state(
+                       window: window,
+                       words: resumed.draftWords.map { Word($0.speaker, $0.startMs, $0.endMs, $0.text) }
+                   ),
+                   recognize: recognize
+               ) {
+                input?.append(window)
+                transcript = restoredTranscript
+                reportedMs = recognition.doneMs
+                let restoredWords = resumed.draftWords
+                if !restoredWords.isEmpty {
+                    onLiveWords?(noteID, restoredWords)
+                }
+                if !trailing.isEmpty {
+                    input?.append(trailing)
+                    do {
+                        try restoredTranscript.accept(trailing, count: trailing.count)
+                    } catch {
+                        return
+                    }
+                }
+            } else {
+                // Could not fast-forward cleanly; restart from frame 0.
+                framesRead = 0
+                prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
+                converter?.reset()
+                transcript = try? IncrementalTranscript(recognize: recognize)
+            }
+        } else {
+            transcript = try? IncrementalTranscript(recognize: recognize)
+        }
+
+        guard let transcript else { return }
+
+        while !cancel.isSet && !pressure.shouldYield(
+            minMemoryBytes: decoder == nil ? ParakeetMemory.beforeLoadBytes : ParakeetMemory.beforeWindowBytes,
+            minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+        ) {
+            let epoch = wakeSignal.currentEpoch()
             guard let safeThrough = try? reader.safeThroughFrame(safetyMarginFrames: safetyMarginFrames) else { return }
             if framesRead + blockFrames <= safeThrough {
                 guard let floats = try? reader.readFloats(fromFrame: framesRead, frameCount: blockFrames) else { return }
@@ -371,6 +799,10 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 }
                 if transcript.doneMs > reportedMs {
                     let st = transcript.checkpoint()
+                    let liveWords = st.words.map { DraftWord(speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) }
+                    if !liveWords.isEmpty {
+                        onLiveWords?(noteID, liveWords)
+                    }
                     let recognition = RecognitionCheckpoint(st)
                     let minRequired = CommittedPrefix.minRequiredCafSourceFrames(
                         consumed16kSamples: UInt64(recognition.position),
@@ -382,7 +814,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         let sha: String
                         do {
                             sha = try prefixHasher.advance(to: committedFrames, using: reader) {
-                                cancel.isSet || pressure.shouldYield()
+                                cancel.isSet || pressure.shouldYield(minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory)
                             }
                         } catch is CancellationError {
                             return
@@ -421,7 +853,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     }
                 }
             } else if continuous {
-                try? await Task.sleep(for: pollInterval)
+                await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
             } else {
                 break
             }
@@ -473,11 +905,15 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     ) async {
         var reader: LiveCAFReader?
         while reader == nil {
-            if cancel.isSet || pressure.shouldYield(minMemoryBytes: Int64(WhistleCapability.loadHeadroom)) { return }
+            let epoch = wakeSignal.currentEpoch()
+            if cancel.isSet || pressure.shouldYield(
+                minMemoryBytes: Int64(WhistleCapability.loadHeadroom),
+                minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+            ) { return }
             if let opened = try? LiveCAFReader(url: captureURL) {
                 reader = opened
             } else if continuous {
-                try? await Task.sleep(for: pollInterval)
+                await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
             } else {
                 return
             }
@@ -507,6 +943,18 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         case skipped
         case cancelled
         case encodeFailed
+    }
+
+    private struct WhistleSnapshot {
+        var framesRead: UInt64
+        var totalSamples: Int
+        var finalized: Int
+        var gate: WhistleSpeechGate
+        var firState: WhistleResampler.State
+        var vadState: WhistleVAD.State
+        var raw: [Float]
+        var segments: [TranscriptSegment]
+        var reportedLanguage: String?
     }
 
     private func followWhistleLoop(
@@ -539,8 +987,75 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         let startedAt = TranscriptionJob.uptimeMs()
         var prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
         var stateConsistent = true
+        var lastConsistent: WhistleSnapshot?
 
-        while !cancel.isSet && !pressure.shouldYield(minMemoryBytes: Int64(WhistleCapability.windowHeadroom)) {
+        // Attempt to resume from a verified Whistle precompute checkpoint (e.g. after thermal/Low Power Mode pause)
+        // so paused recordings never drop or re-decode already-settled segments.
+        if let loaded = (try? checkpoints.load(noteID)) ?? nil,
+           loaded.isPrecompute,
+           loaded.source == captureURL.lastPathComponent,
+           loaded.model == SpeechRecognizer.whistle.checkpointModel(language: ""),
+           let whistleCP = loaded.whistle,
+           whistleCP.valid,
+           let prefix = loaded.committedPrefix,
+           prefix.kind == .cafPcm16LeFrames,
+           prefix.sourceSampleRateHz == sourceRate,
+           let decodedState = try? PropertyListDecoder().decode(WhistlePipelineState.self, from: whistleCP.state),
+           decodedState.version == 1,
+           !decodedState.finished {
+            let inputCount = Int(whistleCP.sourceFrame)
+            let expected = sourceRate == 16_000 ? inputCount : max(0, (inputCount - 49) / 3 + 1)
+            let rawStart = decodedState.gate.retainedStart
+            let sampleCount = whistleCP.processedSamples - rawStart
+            if whistleCP.processedSamples == expected,
+               decodedState.gate.valid(at: whistleCP.processedSamples),
+               whistleCP.doneSamples >= rawStart,
+               sampleCount >= 0,
+               sampleCount <= maximumRawSamples,
+               decodedState.raw.count == sampleCount * MemoryLayout<Float>.stride {
+                var restoredRaw = [Float](repeating: 0, count: sampleCount)
+                _ = restoredRaw.withUnsafeMutableBytes { decodedState.raw.copyBytes(to: $0) }
+                if restoredRaw.allSatisfy(\.isFinite) {
+                    var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
+                    let verifiedSha: String?
+                    do {
+                        verifiedSha = try verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
+                            cancel.isSet || pressure.shouldYield(
+                                minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+                                minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+                            )
+                        })
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        verifiedSha = nil
+                    }
+                    if verifiedSha == prefix.prefixSha256,
+                       (try? resampler.restore(decodedState.fir, inputCount: inputCount, outputCount: whistleCP.processedSamples)) != nil,
+                       (try? vad.restore(decodedState.vad)) != nil {
+                        prefixHasher = verifyHasher
+                        framesRead = UInt64(whistleCP.sourceFrame)
+                        lastSavedFrames = framesRead
+                        raw = restoredRaw
+                        base = rawStart
+                        totalSamples = whistleCP.processedSamples
+                        finalized = whistleCP.doneSamples
+                        gate = decodedState.gate
+                        segments = loaded.segments
+                        reportedLanguage = loaded.reportedLanguage
+                        if !segments.isEmpty {
+                            onLiveWords?(noteID, segments.flatMap(\.draftWords))
+                        }
+                    }
+                }
+            }
+        }
+
+        while !cancel.isSet && !pressure.shouldYield(
+            minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+            minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+        ) {
+            let epoch = wakeSignal.currentEpoch()
             guard let safeThrough = try? reader.safeThroughFrame(safetyMarginFrames: safetyMarginFrames) else { break }
             lastSafeThrough = max(lastSafeThrough, safeThrough)
             if framesRead + blockFrames <= safeThrough {
@@ -548,43 +1063,74 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 stateConsistent = false
                 framesRead += blockFrames
                 let pcm = resampler.feed(block, final: false)
-                guard pcm.allSatisfy(\.isFinite) else { return }
+                guard pcm.allSatisfy(\.isFinite) else { break }
                 raw.append(contentsOf: pcm)
                 totalSamples += pcm.count
 
                 let boundaries: [WhistleSegment]
                 do {
                     boundaries = try gate.feed(pcm) { frame in
-                        if cancel.isSet || pressure.shouldYield(minMemoryBytes: Int64(WhistleCapability.windowHeadroom)) {
+                        if cancel.isSet || pressure.shouldYield(
+                            minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+                            minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+                        ) {
                             throw CancellationError()
                         }
                         return try vad.probability(frame)
                     }
                 } catch {
-                    return
+                    break
                 }
                 let safeThroughSample = gate.retainedStart
+                var abortedBlock = false
                 for boundary in boundaries {
-                    if cancel.isSet || pressure.shouldYield(minMemoryBytes: Int64(WhistleCapability.windowHeadroom)) { return }
+                    if cancel.isSet || pressure.shouldYield(
+                        minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
+                        minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
+                    ) {
+                        abortedBlock = true
+                        break
+                    }
                     guard boundary.startSample >= base, boundary.endSample <= base + raw.count,
-                          boundary.endSample - boundary.startSample <= 240_128 else { return }
+                          boundary.endSample - boundary.startSample <= 240_128 else {
+                        abortedBlock = true
+                        break
+                    }
                     let offset = Double(boundary.startSample) / 16_000
                     let slice = Array(raw[(boundary.startSample - base)..<(boundary.endSample - base)])
-                    guard let result = try? await config.backend.transcribe(slice, capability, config.bundle, nil, nil) else { return }
+                    guard let result = try? await config.backend.transcribe(slice, capability, config.bundle, nil, nil) else {
+                        abortedBlock = true
+                        break
+                    }
                     let words = result.words.map { TimedWord(text: $0.word, start: offset + $0.start, end: offset + $0.end) }
                     let segment = TranscriptSegment(text: result.text, start: offset, end: Double(boundary.endSample) / 16_000, words: words)
-                    if !segment.text.isEmpty { segments.append(segment) }
+                    if !segment.text.isEmpty {
+                        segments.append(segment)
+                        onLiveWords?(noteID, segments.flatMap(\.draftWords))
+                    }
                     if let known = TranscriptLanguage.known(result.language) {
                         reportedLanguage = reportedLanguage == nil || reportedLanguage == known ? known : "mul"
                     }
                     finalized = max(finalized, boundary.endSample)
                 }
+                if abortedBlock { break }
                 finalized = max(finalized, safeThroughSample)
                 let discard = min(raw.count, max(0, safeThroughSample - base))
                 raw.removeFirst(discard)
                 base += discard
-                guard raw.count <= maximumRawSamples else { return }
+                guard raw.count <= maximumRawSamples else { break }
                 stateConsistent = true
+                lastConsistent = WhistleSnapshot(
+                    framesRead: framesRead,
+                    totalSamples: totalSamples,
+                    finalized: finalized,
+                    gate: gate,
+                    firState: resampler.state,
+                    vadState: vad.state(),
+                    raw: raw,
+                    segments: segments,
+                    reportedLanguage: reportedLanguage
+                )
 
                 if framesRead - lastSavedFrames >= checkpointIntervalFrames {
                     let outcome = persistWhistleCheckpoint(
@@ -622,7 +1168,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     if outcome == .cancelled { break }
                 }
             } else if continuous {
-                try? await Task.sleep(for: pollInterval)
+                await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
             } else {
                 break
             }
@@ -630,31 +1176,58 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
 
         // Always flush settled Whistle work accumulated since the last periodic checkpoint on
         // Pause, Stop, Yield, or clean loop exit so no settled work is lost (`D111` §4).
-        if stateConsistent, framesRead > lastSavedFrames, lastSafeThrough > 0 {
+        if lastSafeThrough > 0 {
             let flushSafeThrough = (try? reader.safeThroughFrame(safetyMarginFrames: safetyMarginFrames)) ?? lastSafeThrough
-            let outcome = persistWhistleCheckpoint(
-                noteID: noteID,
-                captureURL: captureURL,
-                reader: reader,
-                sourceRate: sourceRate,
-                lookahead: lookahead,
-                framesRead: framesRead,
-                safeThrough: max(lastSafeThrough, flushSafeThrough),
-                totalSamples: totalSamples,
-                finalized: finalized,
-                gate: gate,
-                firState: resampler.state,
-                vadState: vad.state(),
-                raw: raw,
-                segments: segments,
-                reportedLanguage: reportedLanguage,
-                startedAt: startedAt,
-                prefixHasher: &prefixHasher,
-                cancel: cancel,
-                allowWhenCancelled: true
-            )
-            if outcome == .saved {
-                lastSavedFrames = framesRead
+            if stateConsistent, framesRead > lastSavedFrames {
+                let outcome = persistWhistleCheckpoint(
+                    noteID: noteID,
+                    captureURL: captureURL,
+                    reader: reader,
+                    sourceRate: sourceRate,
+                    lookahead: lookahead,
+                    framesRead: framesRead,
+                    safeThrough: max(lastSafeThrough, flushSafeThrough),
+                    totalSamples: totalSamples,
+                    finalized: finalized,
+                    gate: gate,
+                    firState: resampler.state,
+                    vadState: vad.state(),
+                    raw: raw,
+                    segments: segments,
+                    reportedLanguage: reportedLanguage,
+                    startedAt: startedAt,
+                    prefixHasher: &prefixHasher,
+                    cancel: cancel,
+                    allowWhenCancelled: true
+                )
+                if outcome == .saved {
+                    lastSavedFrames = framesRead
+                }
+            } else if !stateConsistent, let snap = lastConsistent, snap.framesRead > lastSavedFrames {
+                let outcome = persistWhistleCheckpoint(
+                    noteID: noteID,
+                    captureURL: captureURL,
+                    reader: reader,
+                    sourceRate: sourceRate,
+                    lookahead: lookahead,
+                    framesRead: snap.framesRead,
+                    safeThrough: max(lastSafeThrough, flushSafeThrough),
+                    totalSamples: snap.totalSamples,
+                    finalized: snap.finalized,
+                    gate: snap.gate,
+                    firState: snap.firState,
+                    vadState: snap.vadState,
+                    raw: snap.raw,
+                    segments: snap.segments,
+                    reportedLanguage: snap.reportedLanguage,
+                    startedAt: startedAt,
+                    prefixHasher: &prefixHasher,
+                    cancel: cancel,
+                    allowWhenCancelled: true
+                )
+                if outcome == .saved {
+                    lastSavedFrames = snap.framesRead
+                }
             }
         }
     }
