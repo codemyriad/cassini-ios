@@ -385,7 +385,7 @@ import CassiniNotebook
 
     @Test func forgetEveryoneDuringQuoteNormalizationDoesNotRelinkForgottenVoices() async throws {
         defer { h.tearDown() }
-        let repository = NoteRepository(root: h.root)
+        let repository = try NoteRepository(root: h.root)
         var source = Note(title: "Earlier")
         source.transcript = [.init(text: "Reference", start: 0, end: 10, speaker: "Alex", speakerID: "a")]
         var target = Note(title: "Quoted")
