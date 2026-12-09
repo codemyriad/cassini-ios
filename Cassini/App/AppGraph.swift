@@ -33,6 +33,9 @@ import CassiniWhistle
     /// Midnight or a DST change while Cassini is open redraws the Library (activation covers a day that changed
     /// while it was away, in `becameActive()`).
     private let timeChangeObserver: NotificationObserver
+    /// Wakes a pressure-paused recording-time precomputer immediately when thermal state or Low Power Mode clears.
+    private let thermalObserver: NotificationObserver
+    private let powerStateObserver: NotificationObserver
     /// Builds each Note screen's model.
     let noteScreens: NoteScreens
     /// Set once `start()` has returned to the app.
@@ -61,6 +64,7 @@ import CassiniWhistle
         })
         let activeFlag = appActiveFlag
         let settingsStore = settings
+        let liveTranscript = RecordingLiveTranscript()
         let precomputer: (any RecordingPrecomputing)? = library.noteStore.map { notes in
             let checkpoints = CheckpointFiles(notes: notes)
             let modelsRoot = environment.models
@@ -89,7 +93,17 @@ import CassiniWhistle
                         return .none
                     }
                 },
-                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive })
+                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive }),
+                onLiveWords: { noteID, words in
+                    Task { @MainActor in
+                        liveTranscript.update(noteID: noteID, words: words)
+                    }
+                },
+                onPressureStateChanged: { noteID, reason in
+                    Task { @MainActor in
+                        liveTranscript.setPausedForPressure(reason != nil, for: noteID)
+                    }
+                }
             )
         }
         self.precomputer = precomputer
@@ -97,7 +111,8 @@ import CassiniWhistle
                                      notices: noticeCenter, precomputer: precomputer)
         recording = RecordingStore(.init(environment: environment, library: library, processing: processing,
                                          playback: playback, settings: settings, notices: noticeCenter, router: router,
-                                         ready: { [startup] in _ = await startup.ready() }, precompute: precomputer))
+                                         ready: { [startup] in _ = await startup.ready() }, precompute: precomputer,
+                                         liveTranscript: liveTranscript))
         voiceEnrollment = VoiceEnrollmentAdapter(makeCapture: { AVCaptureAdapter() }, analyzer: environment.analyzer,
             settings: settings, playback: playback, recording: recording,
             root: environment.exports.appendingPathComponent("VoiceEnrollment"))
@@ -128,6 +143,14 @@ import CassiniWhistle
         timeChangeObserver = NotificationObserver(center: environment.timeChanges,
                                                   name: UIApplication.significantTimeChangeNotification) { [weak libraryScreen] in
             libraryScreen?.clockChanged()
+        }
+        thermalObserver = NotificationObserver(center: .default,
+                                               name: ProcessInfo.thermalStateDidChangeNotification) { [precomputer] in
+            precomputer?.wake()
+        }
+        powerStateObserver = NotificationObserver(center: .default,
+                                                  name: Notification.Name.NSProcessInfoPowerStateDidChange) { [precomputer] in
+            precomputer?.wake()
         }
         noteScreens = Self.noteScreens(library: library, voices: voices, processing: processing, playback: playback,
                                        recording: recording, exports: exports, trash: trash, router: router, errors: errors,
@@ -308,6 +331,7 @@ import CassiniWhistle
     @discardableResult
     func becameActive() -> Task<Void, Never> {
         appActiveFlag.set(true)
+        precomputer?.wake()
         libraryScreen.clockChanged()
         return Task { [noticeCenter, processing, platform = environment.platform] in
             await noticeCenter.refresh()

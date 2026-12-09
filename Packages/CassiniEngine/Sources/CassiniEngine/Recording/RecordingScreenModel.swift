@@ -57,6 +57,7 @@ public final class RecordingScreenModel {
     }
 
     public let controller: RecordingController
+    public let liveTranscript: RecordingLiveTranscript
     public private(set) var microphoneDenied = false
     /// Waiting for microphone access to start.
     public private(set) var pendingStart = false
@@ -76,8 +77,10 @@ public final class RecordingScreenModel {
     /// Counts the showings and starts; a deferred lead-away belongs to the one it was made in.
     @ObservationIgnored private var generation = 0
 
-    public init(controller: RecordingController, ports: Ports) {
+    public init(controller: RecordingController, ports: Ports,
+                liveTranscript: RecordingLiveTranscript = RecordingLiveTranscript()) {
         self.controller = controller
+        self.liveTranscript = liveTranscript
         self.ports = ports
         controller.observe { [weak self] state in self?.follow(state) }
     }
@@ -172,6 +175,7 @@ public final class RecordingScreenModel {
         microphoneDenied = false
         ended = nil
         shown = nil
+        liveTranscript.clear()
         controller.dismissEnded()
         controller.start()
     }
@@ -221,6 +225,7 @@ public final class RecordingScreenModel {
         case .active(let active):
             sawCapture = true
             shown = active
+            liveTranscript.begin(noteID: active.noteID)
             // The field starts with the default title, unless one was typed while starting; the user may clear it.
             if prefilled != active.noteID {
                 prefilled = active.noteID
@@ -231,7 +236,7 @@ public final class RecordingScreenModel {
             sawCapture = false
             ended(noteID, outcome)
         case .idle:
-            break
+            if ended == nil { liveTranscript.clear() }
         }
     }
 

@@ -65,4 +65,10 @@ public protocol RecordingPrecomputing: Sendable {
     func preempt() async
     /// True when a precompute checkpoint exists on disk for `noteID` (so Stop preserves `capture.caf` for resume).
     func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool
+    /// Signals a paused follower to re-evaluate resource/thermal pressure immediately.
+    func wake()
+}
+
+public extension RecordingPrecomputing {
+    func wake() {}
 }
