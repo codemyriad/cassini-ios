@@ -111,6 +111,19 @@ import CassiniNotebook
     func cancelStandaloneDownload() { models.cancel() }
     func continueQueue() { coordinator?.continueQueue() }
 
+    /// Holds exclusive access against both transcription queue claims and standalone model installs
+    /// for the full duration of `work` (model file deletion, consent clearing, and status refresh).
+    /// Returns `nil` when a job or standalone install is active.
+    func withIdleModelExclusion<T>(_ work: () async throws -> T) async throws -> T? {
+        guard !models.isInstalling, !models.isRemoving, state.running == nil else { return nil }
+        if let coordinator {
+            return try await coordinator.withIdleModelExclusion {
+                try await models.withRemovalExclusion(work)
+            }.flatMap { $0 }
+        }
+        return try await models.withRemovalExclusion(work)
+    }
+
     /// Start over: the saved progress goes and the note is queued from the beginning.
     @discardableResult
     func startOver(_ id: UUID) async -> TranscribeOutcome {

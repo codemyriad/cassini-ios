@@ -119,6 +119,22 @@ private struct SettingsForm: View {
         .listRowSeparatorTint(Color.line)
         .readableListWidth()
         .shareSheet(item: $backupExport.shareItem)
+        .alert(
+            model.pendingRemoval.map { removalTitle(for: $0.part) } ?? "",
+            isPresented: Binding(
+                get: { model.pendingRemoval != nil },
+                set: { if !$0 { model.cancelRemoveModel() } }
+            ),
+            presenting: model.pendingRemoval
+        ) { prompt in
+            Button(SettingsPhase2Copy.cancel, role: .cancel) { model.cancelRemoveModel() }
+            Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
+                Task { await model.confirmRemoveModel(prompt) }
+            }
+        } message: { prompt in
+            Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
+                of: "{size}", with: SizeCopy.text(prompt.installedBytes, locale: locale)))
+        }
         // Pushing a detail page also disappears this form. Only leaving the Backup route cancels its work.
         .onDisappear { cancelExportIfClosed() }
         .onChange(of: router.path) { _, _ in cancelExportIfClosed() }
@@ -126,6 +142,11 @@ private struct SettingsForm: View {
 
     private func cancelExportIfClosed() {
         if !router.path.contains(.settingsPage(.backup)) { backupExport.cancel() }
+    }
+
+    private func removalTitle(for part: ModelPart) -> String {
+        let name = part == .speech ? SettingsPhase2Copy.parakeet : part.settingsLabel
+        return SettingsPhase2Copy.confirmRemoveModelTitle.replacingOccurrences(of: "{model}", with: name)
     }
 
     private var map: some View {
@@ -214,14 +235,27 @@ private struct SettingsForm: View {
         return Group {
             Section {
                 if let store = ports.speechModels, store.whistleAvailable {
-                    SpeechChoicesView(store: store, rows: model.models)
+                    SpeechChoicesView(store: store, rows: model.models,
+                                      canRemoveParakeet: model.canRemove(.speech),
+                                      onRemoveParakeet: { model.requestRemoveModel(.speech) })
                 } else {
                     ForEach(model.models.filter { $0.part == .speech }) { row in
-                        ModelRowView(row: row) { model.openModel(.speech) }
+                        ModelRowView(row: row,
+                                     onRemove: model.canRemove(row.part) ? { model.requestRemoveModel(row.part) } : nil) {
+                            model.openModel(.speech)
+                        }
                     }
                 }
                 if model.showsSpeechLanguage { SpeechLanguagePicker(model: model, language: $settings.speechLanguage) }
-            } header: { Text(SettingsPhase2Copy.forNew) } footer: { Text(SettingsPhase2Copy.keepTranscript) }
+            } header: { Text(SettingsPhase2Copy.forNew) } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    if model.speechRemovedFallbackVisible {
+                        Text(SettingsPhase2Copy.parakeetRemovedFallback)
+                            .accessibilityIdentifier("parakeetRemovedFallback")
+                    }
+                    Text(SettingsPhase2Copy.keepTranscript)
+                }
+            }
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.line)
             Section {
@@ -284,7 +318,10 @@ private struct SettingsForm: View {
             // Preserve installation status and size in the second layer, including retries and pending consent.
             Section {
                 ForEach(model.models.filter { $0.part != .speech }) { row in
-                    ModelRowView(row: row) { model.openModel(row.part) }
+                    ModelRowView(row: row,
+                                 onRemove: model.canRemove(row.part) ? { model.requestRemoveModel(row.part) } : nil) {
+                        model.openModel(row.part)
+                    }
                 }
             }
             .listRowBackground(Color.card)
@@ -383,13 +420,26 @@ private struct SettingsAnswerRow: View {
 private struct SpeechChoicesView: View {
     let store: SpeechModelsStore
     let rows: [ModelRow]
+    let canRemoveParakeet: Bool
+    let onRemoveParakeet: () -> Void
     @Environment(\.locale) private var locale
     @Environment(Router.self) private var router
 
     var body: some View {
         choice(.whistle, title: SettingsPhase2Copy.whistle, subtitle: SettingsPhase2Copy.whistleDescription)
         if store.parakeetCapable {
-            choice(.parakeet, title: SettingsPhase2Copy.parakeet, subtitle: SettingsPhase2Copy.parakeetDescription)
+            if canRemoveParakeet {
+                choice(.parakeet, title: SettingsPhase2Copy.parakeet, subtitle: SettingsPhase2Copy.parakeetDescription)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveParakeet)
+                            .tint(Color.muted)
+                    }
+                    .contextMenu {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveParakeet)
+                    }
+            } else {
+                choice(.parakeet, title: SettingsPhase2Copy.parakeet, subtitle: SettingsPhase2Copy.parakeetDescription)
+            }
         }
     }
 
@@ -429,6 +479,20 @@ private struct SpeechChoicesView: View {
             }.buttonStyle(.plain).disabled(action == .none)
                 .accessibilityIdentifier(recognizer == .whistle ? "chooseWhistle" : "chooseParakeet")
                 .accessibilityAddTraits(store.displayRecognizer == recognizer ? [.isSelected] : [])
+            if recognizer == .parakeet, canRemoveParakeet {
+                Menu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemoveParakeet)
+                        .accessibilityIdentifier("removeModelAction-speech")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.muted)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SettingsPhase2Copy.removeModel)
+                .accessibilityIdentifier("removeModelOptions-speech")
+            }
             if recognizer == .parakeet, !installed {
                 VStack(spacing: 4) {
                     if action == .download {

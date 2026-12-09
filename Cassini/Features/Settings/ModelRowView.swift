@@ -7,6 +7,7 @@ import CassiniNotebook
 struct ModelRowView: View {
     let row: ModelRow
     var modelName: String? = nil
+    var onRemove: (() -> Void)? = nil
     let open: () -> Void
     @Environment(\.locale) private var locale
 
@@ -14,6 +15,29 @@ struct ModelRowView: View {
         if row.status.opensModelDownload {
             Button(action: open) { content(chevron: true) }
                 .accessibilityHint(Text("Opens the model download", tableName: "Settings"))
+        } else if let onRemove {
+            HStack(alignment: .center, spacing: 8) {
+                content(chevron: false)
+                Menu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                        .accessibilityIdentifier("removeModelAction-\(row.part.rawValue)")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.muted)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SettingsPhase2Copy.removeModel)
+                .accessibilityIdentifier("removeModelOptions-\(row.part.rawValue)")
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                    .tint(Color.muted)
+            }
+            .contextMenu {
+                Button(SettingsPhase2Copy.removeModel, action: onRemove)
+            }
         } else {
             content(chevron: false)
         }

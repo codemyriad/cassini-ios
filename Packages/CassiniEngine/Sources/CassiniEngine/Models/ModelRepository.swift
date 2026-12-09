@@ -438,6 +438,43 @@ public final class ModelRepository: Sendable {
         }
     }
 
+    /// Atomically removes the downloaded files of `models` under `root` (rename then delete) and invalidates their
+    /// per-session verification cache.
+    public static func removeModels(_ models: [ModelDescriptor], in root: URL,
+                                    verifier: ModelVerifier = .shared) throws {
+        for model in models {
+            try ModelFiles.retire(model.directory(in: root))
+            try ModelFiles.retire(model.staging(in: root))
+            verifier.invalidate(model, in: root)
+        }
+    }
+
+    /// Removes the downloaded files of `part` under `root` off the main actor. For `.speakers` (and `.voices`),
+    /// removes both the diarizer and voiceprint models that download together.
+    public static func removePart(_ part: ModelPart, in root: URL,
+                                  verifier: ModelVerifier = .shared) async throws {
+        let targets: [ModelDescriptor] = switch part {
+        case .speech: ModelPart.speech.models + [ModelCatalog.legacyParakeet]
+        case .speakers, .voices: [ModelCatalog.diarization, ModelCatalog.voiceprint]
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    try removeModels(targets, in: root, verifier: verifier)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Removes the downloaded files of `part` under `root` and refreshes readiness.
+    public func remove(_ part: ModelPart) async throws {
+        try await Self.removePart(part, in: root, verifier: verifier)
+        await refresh()
+    }
+
     private func readiness() -> [ModelPart: Bool] {
         ModelPart.allCases.reduce(into: [:]) { $0[$1] = $1.primary.ready(in: root) }
     }

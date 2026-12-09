@@ -117,6 +117,27 @@ import CassiniWhistle
         updatePromotion()
     }
 
+    /// Removes the downloaded Parakeet Ultra files off-main, resets an explicit Parakeet preference, and publishes
+    /// `.missing`. Returns `true` only when Parakeet was in use and Whistle is supported on this device (`D117`, `D85`).
+    @discardableResult
+    func removeParakeet(verifier: ModelVerifier = .shared,
+                        remove: (@Sendable (URL, ModelVerifier) async throws -> Void)? = nil) async throws -> Bool {
+        let wasInUse = displayRecognizer == .parakeet
+        installationRevision += 1
+        if let remove {
+            try await remove(root, verifier)
+        } else {
+            try await ModelRepository.removePart(.speech, in: root, verifier: verifier)
+        }
+        if preference == .parakeet {
+            preference = .automatic
+            defaults.set(preference.rawValue, forKey: Key.preference)
+            selection.withLock { $0.preference = .automatic }
+        }
+        publish(.missing)
+        return wasInUse && whistleAvailable
+    }
+
     func shows(_ placement: ParakeetSuggestionPlacement) -> Bool {
         if placement == .afterWhistle && afterWhistleVisible {
             return !suggestion.dismissed && policy.canSuggestParakeet

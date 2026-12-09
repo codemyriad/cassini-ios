@@ -308,10 +308,18 @@ extension AppEnvironment {
         if bundledSpeech {
             let capability = WhistleCapability(arm64: true, operatingSystemSupported: true, bundleVerified: true,
                 pipelineAccepted: true, deviceAccepted: true)
+            let parakeetDir = ModelCatalog.parakeet.directory(in: value.models)
+            if bundledVerified {
+                try? FileManager.default.createDirectory(at: parakeetDir, withIntermediateDirectories: true)
+                try? Data("notice".utf8).write(to: parakeetDir.appendingPathComponent(ModelDescriptor.noticeFile))
+            }
+            let parakeetInstalled: @Sendable () -> Bool = {
+                bundledVerified && FileManager.default.fileExists(atPath: parakeetDir.path)
+            }
             let speechModels = SpeechModelsStore(root: value.models, defaults: defaults, storage: FakeStorage(),
                 whistle: capability, parakeetLinked: true, platform: platform, physicalMemory: (bundledCapable ? 6 : 3) << 30,
-                availableMemory: { ParakeetMemory.beforeLoadBytes }, installed: { bundledVerified },
-                verified: { bundledVerified }, verify: { bundledVerified })
+                availableMemory: { ParakeetMemory.beforeLoadBytes }, installed: parakeetInstalled,
+                verified: parakeetInstalled, verify: parakeetInstalled)
             let parakeet = FakeTranscriber(script, status: bundledVerified ? .ready : .notDownloaded, recognizer: .parakeet, clock: pacingClock, installRecorder: installRecorder)
             let legacy = unavailable ?? FakeTranscriber(script, recognizer: .appleSpeech, clock: pacingClock, installRecorder: installRecorder)
             let speech = RoutedTranscriber(legacy: legacy, candidates: [transcriber, parakeet]) { speechModels.selectedRecognizer() }

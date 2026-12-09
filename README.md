@@ -239,7 +239,7 @@ TestFlight still need.
   voices page keeps guided **Add voice** enrollment (`PrivateVoices/Enrollment`, excluded from Library and ZIP exports)
   as an iOS extra; row playback, sample counts and Ready labels are removed. Download consent is a full-screen modal
   with a source-only detail page; standalone downloads retain **Download** and speakers-only jobs retain **Download and
-  identify speakers**. Shared strings are pinned to `cassini-ux` `2cfb69fcb8a285bfed6971961d9e92786dc6b718` across all
+  identify speakers**. Shared strings are pinned to `cassini-ux` `ef7768f8639fa3de77f60566e7087e0fe2cea95a` across all
   six languages ([shared-strings-pin.md](docs/shared-strings-pin.md)), including the approved L-68 microphone permission
   prompts (`NSMicrophoneUsageDescription` and `NSMicrophoneUsageDescription~ipad`).
 - **Engines and thresholds.** D78 starts with bundled Whistle and promotes Parakeet Ultra after its pinned files

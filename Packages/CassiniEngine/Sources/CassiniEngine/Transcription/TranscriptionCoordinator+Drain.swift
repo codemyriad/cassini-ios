@@ -19,6 +19,21 @@ extension TranscriptionCoordinator {
         while let task = drainTask { await task.value }
     }
 
+    /// Runs `work` exclusively against queue claims and enqueue transitions when no job is active (`active == nil`),
+    /// holding `lock` across the entire async `work` closure so no queued job can claim or start while model files
+    /// are being removed, consent is cleared, and status is refreshed. Returns `nil` when a job is already active.
+    public func withIdleModelExclusion<T>(_ work: () async throws -> T) async throws -> T? {
+        guard active == nil else { return nil }
+        let result: T? = try await lock.run {
+            guard active == nil else { return nil }
+            return try await work()
+        }
+        if result != nil, !state.queue.isEmpty, settings.queueHold == nil {
+            drain()
+        }
+        return result
+    }
+
     /// Claims and runs queued jobs one at a time until the queue is empty or held. One background time covers the
     /// whole loop: it begins with the first claim, while Cassini is on the screen, and each next job only gives it its
     /// title, so iOS keeps the queue going after Cassini leaves the screen. A job starts only once its background time

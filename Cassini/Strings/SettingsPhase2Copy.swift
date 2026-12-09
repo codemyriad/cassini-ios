@@ -1,4 +1,4 @@
-// Generated from cassini-ux 2cfb69fcb8a285bfed6971961d9e92786dc6b718; do not edit.
+// Generated from cassini-ux ef7768f8639fa3de77f60566e7087e0fe2cea95a; do not edit.
 import Foundation
 import CassiniNotebook
 
@@ -145,6 +145,9 @@ enum SettingsPhase2Copy {
     static var backupVoicesDescriptionIphone: String {
         String(localized: "backup.savedVoices.switch.description.iphone", table: "SettingsPhase2")
     }
+    static var cancel: String {
+        String(localized: "common.cancel", table: "SettingsPhase2")
+    }
     static var notNow: String {
         String(localized: "common.notNow", table: "SettingsPhase2")
     }
@@ -153,6 +156,15 @@ enum SettingsPhase2Copy {
     }
     static var speakers: String {
         String(localized: "common.speakers", table: "SettingsPhase2")
+    }
+    static var confirmRemoveModelBody: String {
+        String(localized: "confirm.removeModel.body", table: "SettingsPhase2")
+    }
+    static var confirmRemoveModelPrimary: String {
+        String(localized: "confirm.removeModel.primary", table: "SettingsPhase2")
+    }
+    static var confirmRemoveModelTitle: String {
+        String(localized: "confirm.removeModel.title", table: "SettingsPhase2")
     }
     static var firstRunHowTo: String {
         String(localized: "firstRun.howTo.phone", table: "SettingsPhase2")
@@ -208,8 +220,14 @@ enum SettingsPhase2Copy {
     static var parakeet: String {
         String(localized: "models.parakeetUltra.name", table: "SettingsPhase2")
     }
+    static var parakeetRemovedFallback: String {
+        String(localized: "models.parakeetUltra.removedFallback", table: "SettingsPhase2")
+    }
     static var recognise: String {
         String(localized: "models.recogniseVoices.name", table: "SettingsPhase2")
+    }
+    static var removeModel: String {
+        String(localized: "models.remove", table: "SettingsPhase2")
     }
     static var on: String {
         String(localized: "models.status.on", table: "SettingsPhase2")

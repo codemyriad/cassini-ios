@@ -52,6 +52,11 @@ public final class ModelVerifier: Sendable {
         retireReplacedParakeet(afterVerifying: model, in: root)
     }
 
+    /// Forgets the session check for `model` under `root`, as when its files are removed.
+    public func invalidate(_ model: ModelDescriptor, in root: URL) {
+        _ = checked.withLock { $0.remove(Self.key(model, root)) }
+    }
+
     /// Forgets the checks, as a new session would.
     public func reset() { checked.withLock { $0.removeAll() } }
 

@@ -37,6 +37,12 @@ PROPERTIES = {'settings.phone.group.transcripts': 'transcripts',
  'models.parakeetUltra.description.short': 'parakeetDescription',
  'models.builtIn': 'builtIn',
  'models.download': 'download',
+ 'models.remove': 'removeModel',
+ 'models.parakeetUltra.removedFallback': 'parakeetRemovedFallback',
+ 'confirm.removeModel.title': 'confirmRemoveModelTitle',
+ 'confirm.removeModel.body': 'confirmRemoveModelBody',
+ 'confirm.removeModel.primary': 'confirmRemoveModelPrimary',
+ 'common.cancel': 'cancel',
  'models.keepTranscript': 'keepTranscript',
  'settings.phone.transcription.afterRecording': 'afterRecording',
  'settings.phone.transcription.rightAway': 'rightAway',
@@ -131,6 +137,9 @@ PROPERTIES = {'settings.phone.group.transcripts': 'transcripts',
 
 }
 PLURALS = {"savedVoices.peopleCount", "library.meetingCount", "settings.phone.audioHours"}
+# D117 / PARITY.md mandates models.parakeetUltra.removedFallback on iOS even though cassini-ux@ef7768f8
+# only listed desktop in its platforms array.
+CROSS_PLATFORM_SHARED = {"models.parakeetUltra.removedFallback"}
 
 IDS = set(PROPERTIES)
 
@@ -152,7 +161,7 @@ def outputs(root=ROOT):
         raise ValueError('Missing or duplicate Phase 2 settings string IDs')
     strings = {}
     for entry in sorted(selected, key=lambda item: item['id']):
-        if 'ios' not in entry.get('platforms', []):
+        if 'ios' not in entry.get('platforms', []) and entry['id'] not in CROSS_PLATFORM_SHARED:
             raise ValueError(f'Entry is not declared for iOS: {entry["id"]}')
         locales = {}
         for language in LANGUAGES:
