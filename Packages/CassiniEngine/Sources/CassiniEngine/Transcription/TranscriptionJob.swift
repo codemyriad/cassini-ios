@@ -731,10 +731,22 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     /// voiceprint model ran.
     private func recordSpeakers(_ analysis: SpeakerAnalysis, _ context: Context) async {
         guard let note = await notes.note(context.noteID), !analysis.turns.isEmpty else { return }
-        guard var record = provenance.record(of: note.transcript, in: context.noteID)
-            ?? context.attributed.flatMap({ provenance.record(of: $0, in: context.noteID) }) else { return }
-        if !record.describes(note.transcript) {
-            record.words = ProvenanceRecord.fingerprint(of: note.transcript)
+        var record: ProvenanceRecord
+        if let direct = provenance.record(of: note.transcript, in: context.noteID) {
+            record = direct
+        } else if let preAttributed = context.attributed,
+                  var original = provenance.record(of: preAttributed, in: context.noteID) {
+            // Transfer provenance only when the change from the run's saved words is demonstrably D47 quote
+            // normalization after speaker attribution/merges; arbitrary user edits must never acquire recognition provenance.
+            let expected = CohereFinal.normalizeQuotes(
+                analysis.transcript ?? SpeakerAttribution.assign(preAttributed, turns: analysis.turns)
+            )
+            let noteFingerprint = ProvenanceRecord.fingerprint(of: note.transcript)
+            guard noteFingerprint == ProvenanceRecord.fingerprint(of: expected) else { return }
+            original.words = noteFingerprint
+            record = original
+        } else {
+            return
         }
         let speakers = Set(note.transcript.compactMap(\.speakerID)).count
         guard speakers > 0 else { return }
@@ -768,20 +780,32 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     @discardableResult
     private func speakersFailed(_ context: Context) async -> JobOutcome? {
         context.events(.speakersUnavailable)
+        let preAttributed = context.attributed
+        let expectedFingerprint = preAttributed.map { ProvenanceRecord.fingerprint(of: $0) }
+        let normalizedFingerprint = preAttributed.map { segments in
+            let oneVoice = segments.map { var s = $0; s.speakerID = nil; return s }
+            return ProvenanceRecord.fingerprint(of: CohereFinal.normalizeQuotes(oneVoice))
+        }
         let updated = try? await notes.mutate(context.noteID) { note in
-            if context.attributed != nil {
+            if let expectedFingerprint, let normalizedFingerprint,
+               normalizedFingerprint != expectedFingerprint,
+               ProvenanceRecord.fingerprint(of: note.transcript) == expectedFingerprint {
                 let normalized = CohereFinal.normalizeQuotes(note.transcript)
                 note.transcript = normalized
-                if let idx = note.versions?.lastIndex(where: { $0.kind == .transcription && $0.speakers.isOneVoice }) {
+                if let idx = note.versions?.lastIndex(where: {
+                    $0.kind == .transcription && $0.speakers.isOneVoice
+                        && ProvenanceRecord.fingerprint(of: $0.segments) == expectedFingerprint
+                }) {
                     note.versions?[idx].segments = normalized
                 }
             }
             note.speakerAnalysisFailure = .speakers
         }
-        if let updated, let preAttributed = context.attributed,
+        if let updated, let preAttributed, let expectedFingerprint, let normalizedFingerprint,
+           normalizedFingerprint != expectedFingerprint,
            var record = provenance.record(of: preAttributed, in: context.noteID),
-           !record.describes(updated.transcript) {
-            record.words = ProvenanceRecord.fingerprint(of: updated.transcript)
+           ProvenanceRecord.fingerprint(of: updated.transcript) == normalizedFingerprint {
+            record.words = normalizedFingerprint
             try? provenance.save(record, for: context.noteID)
         }
         return nil

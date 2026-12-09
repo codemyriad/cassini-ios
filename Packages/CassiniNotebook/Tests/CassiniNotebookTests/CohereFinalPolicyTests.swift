@@ -336,15 +336,18 @@ import Testing
         // Speaker B has two straight quotes: first opens, second closes (no orphan dropped).
         #expect(note.transcript[2].words.map(\.text) == ["\u{201C}", "\u{201D}alone"])
 
-        // Standalone single-speaker orphan quote item is dropped cleanly.
+        // Standalone single-speaker orphan quote item is dropped cleanly while preserving word ID and lowConfidenceSpeaker metadata.
+        let keptID = UUID()
         let singleOrphan = CohereFinal.normalizeQuotes([
             TranscriptSegment(text: "\" hello", start: 0.0, end: 1.0, speakerID: "spk_a", words: [
                 TimedWord(text: "\"", start: 0.0, end: 0.1),
-                TimedWord(text: "hello", start: 0.2, end: 0.8),
+                TimedWord(id: keptID, text: "hello", start: 0.2, end: 0.8, lowConfidenceSpeaker: true),
             ]),
         ])
         #expect(singleOrphan.count == 1)
         #expect(singleOrphan[0].words.map(\.text) == ["hello"])
+        #expect(singleOrphan[0].words[0].id == keptID)
+        #expect(singleOrphan[0].words[0].lowConfidenceSpeaker == true)
         #expect(singleOrphan[0].text == "hello")
     }
 }

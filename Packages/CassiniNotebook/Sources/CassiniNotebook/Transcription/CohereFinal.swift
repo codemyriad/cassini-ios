@@ -393,7 +393,9 @@ public enum CohereFinal {
                                 let text = quoted[cursor]
                                 cursor += 1
                                 guard !text.isEmpty else { continue }
-                                newWords.append(TimedWord(text: text, start: w.start, end: w.end))
+                                var copy = w
+                                copy.text = text
+                                newWords.append(copy)
                             }
                             guard !newWords.isEmpty else { continue }
                             updated.words = newWords
