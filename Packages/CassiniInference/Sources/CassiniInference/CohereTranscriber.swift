@@ -362,7 +362,7 @@ public struct CohereTranscriber: Transcribing {
     /// `TranscriptionJob` finishes or discards `work/`).
     public static func defaultRawCache(forAudioURL audioURL: URL) -> any CohereRawCaching {
         let workDir = audioURL.deletingLastPathComponent().appendingPathComponent("work", isDirectory: true)
-        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.json"))
+        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.jsonl"))
     }
 
     /// Model + runtime identity pinned by weight SHA-256 (never just display name) for raw cache keys.

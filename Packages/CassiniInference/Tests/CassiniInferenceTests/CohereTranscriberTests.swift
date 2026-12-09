@@ -590,7 +590,7 @@ import CassiniWhistle
         #expect(totalDecoderCalls.withLock { $0 } == 1)
         let cacheFile = audioURL.deletingLastPathComponent()
             .appendingPathComponent("work", isDirectory: true)
-            .appendingPathComponent("cohere-raw-cache.json")
+            .appendingPathComponent("cohere-raw-cache.jsonl")
         #expect(FileManager.default.fileExists(atPath: cacheFile.path))
 
         // Run 2: brand-new CohereTranscriber & TranscriptionJob (simulating app restart / adapter recreation).

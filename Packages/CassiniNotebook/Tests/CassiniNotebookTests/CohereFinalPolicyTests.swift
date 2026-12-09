@@ -215,4 +215,62 @@ import Testing
         let legacyNote = try JSONDecoder().decode(Note.self, from: legacyData)
         #expect(legacyNote.recordingDetails == nil)
     }
+
+    @Test func diskRawCacheAppendsLinearlyReloadsAllEntriesToleratesTruncatedLineAndRespectsDeletedParent() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cohere-jsonl-\(UUID().uuidString)", isDirectory: true)
+        let noteDir = root.appendingPathComponent("note-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: noteDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let cacheURL = noteDir
+            .appendingPathComponent("work", isDirectory: true)
+            .appendingPathComponent("cohere-raw-cache.jsonl")
+        let cache = CohereDiskRawCache(fileURL: cacheURL)
+
+        let count = 50
+        var keys: [CohereRawCacheKey] = []
+        var sizes: [Int] = []
+        for i in 0..<count {
+            let hash = String(format: "%064x", i + 1)
+            let key = CohereRawCacheKey(modelIdentity: "cohere@pin", pcmSha256: hash, sampleCount: 16_000 + i)
+            let value = CohereRecognizedWords(
+                text: "word\(i)",
+                words: [CohereRawWord(text: "word\(i)", startMs: 0, endMs: 100)]
+            )
+            cache.set(value, for: key)
+            keys.append(key)
+            let attrs = try FileManager.default.attributesOfItem(atPath: cacheURL.path)
+            sizes.append((attrs[.size] as? Int) ?? 0)
+        }
+
+        // Verify strictly linear O(1)-per-entry growth (each append adds one line, never rewrites/duplicates).
+        for i in 1..<sizes.count {
+            let delta = sizes[i] - sizes[i - 1]
+            #expect(delta > 0 && delta < 512, "Unexpected per-entry growth delta \(delta) at index \(i)")
+        }
+
+        // Reload all N entries into a fresh instance.
+        let reloaded = CohereDiskRawCache(fileURL: cacheURL)
+        for (i, key) in keys.enumerated() {
+            #expect(reloaded.get(key)?.text == "word\(i)")
+        }
+
+        // Simulate a crash mid-write leaving a truncated trailing line; all N prior entries must still reload cleanly.
+        let handle = try FileHandle(forWritingTo: cacheURL)
+        _ = try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"version\":1,\"key\":{\"modelIdentity\":\"trunc".utf8))
+        try handle.close()
+
+        let afterCrash = CohereDiskRawCache(fileURL: cacheURL)
+        for (i, key) in keys.enumerated() {
+            #expect(afterCrash.get(key)?.text == "word\(i)")
+        }
+
+        // Delete the parent note directory; an in-flight set() must NOT recreate <note>/work/.
+        try FileManager.default.removeItem(at: noteDir)
+        let extraKey = CohereRawCacheKey(modelIdentity: "cohere@pin", pcmSha256: String(repeating: "f", count: 64), sampleCount: 16_000)
+        cache.set(CohereRecognizedWords(text: "late", words: [CohereRawWord(text: "late", startMs: 0, endMs: 100)]), for: extraKey)
+        #expect(!FileManager.default.fileExists(atPath: noteDir.path))
+    }
 }

@@ -474,17 +474,16 @@ public final class CohereRawCache: CohereRawCaching, @unchecked Sendable {
     }
 }
 
-/// Disk-persisted PCM-keyed raw recognition cache stored inside a note's `work/` directory so paused or
+/// Disk-persisted append-only JSONL raw recognition cache stored inside a note's `work/` directory so paused or
 /// background-expired Cohere runs resume without re-decoding completed spans, even across app/adapter recreation.
-/// Corrupt files or mismatched model/PCM keys are silently ignored so cold output remains authoritative.
+/// Each `set` appends one newline-delimited JSON record in O(1) without re-reading the file (O(N) total writes for
+/// long recordings). Corrupt or truncated lines and mismatched model/PCM keys are skipped on load so cold output
+/// remains authoritative. Creating `work/` uses `withIntermediateDirectories: false` (matching `CheckpointFiles.save`)
+/// so an in-flight decode never resurrects a deleted note directory.
 public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
-    private struct StoredFile: Codable {
+    private struct StoredLine: Codable {
         static let currentVersion = 1
         var version: Int = currentVersion
-        var entries: [StoredEntry]
-    }
-
-    private struct StoredEntry: Codable {
         var key: CohereRawCacheKey
         var value: CohereRecognizedWords
     }
@@ -496,11 +495,21 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
     public init(fileURL: URL) {
         self.fileURL = fileURL
         var loaded: [CohereRawCacheKey: CohereRecognizedWords] = [:]
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(StoredFile.self, from: data),
-           decoded.version == StoredFile.currentVersion {
-            for entry in decoded.entries where CohereRawCache.isValid(entry.value, key: entry.key) {
-                loaded[entry.key] = entry.value
+        if let data = try? Data(contentsOf: fileURL) {
+            let decoder = JSONDecoder()
+            let newline = UInt8(ascii: "\n")
+            var start = data.startIndex
+            while start < data.endIndex {
+                let end = data[start...].firstIndex(of: newline) ?? data.endIndex
+                if end > start {
+                    let line = data[start..<end]
+                    if let record = try? decoder.decode(StoredLine.self, from: line),
+                       record.version == StoredLine.currentVersion,
+                       CohereRawCache.isValid(record.value, key: record.key) {
+                        loaded[record.key] = record.value
+                    }
+                }
+                start = end < data.endIndex ? data.index(after: end) : data.endIndex
             }
         }
         self.cache = CohereRawCache(entries: loaded)
@@ -513,28 +522,32 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
     public func set(_ value: CohereRecognizedWords, for key: CohereRawCacheKey) {
         guard CohereRawCache.isValid(value, key: key) else { return }
         cache.set(value, for: key)
-        persist(adding: (key, value))
+        append(key: key, value: value)
     }
 
-    private func persist(adding newEntry: (CohereRawCacheKey, CohereRecognizedWords)) {
+    private func append(key: CohereRawCacheKey, value: CohereRecognizedWords) {
         writeLock.withLock { _ in
-            var map: [CohereRawCacheKey: CohereRecognizedWords] = [:]
-            if let data = try? Data(contentsOf: fileURL),
-               let decoded = try? JSONDecoder().decode(StoredFile.self, from: data),
-               decoded.version == StoredFile.currentVersion {
-                for entry in decoded.entries where CohereRawCache.isValid(entry.value, key: entry.key) {
-                    map[entry.key] = entry.value
+            let dir = fileURL.deletingLastPathComponent()
+            let fm = FileManager.default
+            if !fm.fileExists(atPath: dir.path) {
+                do {
+                    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+                } catch {
+                    return
                 }
             }
-            map[newEntry.0] = newEntry.1
-            let payload = StoredFile(
-                version: StoredFile.currentVersion,
-                entries: map.map { StoredEntry(key: $0.key, value: $0.value) }
-            )
-            let dir = fileURL.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if let encoded = try? JSONEncoder().encode(payload) {
-                try? encoded.write(to: fileURL, options: .atomic)
+            guard var encoded = try? JSONEncoder().encode(StoredLine(key: key, value: value)) else { return }
+            encoded.append(UInt8(ascii: "\n"))
+            if !fm.fileExists(atPath: fileURL.path) {
+                guard fm.createFile(atPath: fileURL.path, contents: nil) else { return }
+            }
+            guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
+            defer { try? handle.close() }
+            do {
+                _ = try handle.seekToEnd()
+                try handle.write(contentsOf: encoded)
+            } catch {
+                // Best-effort cache write; cold decode remains authoritative.
             }
         }
     }
