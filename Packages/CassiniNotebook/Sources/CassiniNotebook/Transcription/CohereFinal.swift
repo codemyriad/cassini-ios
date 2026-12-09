@@ -387,12 +387,12 @@ public enum CohereFinal {
                             updated.text = text
                             result.append(updated)
                         } else {
+                            let segQuoted = Array(quoted[cursor..<(cursor + seg.words.count)])
+                            cursor += seg.words.count
                             var newWords: [TimedWord] = []
                             newWords.reserveCapacity(seg.words.count)
                             var changed = false
-                            for w in seg.words {
-                                let text = quoted[cursor]
-                                cursor += 1
+                            for (w, text) in zip(seg.words, segQuoted) {
                                 if text.isEmpty {
                                     changed = true
                                     continue
@@ -405,7 +405,12 @@ public enum CohereFinal {
                             guard !newWords.isEmpty else { continue }
                             if changed {
                                 updated.words = newWords
-                                updated.text = Self.joinSegmentWords(newWords)
+                                updated.text = Self.rebuildSegmentText(
+                                    originalText: seg.text,
+                                    originalWords: seg.words,
+                                    quotedTexts: segQuoted,
+                                    survivingWords: newWords
+                                )
                             }
                             result.append(updated)
                         }
@@ -417,7 +422,51 @@ public enum CohereFinal {
         return result
     }
 
-    /// Joins word texts into a segment string without doubling spaces on Apple Speech's leading-whitespace words.
+    /// Rebuilds a segment's display text preserving exact original separators from `originalText`
+    /// (so standalone punctuation atoms like `["\"Hello", " world", "!\""]` stay `"“Hello world!”"`).
+    private static func rebuildSegmentText(
+        originalText: String,
+        originalWords: [TimedWord],
+        quotedTexts: [String],
+        survivingWords: [TimedWord]
+    ) -> String {
+        var searchStart = originalText.startIndex
+        var spans: [Range<String.Index>] = []
+        spans.reserveCapacity(originalWords.count)
+        for word in originalWords {
+            guard let range = originalText.range(of: word.text, range: searchStart..<originalText.endIndex) else {
+                return joinSegmentWords(survivingWords)
+            }
+            spans.append(range)
+            searchStart = range.upperBound
+        }
+        var out = ""
+        var lastKeptIndex: Int?
+        for i in originalWords.indices {
+            let replacement = quotedTexts[i]
+            guard !replacement.isEmpty else { continue }
+            if let prev = lastKeptIndex {
+                let sepStart = spans[prev].upperBound
+                let sepEnd = spans[i].lowerBound
+                // When words between `prev` and `i` were dropped (orphan quotes), preserve at most one space if needed.
+                if prev + 1 == i {
+                    out.append(contentsOf: originalText[sepStart..<sepEnd])
+                } else if !replacement.first!.isWhitespace && out.last?.isWhitespace != true {
+                    out.append(" ")
+                }
+            } else {
+                out.append(contentsOf: originalText[originalText.startIndex..<spans[i].lowerBound])
+            }
+            out.append(contentsOf: replacement)
+            lastKeptIndex = i
+        }
+        if let last = lastKeptIndex {
+            out.append(contentsOf: originalText[spans[last].upperBound..<originalText.endIndex])
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Fallback word joiner without doubling spaces on Apple Speech's leading-whitespace words.
     private static func joinSegmentWords(_ words: [TimedWord]) -> String {
         var out = ""
         for word in words {

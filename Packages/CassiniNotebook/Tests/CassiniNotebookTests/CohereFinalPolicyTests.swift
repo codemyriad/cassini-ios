@@ -436,5 +436,17 @@ import Testing
         #expect(appleSpeech[0].text == "\u{201C}hello world\u{201D}")
         #expect(appleSpeech[0].words.map(\.text) == ["\u{201C}hello", " world\u{201D}"])
         #expect(appleSpeech[1].text == "unchanged  spacing")
+
+        // Separate punctuation + quote atoms keep original attachment without inserting a space before "!".
+        let punctuationAtoms = CohereFinal.normalizeQuotes([
+            TranscriptSegment(text: "\"Hello world!\"", start: 0.0, end: 1.5, speakerID: "spk_a", words: [
+                TimedWord(text: "\"Hello", start: 0.0, end: 0.5),
+                TimedWord(text: " world", start: 0.5, end: 1.0),
+                TimedWord(text: "!\"", start: 1.0, end: 1.5),
+            ]),
+        ])
+        #expect(punctuationAtoms.count == 1)
+        #expect(punctuationAtoms[0].text == "\u{201C}Hello world!\u{201D}")
+        #expect(punctuationAtoms[0].words.map(\.text) == ["\u{201C}Hello", " world", "!\u{201D}"])
     }
 }

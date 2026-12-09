@@ -45,6 +45,8 @@ import CassiniNotebook
     @ObservationIgnored var beforeBatchStep: (@MainActor (_ stepIndex: Int, _ speakerID: String) async throws(SaveFailure) -> Void)?
     /// Test-only hook invoked during Undo after inverse voice ops persist and before note restoration commits.
     @ObservationIgnored var beforeUndoNoteCommit: (@MainActor () async -> Void)?
+    /// Test-only hook invoked after off-MainActor quote normalization finishes and before the generation recheck.
+    @ObservationIgnored var onQuoteNormalizationPrepared: (@MainActor () async -> Void)?
     /// The saved voices for a running job's live matching, readable from any thread.
     public nonisolated let liveVoices = LiveVoices()
 
@@ -167,6 +169,12 @@ import CassiniNotebook
         } else {
             nil
         }
+        if analysis.normalizeQuotes, let hook = onQuoteNormalizationPrepared {
+            await hook()
+        }
+        // Recheck generation after the detached normalization suspension so "Forget everyone"
+        // completing in flight never lets stale matches re-link forgotten voices.
+        if generation != settings.voicesGeneration { matching = AnalysisMatches() }
         let saved = await library.commit(id) { [matching] note in
             guard note.trashedAt == nil else { return }
             let unchanged = note.transcript == snapshotTranscript
@@ -179,7 +187,7 @@ import CassiniNotebook
         }
         guard saved != nil else { throw CocoaError(.fileWriteUnknown) }
         await refresh()
-        if let names { await enrol(names, noteID: id, generation: generation) }
+        if let names, generation == settings.voicesGeneration { await enrol(names, noteID: id, generation: generation) }
     }
 
     /// The draft's Remember choices once the note holds its speakers (Android's adopt): each speaker with a name and a
