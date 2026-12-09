@@ -178,5 +178,26 @@ import Testing
             [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
         ).map(\.text)
         #expect([["ahead"], ["a", "head"]].contains(splitAlone), "\(splitAlone)")
+
+        // Non-overlapping split reading never doubles into both "ahead" and "a head".
+        let splitDisjoint = try runTwoWindows(
+            [Word("source", 26_400, 26_800, "ahead")],
+            [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
+        ).map(\.text)
+        #expect([["ahead"], ["a", "head"]].contains(splitDisjoint), "\(splitDisjoint)")
+
+        // Consistent timestamp shift (-300 ms) combined with a recovered interior word keeps monotonic (startMs, endMs) order.
+        let shiftedInterior = try runTwoWindows(
+            [Word("source", 26_400, 26_480, "a"), Word("source", 26_500, 26_580, "b"),
+             Word("source", 26_800, 26_880, "d"), Word("source", 26_900, 26_980, "e")],
+            [Word("source", 26_100, 26_180, "a"), Word("source", 26_200, 26_280, "b"),
+             Word("source", 26_300, 26_380, "c"), Word("source", 26_500, 26_580, "d"),
+             Word("source", 26_600, 26_680, "e")]
+        )
+        #expect(shiftedInterior.count == 5)
+        #expect(Set(shiftedInterior.map(\.text)) == ["a", "b", "c", "d", "e"])
+        #expect(zip(shiftedInterior, shiftedInterior.dropFirst()).allSatisfy {
+            ($0.startMs, $0.endMs) <= ($1.startMs, $1.endMs)
+        })
     }
 }

@@ -149,11 +149,12 @@ import Testing
         #expect(merge(acc, next, 9500, 500).map(\.text) == ["first", "year's,", "after"])
     }
 
-    // ports: SeamMergeTest#keepsStableSourceOrderForEqualStarts
-    @Test func keepsStableSourceOrderForEqualStarts() {
-        let acc = [w("old", 9800, 10000)]
-        let next = [w("new", 9800, 9900)]
-        #expect(merge(acc, next, 9500, 500) == [acc[0], next[0]])
+    // ports: SeamMergeTest#ordersEqualStartsByEndThenSource
+    @Test func ordersEqualStartsByEndThenSource() {
+        // Stable timeline order (startMs, endMs): cassini-ux TRANSCRIPTION-PARITY.md section 3.2.
+        let acc = [w("old", 9800, 10000), w("same", 10100, 10200)]
+        let next = [w("new", 9800, 9900), w("again", 10100, 10200)]
+        #expect(merge(acc, next, 9500, 500) == [next[0], acc[0], acc[1], next[1]])
     }
 
     // ports: SeamMergeTest#firstWindowVerbatim

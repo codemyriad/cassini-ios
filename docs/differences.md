@@ -10,6 +10,18 @@ The sections follow the areas of the app: engines and thresholds, the storage mo
 iOS extras and the platform. [Android tests without an iOS port](#android-tests-without-an-ios-port) lists the tests
 that were not ported, with the reason for each.
 
+## Cross-app transcription parity (D-1356)
+
+iOS vendors the shared Wave 0 transcription parity vectors from `codemyriad/cassini-ux` (`vectors/transcription-parity/`) under `Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/transcription-parity/`, verified by `TranscriptionParityVectorTests`. Aligned in D-1356:
+- **Whistle segment-end clamp:** both `WhistleTranscriber` (post-Stop) and `CAFPrefixPrecomputer` (head-start) clamp decoded word timestamps to `[offset, segmentEnd]` (matching `HEAD-START-TRANSCRIPTION.md` §4.4).
+- **Parakeet seam merge (`SeamMerge`):** `SeamMerge.merge` requires temporal overlap (`temporallyAligned`) for lone matches and orders tied start times by `(startMs, endMs, offset)` (matching Android `#294` and `TRANSCRIPTION-PARITY.md` §3.2). `SeamMerge.splice` (used by `IncrementalTranscript` and `DecodeSession.speech`) preserves non-overlapping same-side repetitions (`yes` / `yes`), recovers one-sided interior words in stable `(startMs, endMs)` order even across shifted timestamps, and retains phone-shifted overlapping copies (`stopwatch`), cut-straddling copies, and whole split readings (`ahead` vs `a head`).
+- **Cohere D47 quotes and cache crash tail:** `CohereFinal.normalizeQuotes` drops items left empty after stripping an orphan straight quote, and `CohereDiskRawCache.append` repairs truncated last lines without recreating deleted note directories.
+
+Remaining cross-app / Android deltas (intentional or follow-up tickets):
+- **Forced-cut splice vs Android:** Android `#294` kept the legacy `SeamMerge.splice` fallback (collapsing non-overlapping same-side repetitions and skipping one-sided interior words at forced cuts) as a documented remaining delta; iOS updated `SeamMerge.splice` so `IncrementalTranscript` satisfies the shared `parakeet-policy-vectors.json` overlap cases directly.
+- **D56 silent-track exclusion (`silentTracks`):** not wired on iOS (same as Android `#294`); a phone recording has a single microphone track.
+- **Parakeet `SpeechFeed` / `WordGate` and Whistle/Parakeet language labeling:** Parakeet still runs `SpeechFeed` (threshold 0.30) + `WordGate` over 28 s windows, and only Cohere runs `lid.176.ftz` (same as Android `#294`).
+
 ## Search date filters (D14 parity)
 
 iOS follows the Mac and GNOME D14 date menu while searching: Any date, Today, Past 7 days and Past 30 days.

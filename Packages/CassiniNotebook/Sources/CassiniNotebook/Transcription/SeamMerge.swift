@@ -62,6 +62,7 @@ public enum SeamMerge {
             }
             var result: [T] = []
             result.reserveCapacity(items.count + more.count)
+            var recoveredInterior = false
             result.append(contentsOf: items[..<agreed[0].acc])
             for i in 0..<anchorIndex {
                 let current = agreed[i]
@@ -71,7 +72,12 @@ public enum SeamMerge {
                 let nextGap = more[(current.next + 1)..<following.next]
                 // Recover interior words only one decode heard between two agreed anchors; when both
                 // decodes heard words there, keep the earlier side's whole reading.
-                result.append(contentsOf: accGap.isEmpty && !nextGap.isEmpty ? nextGap : accGap)
+                if accGap.isEmpty && !nextGap.isEmpty {
+                    recoveredInterior = true
+                    result.append(contentsOf: nextGap)
+                } else {
+                    result.append(contentsOf: accGap)
+                }
             }
             let anchor = agreed[anchorIndex]
             // A copy with duration beats a zero-length one, as in merge: a word stamped in padding and clamped to the
@@ -84,13 +90,26 @@ public enum SeamMerge {
                 let following = agreed[i + 1]
                 let accGap = items[(current.acc + 1)..<following.acc]
                 let nextGap = more[(current.next + 1)..<following.next]
-                result.append(contentsOf: nextGap.isEmpty && !accGap.isEmpty ? accGap : nextGap)
+                if nextGap.isEmpty && !accGap.isEmpty {
+                    recoveredInterior = true
+                    result.append(contentsOf: accGap)
+                } else {
+                    result.append(contentsOf: nextGap)
+                }
                 result.append(more[following.next])
             }
             result.append(contentsOf: more[(agreed[agreed.count - 1].next + 1)...])
+            if recoveredInterior {
+                // Reconcile recovered words and retained anchor copies into stable (startMs, endMs) order
+                // so cross-window timestamp shifts never make playback/highlight times run backwards.
+                return result.enumerated().sorted { lhs, rhs in
+                    let lw = word(lhs.element), rw = word(rhs.element)
+                    return (lw.startMs, lw.endMs, lhs.offset) < (rw.startMs, rw.endMs, rhs.offset)
+                }.map(\.element)
+            }
             return result
         }
-        if let lastAccEnd = acc.map(\.endMs).max(), let firstNextStart = next.map(\.startMs).min(), lastAccEnd <= firstNextStart {
+        if !aligned.isEmpty, let lastAccEnd = acc.map(\.endMs).max(), let firstNextStart = next.map(\.startMs).min(), lastAccEnd <= firstNextStart {
             return items + more
         }
         let both = acc + next
@@ -141,11 +160,13 @@ public enum SeamMerge {
             let newContext = max(0, midpointMs(new) - windowStartMs)
             if newContext > oldContext { dropAcc[match.acc] = true } else { dropNext[match.next] = true }
         }
-        var merged: [(item: T, start: Int64)] = []
-        for (i, item) in items.enumerated() where !dropAcc[i] { merged.append((item, acc[i].startMs)) }
-        for (i, item) in more.enumerated() where !dropNext[i] { merged.append((item, next[i].startMs)) }
-        // A stable sort by start: equal starts keep their source order.
-        return merged.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element.item)
+        var merged: [(item: T, start: Int64, end: Int64)] = []
+        for (i, item) in items.enumerated() where !dropAcc[i] { merged.append((item, acc[i].startMs, acc[i].endMs)) }
+        for (i, item) in more.enumerated() where !dropNext[i] { merged.append((item, next[i].startMs, next[i].endMs)) }
+        // Stable timeline order (startMs, endMs): equal bounds keep their source order.
+        return merged.enumerated().sorted {
+            ($0.element.start, $0.element.end, $0.offset) < ($1.element.start, $1.element.end, $1.offset)
+        }.map(\.element.item)
     }
 
     /// True when `words` positively populate the overlap; touching a boundary does not count.

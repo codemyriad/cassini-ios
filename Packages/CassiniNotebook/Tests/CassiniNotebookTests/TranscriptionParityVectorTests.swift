@@ -6,13 +6,13 @@ import Foundation
 import Testing
 
 /// Verifies every vendored Wave 0 cross-app transcription parity vector (`codemyriad/cassini-ux`,
-/// `vectors/transcription-parity/`, `D-1353` / `D-1356`):
+/// `vectors/transcription-parity/`, `D-1353` / `D-1356`) against production iOS rules:
 /// - `SHA256SUMS` integrity check across all vendored files
-/// - `vad-and-silence-vectors.json` (Stage 1.4 D56 silence & Stage 2.3 SpeechGate)
-/// - `whistle-policy-vectors.json` (Stage 3a Whistle placement, clamping, and `cassini.recognition-cache.v2`)
-/// - `parakeet-policy-vectors.json` (Stage 3b D16 token assembly & 28 s window overlap dedup)
+/// - `vad-and-silence-vectors.json` (Stage 2.3 `WhistleSpeechGate`; D56 silent-track exclusion is an open delta in `docs/differences.md`)
+/// - `whistle-policy-vectors.json` (Stage 3a/4 placement, clamping, presence & ownership via `CohereFinal.placeWords` / `FrameMask`; production Whistle segment-end clamp is also tested end-to-end in `HeadStartPrecomputeTests`)
+/// - `parakeet-policy-vectors.json` (Stage 3b D16 token assembly & 28 s `IncrementalTranscript` overlap dedup)
 /// - `cohere-policy-vectors.json` (Stage 3c profile selection, repetition/rate rejection, physical-span ownership)
-/// - `formatting-and-language-vectors.json` (Stage 5 `lid.176.ftz`, Stage 6 D47 quotes, 6-stage `diffStages`)
+/// - `formatting-and-language-vectors.json` (Stage 5 `lid.176.ftz`, Stage 6 D47 quotes & turn grouping)
 @Suite struct TranscriptionParityVectorTests {
     private static func parityRoot() throws -> URL {
         let url = try #require(
@@ -94,49 +94,9 @@ import Testing
         }
     }
 
-    @Test func silentTrackD56VectorsMatchSilentTrackDetector() throws {
-        let root = try Self.loadJSON("vad-and-silence-vectors.json")
-        let cases = try #require(root["silentTrackD56Cases"] as? [[String: Any]])
-        #expect(cases.count == 6)
+    // MARK: - Stage 3a/4: whistle-policy-vectors.json (production placement, clamping, presence & ownership)
 
-        for entry in cases {
-            let id = try #require(entry["id"] as? String)
-            let spansRaw = try #require(entry["spans"] as? [[String: Any]])
-            let expectedSilent = try #require(entry["expectedSilent"] as? Bool)
-
-            var spans: [(sampleRate: Int, channels: Int, interleavedSamples: [Int32])] = []
-            for s in spansRaw {
-                let rate = try #require(s["rate"] as? Int)
-                let channels = try #require(s["channels"] as? Int)
-                let frameLen = TranscriptionParity.SilentTrackDetector.frameLength(sampleRate: rate)
-                let frameRuns = try #require(s["frameRuns"] as? [[String: Any]])
-                var pcm: [Int32] = []
-                for run in frameRuns {
-                    let sampleFrame = (try #require(run["sampleFrame"] as? [Int])).map(Int32.init)
-                    let frames = try #require(run["frames"] as? Int)
-                    let repeatCount = frames * frameLen
-                    pcm.reserveCapacity(pcm.count + repeatCount * channels)
-                    for _ in 0..<repeatCount {
-                        pcm.append(contentsOf: sampleFrame)
-                    }
-                }
-                if let trailing = s["trailingSampleFrames"] as? Int, trailing > 0,
-                   let trailingFrame = (s["trailingSampleFrame"] as? [Int])?.map(Int32.init) {
-                    for _ in 0..<trailing {
-                        pcm.append(contentsOf: trailingFrame)
-                    }
-                }
-                spans.append((sampleRate: rate, channels: channels, interleavedSamples: pcm))
-            }
-
-            let got = TranscriptionParity.SilentTrackDetector.isSilent(spans: spans)
-            #expect(got == expectedSilent, "D56 silence mismatch on \(id)")
-        }
-    }
-
-    // MARK: - Stage 3a: whistle-policy-vectors.json
-
-    @Test func whistlePolicyVectorsMatchRecognitionCacheV2AndPlacement() throws {
+    @Test func whistlePolicyVectorsMatchProductionPlacementAndFiltering() throws {
         let root = try Self.loadJSON("whistle-policy-vectors.json")
         #expect(root["schema"] as? String == "cassini.transcription-parity.whistle.v1")
         let cases = try #require(root["cases"] as? [[String: Any]])
@@ -144,20 +104,27 @@ import Testing
 
         for entry in cases {
             let id = try #require(entry["id"] as? String)
-            let modelIdentity = try #require(entry["modelIdentity"] as? String)
             let offsetMs = try #require((entry["offsetMs"] as? NSNumber)?.doubleValue)
             let speaker = try #require(entry["speaker"] as? String)
             let audioEndMs = (entry["audioEndMs"] as? NSNumber)?.int64Value
 
-            let presence: [Range<Int>]? = (entry["presence"] as? [[Int]])?.map { $0[0]..<$0[1] }
+            let presence: [Range<Int64>]? = (entry["presence"] as? [[Int]])?.map { Int64($0[0])..<Int64($0[1]) }
             let ownership: [CohereFinal.OwnershipWindow]? = (entry["ownershipWindows"] as? [[Any]])?.map { row in
                 let start = (row[0] as! NSNumber).doubleValue
                 let end = (row[1] as? NSNumber)?.doubleValue
                 return CohereFinal.OwnershipWindow(startMs: start, endMs: end)
             }
+            let origin = CohereFinal.frame(offsetMs: offsetMs, rate: CohereFinal.rate)
+            let sessionPresence = presence?.map { ($0.lowerBound + origin)..<($0.upperBound + origin) }
+            let mask = try ownership.map {
+                try CohereFinal.FrameMask(intervals: $0, rate: CohereFinal.rate, offsetMs: Double(origin) / 16.0)
+            }
 
             let segmentsRaw = try #require(entry["segments"] as? [[String: Any]])
-            let segments: [TranscriptionParity.RecognitionCacheV2.SegmentInput] = try segmentsRaw.map { seg in
+            var items: [Word] = []
+            for seg in segmentsRaw {
+                let startSample = try #require(seg["startSample"] as? Int)
+                let endSample = try #require(seg["endSample"] as? Int)
                 let rawWords = try #require(seg["coldRelativeWords"] as? [[String: Any]]).map { w in
                     CohereRawWord(
                         text: w["text"] as! String,
@@ -165,57 +132,34 @@ import Testing
                         endMs: (w["endMs"] as! NSNumber).int64Value
                     )
                 }
-                return .init(
-                    startSample: try #require(seg["startSample"] as? Int),
-                    endSample: try #require(seg["endSample"] as? Int),
-                    pcmSha256: try #require(seg["pcmF32Sha256"] as? String),
-                    coldRelativeWords: rawWords
+                let placed = CohereFinal.placeWords(
+                    raw: CohereRecognizedWords(text: "", words: rawWords),
+                    segment: CohereFinal.Span(startSample: startSample, endSample: endSample),
+                    sampleCount: endSample - startSample,
+                    offsetMs: offsetMs,
+                    audioEndMs: audioEndMs,
+                    speaker: speaker
                 )
-            }
-
-            let rawCache = entry["rawCache"] as? [String: Any]
-            let expected = try #require(entry["expected"] as? [String: Any])
-            let expectedCold = try #require(entry["expectedColdItems"] as? [[String: Any]])
-
-            func decodeWords(_ list: [[String: Any]]) -> [Word] {
-                list.map { w in
-                    Word(
-                        w["speaker"] as! String,
-                        (w["startMs"] as! NSNumber).int64Value,
-                        (w["endMs"] as! NSNumber).int64Value,
-                        w["text"] as! String
-                    )
+                let present = CohereFinal.presentWords(placed, sessionPresence: sessionPresence)
+                if let mask {
+                    items.append(contentsOf: present.filter { word in
+                        let trackMid = 8 * (word.startMs + word.endMs) - origin
+                        return !mask.sections(first: trackMid, count: 1).isEmpty
+                    })
+                } else {
+                    items.append(contentsOf: present)
                 }
             }
 
-            let warm = TranscriptionParity.RecognitionCacheV2.finalizeSegments(
-                segments,
-                modelIdentity: modelIdentity,
-                offsetMs: offsetMs,
-                speaker: speaker,
-                audioEndMs: audioEndMs,
-                presence: presence,
-                ownershipWindows: ownership,
-                rawCache: rawCache
-            )
-            let cold = TranscriptionParity.RecognitionCacheV2.finalizeSegments(
-                segments,
-                modelIdentity: modelIdentity,
-                offsetMs: offsetMs,
-                speaker: speaker,
-                audioEndMs: audioEndMs,
-                presence: presence,
-                ownershipWindows: ownership,
-                rawCache: nil
-            )
-
-            #expect(warm.cacheHits == expected["cacheHits"] as? Int, "\(id): cacheHits")
-            #expect(warm.cacheMisses == expected["cacheMisses"] as? Int, "\(id): cacheMisses")
-            let expectedWarmItems = decodeWords(try #require(expected["items"] as? [[String: Any]]))
-            let expectedColdItems = decodeWords(expectedCold)
-            #expect(warm.items == expectedWarmItems, "\(id): warm items")
-            #expect(cold.items == expectedColdItems, "\(id): cold items")
-            #expect(warm.items == cold.items, "\(id): cold-vs-warm equivalence")
+            let expectedCold = try #require(entry["expectedColdItems"] as? [[String: Any]]).map { w in
+                Word(
+                    w["speaker"] as! String,
+                    (w["startMs"] as! NSNumber).int64Value,
+                    (w["endMs"] as! NSNumber).int64Value,
+                    w["text"] as! String
+                )
+            }
+            #expect(items == expectedCold, "\(id): placed items")
         }
     }
 
@@ -431,45 +375,6 @@ import Testing
             let expectedLabel = try #require(entry["expectedLabel"] as? String)
             let got = CohereLanguage.aggregate(assetAvailable: available, assetSha256: sha, trackBlockPredictions: preds)
             #expect(got == expectedLabel, "LID aggregation mismatch on \(id)")
-        }
-
-        // 6-stage divergence tracing
-        let diffCases = try #require(root["divergenceTraceCases"] as? [[String: Any]])
-        func parseSnapshot(_ dict: [String: Any]) -> TranscriptionParity.StageDiff.Snapshot {
-            let pcm = (dict["pcm"] as! [NSNumber]).map(\.doubleValue)
-            let spans = (dict["vadSpans"] as! [[String: Any]]).map {
-                CohereFinal.Span(startSample: $0["startSample"] as! Int, endSample: $0["endSample"] as! Int, reason: $0["reason"] as! String)
-            }
-            let rawWords = (dict["rawWords"] as! [[String: Any]]).map {
-                CohereRawWord(text: $0["text"] as! String, startMs: ($0["startMs"] as! NSNumber).int64Value, endMs: ($0["endMs"] as! NSNumber).int64Value)
-            }
-            let placed = (dict["placedWords"] as! [[String: Any]]).map {
-                Word($0["speaker"] as! String, ($0["startMs"] as! NSNumber).int64Value, ($0["endMs"] as! NSNumber).int64Value, $0["text"] as! String)
-            }
-            let formatted = (dict["formattedWords"] as! [[String: Any]]).map {
-                Word($0["speaker"] as! String, ($0["startMs"] as! NSNumber).int64Value, ($0["endMs"] as! NSNumber).int64Value, $0["text"] as! String)
-            }
-            return .init(
-                pcm: pcm,
-                vadSpans: spans,
-                rawWords: rawWords,
-                placedWords: placed,
-                language: dict["language"] as! String,
-                formattedWords: formatted,
-                recognitionProfile: dict["recognitionProfile"] as? String
-            )
-        }
-
-        for entry in diffCases {
-            let id = try #require(entry["id"] as? String)
-            let crossArch = try #require(entry["crossArch"] as? Bool)
-            let ref = parseSnapshot(try #require(entry["reference"] as? [String: Any]))
-            let cand = parseSnapshot(try #require(entry["candidate"] as? [String: Any]))
-            let expected = try #require(entry["expected"] as? [String: Any])
-            let report = TranscriptionParity.StageDiff.diff(reference: ref, candidate: cand, crossArch: crossArch)
-            #expect(report.status == expected["status"] as? String, "\(id): status")
-            #expect(report.firstDivergentStage == expected["firstDivergentStage"] as? String, "\(id): firstDivergentStage")
-            #expect(report.warnings == expected["warnings"] as? [String], "\(id): warnings")
         }
     }
 

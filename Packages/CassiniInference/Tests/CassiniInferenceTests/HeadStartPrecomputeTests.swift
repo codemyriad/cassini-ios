@@ -203,6 +203,42 @@ import Testing
         #expect(headProv.resumedFromMs == baseProv.resumedFromMs)
     }
 
+    @Test func whistleSegmentEndClampAppliesInBothPostStopAndHeadStartPaths() async throws {
+        // Decoder emits a word ending 60 ms past the segment duration (within WhistleResult.parse's 80 ms overrun).
+        // Both WhistleTranscriber (post-Stop) and CAFPrefixPrecomputer (head-start) must clamp word.end to segment.end.
+        let fullPCM = Self.make48kPCM16LE(seconds: 12)
+        let prefixPCM = fullPCM.prefix(7 * 48_000 * 2)
+
+        let baseline = try await runWhistleLane(fullPCM: fullPCM, growingPrefixPCM: nil, wordEndOverrunSeconds: 0.06)
+        let headStart = try await runWhistleLane(fullPCM: fullPCM, growingPrefixPCM: prefixPCM, wordEndOverrunSeconds: 0.06)
+
+        #expect(baseline.outcome == .done)
+        #expect(headStart.outcome == .done)
+        #expect(headStart.precomputeCheckpointsSaved >= 1)
+        #expect(headStart.postStopEarliestFrameRead > 0)
+        #expect(!baseline.note.transcript.isEmpty)
+        let baseWords = baseline.note.transcript.flatMap(\.draftWords)
+        let headWords = headStart.note.transcript.flatMap(\.draftWords)
+        #expect(headWords.map(\.text) == baseWords.map(\.text))
+        #expect(headWords.map(\.startMs) == baseWords.map(\.startMs))
+        #expect(headWords.map(\.endMs) == baseWords.map(\.endMs))
+
+        var sawClampedEnd = false
+        for transcript in [baseline.note.transcript, headStart.note.transcript] {
+            for segment in transcript {
+                for word in segment.words {
+                    #expect(word.start >= segment.start - 1e-6)
+                    #expect(word.end >= word.start - 1e-6)
+                    #expect(word.end <= segment.end + 1e-6, "Whistle word end \(word.end) exceeded segment end \(segment.end)")
+                    if abs(word.end - segment.end) < 1e-6 {
+                        sawClampedEnd = true
+                    }
+                }
+            }
+        }
+        #expect(sawClampedEnd, "Expected at least one word end clamped to segment.end")
+    }
+
     @Test func whistlePrecomputeThrottlesPeriodicDiskWritesToTenSecondsAndFlushesOnExit() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -728,7 +764,7 @@ import Testing
         let postStopEarliestFrameRead: Int64
     }
 
-    private func runWhistleLane(fullPCM: Data, growingPrefixPCM: Data?) async throws -> WhistleLaneResult {
+    private func runWhistleLane(fullPCM: Data, growingPrefixPCM: Data?, wordEndOverrunSeconds: Double = -0.05) async throws -> WhistleLaneResult {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -744,7 +780,7 @@ import Testing
         let budget = NativeBudget()
         let capability = WhistleCapability(arm64: true, operatingSystemSupported: true, cpuSupported: true,
                                            bundleVerified: true, pipelineAccepted: true, deviceAccepted: true)
-        let backend = Self.deterministicWhistleBackend()
+        let backend = Self.deterministicWhistleBackend(wordEndOverrunSeconds: wordEndOverrunSeconds)
         let savedCount = Mutex(0)
 
         if let prefix = growingPrefixPCM {
@@ -867,7 +903,7 @@ import Testing
         return (outcome, finalNote, earliestRead.withLock { $0 ?? 0 })
     }
 
-    private static func deterministicWhistleBackend() -> WhistleSessionBackend {
+    private static func deterministicWhistleBackend(wordEndOverrunSeconds: Double = -0.05) -> WhistleSessionBackend {
         let zeroVADState: WhistleVAD.State = {
             let filterData = try! JSONEncoder().encode(SpeechInputFilter())
             let filterJSON = String(decoding: filterData, as: UTF8.self)
@@ -891,7 +927,7 @@ import Testing
                 let dur = Double(samples.count) / 16_000.0
                 let peakBucket = Int(((samples.map(abs).max() ?? 0) * 1000).rounded())
                 let text = "seg\(samples.count)_\(peakBucket)"
-                let end = max(0.1, dur - 0.05)
+                let end = max(0.1, dur + wordEndOverrunSeconds)
                 let json = #"{"text":"\#(text)","language":"en","words":[{"word":"\#(text)","start":0.05,"end":\#(end),"probability":0.99}]}"#
                 let res = try WhistleResult.parse(Data(json.utf8), samples: samples.count)
                 await resultReady?()
