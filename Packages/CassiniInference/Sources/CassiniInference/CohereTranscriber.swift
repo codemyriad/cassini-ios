@@ -13,7 +13,10 @@ public enum CohereFinalPipeline {
     public struct TrackInput: Sendable {
         public var id: String
         public var speaker: String
-        public var pcm16k: [Float]
+        public var pcmCount: Int
+        public var readSlice: @Sendable (Range<Int>) throws -> [Float]
+        /// Optional pre-scanned `WhistleSpeechGate` spans produced while streaming PCM to disk in bounded blocks.
+        public var precomputedSpans: [CohereFinal.Span]?
         public var offsetMs: Double
         public var metadata: CohereFinal.TrackMetadata
         public var sessionPresence: [Range<Int64>]?
@@ -28,7 +31,29 @@ public enum CohereFinalPipeline {
                     audioEndMs: Int64? = nil) {
             self.id = id
             self.speaker = speaker
-            self.pcm16k = pcm16k
+            self.pcmCount = pcm16k.count
+            self.readSlice = { range in Array(pcm16k[range]) }
+            self.precomputedSpans = nil
+            self.offsetMs = offsetMs
+            self.metadata = metadata
+            self.sessionPresence = sessionPresence
+            self.audioEndMs = audioEndMs
+        }
+
+        public init(id: String = "track",
+                    speaker: String = "",
+                    pcmCount: Int,
+                    readSlice: @escaping @Sendable (Range<Int>) throws -> [Float],
+                    precomputedSpans: [CohereFinal.Span]? = nil,
+                    offsetMs: Double = 0,
+                    metadata: CohereFinal.TrackMetadata = .init(),
+                    sessionPresence: [Range<Int64>]? = nil,
+                    audioEndMs: Int64? = nil) {
+            self.id = id
+            self.speaker = speaker
+            self.pcmCount = pcmCount
+            self.readSlice = readSlice
+            self.precomputedSpans = precomputedSpans
             self.offsetMs = offsetMs
             self.metadata = metadata
             self.sessionPresence = sessionPresence
@@ -110,12 +135,23 @@ public enum CohereFinalPipeline {
         for (order, track) in tracks.enumerated() {
             try checkCancellation()
             let spans: [CohereFinal.Span]
-            if track.pcm16k.isEmpty {
+            if let precomputed = track.precomputedSpans {
+                spans = precomputed
+            } else if track.pcmCount == 0 {
                 spans = []
             } else {
                 let probability = try makeVAD()
                 var gate = WhistleSpeechGate()
-                var rawSegments = try gate.feed(track.pcm16k, probability: probability)
+                var rawSegments: [WhistleSegment] = []
+                let blockSize = CohereFinal.rate // 1 second bounded block
+                var cursor = 0
+                while cursor < track.pcmCount {
+                    try checkCancellation()
+                    let end = min(track.pcmCount, cursor + blockSize)
+                    let block = try track.readSlice(cursor..<end)
+                    rawSegments.append(contentsOf: try gate.feed(block, probability: probability))
+                    cursor = end
+                }
                 rawSegments.append(contentsOf: gate.flush())
                 spans = rawSegments.map {
                     CohereFinal.Span(startSample: $0.startSample, endSample: $0.endSample, reason: $0.reason)
@@ -138,10 +174,10 @@ public enum CohereFinalPipeline {
         }
 
         func recognizeSpan(_ track: TrackInput, _ span: CohereFinal.Span) throws -> [Word] {
-            let lower = max(0, min(span.startSample, track.pcm16k.count))
-            let upper = max(lower, min(span.endSample, track.pcm16k.count))
+            let lower = max(0, min(span.startSample, track.pcmCount))
+            let upper = max(lower, min(span.endSample, track.pcmCount))
             guard upper > lower else { return [] }
-            let pcm = Array(track.pcm16k[lower..<upper])
+            let pcm = try track.readSlice(lower..<upper)
             let key = CohereRawCacheKey(
                 modelIdentity: modelIdentity,
                 pcmSha256: CohereFinal.pcmSHA256(pcm),
@@ -249,9 +285,10 @@ public enum CohereFinalPipeline {
 /// `cohere-vad-final-v1` (default) and `cohere-final-v1` (selectable context) profiles (`docs/cohere-final.md`, D-1351).
 ///
 /// Verifies the pinned GGUF weight SHA-256 (`ModelVerifier`) and pinned Silero VAD v6.3 SHA-256 (`WhistleVAD`),
-/// reads canonical 16 kHz mono float32 PCM (`WhistleAudioReader` + `WhistleResampler`), runs `WhistleSpeechGate`,
-/// decodes each planned span once with null language / `VERBATIM` / word timestamps, and labels emitted text offline
-/// with hash-pinned `lid.176.ftz`.
+/// streams canonical 16 kHz mono float32 PCM (`WhistleAudioReader` + `WhistleResampler`) in bounded 1-second blocks
+/// through `WhistleSpeechGate` into a temporary PCM spool file, decodes each planned span once with null language /
+/// `VERBATIM` / word timestamps while persisting validated raw span results into the note's `work/` cache for
+/// pause/resume survival, and labels emitted text offline with hash-pinned `lid.176.ftz`.
 public struct CohereTranscriber: Transcribing {
     public struct Models: Sendable {
         public var root: URL
@@ -313,11 +350,19 @@ public struct CohereTranscriber: Transcribing {
     }
 
     public typealias VADProbabilityFactory = @Sendable (URL) throws -> ([Float]) throws -> Float
+    public typealias RawCacheFactory = @Sendable (URL) -> any CohereRawCaching
 
     /// Default pinned Silero VAD v6.3 factory (`WhistleVAD`, verifies SHA-256 `f6f4407b...` + 100 Hz HPF).
     public static let defaultVADFactory: VADProbabilityFactory = { modelURL in
         let detector = try WhistleVAD(model: modelURL)
         return { frame in try detector.probability(frame) }
+    }
+
+    /// Default persistent raw cache inside the note's `work/` directory (cleaned up automatically when
+    /// `TranscriptionJob` finishes or discards `work/`).
+    public static func defaultRawCache(forAudioURL audioURL: URL) -> any CohereRawCaching {
+        let workDir = audioURL.deletingLastPathComponent().appendingPathComponent("work", isDirectory: true)
+        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.json"))
     }
 
     /// Model + runtime identity pinned by weight SHA-256 (never just display name) for raw cache keys.
@@ -328,7 +373,7 @@ public struct CohereTranscriber: Transcribing {
     private let models: Models
     private let runtime: CohereSpeechRuntime
     private let profile: @Sendable () -> CohereFinalProfile
-    private let rawCache: (any CohereRawCaching)?
+    private let rawCacheFactory: RawCacheFactory
     private let vadFactory: VADProbabilityFactory
     private let languageClassifier: @Sendable () -> CohereLanguage.Classifier?
     private let availableMemory: @Sendable () -> Int64?
@@ -341,21 +386,31 @@ public struct CohereTranscriber: Transcribing {
                 runtime: CohereSpeechRuntime,
                 profile: @escaping @Sendable () -> CohereFinalProfile = { .default },
                 rawCache: (any CohereRawCaching)? = nil,
+                rawCacheFactory: RawCacheFactory? = nil,
                 vadFactory: @escaping VADProbabilityFactory = CohereTranscriber.defaultVADFactory,
                 languageClassifier: @escaping @Sendable () -> CohereLanguage.Classifier? = CohereLanguage.defaultClassifier,
                 availableMemory: @escaping @Sendable () -> Int64? = TranscriptionJob.availableMemory,
                 physicalCores: @escaping @Sendable () -> Int = { ProcessInfo.processInfo.processorCount },
                 preferMetal: Bool = true,
                 nanoTime: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
-        self.init(models: models, runtime: runtime, profile: profile, rawCache: rawCache, vadFactory: vadFactory,
-                  languageClassifier: languageClassifier, availableMemory: availableMemory,
-                  physicalCores: physicalCores, preferMetal: preferMetal, thread: .speech, nanoTime: nanoTime)
+        let resolvedFactory: RawCacheFactory
+        if let rawCache {
+            resolvedFactory = { _ in rawCache }
+        } else if let rawCacheFactory {
+            resolvedFactory = rawCacheFactory
+        } else {
+            resolvedFactory = CohereTranscriber.defaultRawCache(forAudioURL:)
+        }
+        self.init(models: models, runtime: runtime, profile: profile, rawCacheFactory: resolvedFactory,
+                  vadFactory: vadFactory, languageClassifier: languageClassifier,
+                  availableMemory: availableMemory, physicalCores: physicalCores, preferMetal: preferMetal,
+                  thread: .speech, nanoTime: nanoTime)
     }
 
     init(models: Models,
          runtime: CohereSpeechRuntime,
          profile: @escaping @Sendable () -> CohereFinalProfile = { .default },
-         rawCache: (any CohereRawCaching)? = nil,
+         rawCacheFactory: @escaping RawCacheFactory = CohereTranscriber.defaultRawCache(forAudioURL:),
          vadFactory: @escaping VADProbabilityFactory = CohereTranscriber.defaultVADFactory,
          languageClassifier: @escaping @Sendable () -> CohereLanguage.Classifier? = CohereLanguage.defaultClassifier,
          availableMemory: @escaping @Sendable () -> Int64?,
@@ -366,7 +421,7 @@ public struct CohereTranscriber: Transcribing {
         self.models = models
         self.runtime = runtime
         self.profile = profile
-        self.rawCache = rawCache
+        self.rawCacheFactory = rawCacheFactory
         self.vadFactory = vadFactory
         self.languageClassifier = languageClassifier
         self.availableMemory = availableMemory
@@ -399,7 +454,8 @@ public struct CohereTranscriber: Transcribing {
         guard models.speechReady, files.present() else { throw TranscriptionError.failed(.model) }
         let models = models, runtime = runtime, availableMemory = availableMemory
         let cores = physicalCores(), nanoTime = nanoTime, activeProfile = profile()
-        let rawCache = rawCache, vadFactory = vadFactory, languageClassifier = languageClassifier
+        let rawCache = rawCacheFactory(request.url)
+        let vadFactory = vadFactory, languageClassifier = languageClassifier
         let preferMetal = preferMetal
         if models.needsCheck { events(.preparingModel(.checking)) }
         let cancel = CancelFlag()
@@ -433,7 +489,7 @@ extension CohereTranscriber {
         let detectorURL: URL?
         let runtime: CohereSpeechRuntime
         let profile: CohereFinalProfile
-        let rawCache: (any CohereRawCaching)?
+        let rawCache: any CohereRawCaching
         let vadFactory: CohereTranscriber.VADProbabilityFactory
         let languageClassifier: @Sendable () -> CohereLanguage.Classifier?
         let availableMemory: @Sendable () -> Int64?
@@ -443,7 +499,31 @@ extension CohereTranscriber {
 
         func transcribe(_ request: TranscriptionRequest, cancel: CancelFlag,
                         events: @Sendable (TranscriptionEvent) -> Void) throws -> TranscriptionResult {
-            let (pcm16k, duration) = try readCanonicalPCM16k(url: request.url, cancel: cancel)
+            try cancel.check()
+            // Enforce memory headroom before reading/spooling audio so low-memory devices fail cleanly.
+            guard CohereMemory.allows(availableBytes: availableMemory(), loaded: false) else {
+                throw JobFailure.memory
+            }
+
+            let makeVAD: () throws -> ([Float]) throws -> Float = {
+                guard let detectorURL else {
+                    // Fallback when no VAD file is installed on device: mark every frame voiced so the
+                    // SpeechGate durationLimit splits long audio deterministically without dropping speech.
+                    return { _ in 1.0 }
+                }
+                return try vadFactory(detectorURL)
+            }
+
+            let spoolURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cohere-pcm-\(UUID().uuidString).f32")
+            defer { try? FileManager.default.removeItem(at: spoolURL) }
+
+            let (totalSamples, duration, spans) = try streamSpoolAndScan(
+                audioURL: request.url,
+                spoolURL: spoolURL,
+                makeVAD: makeVAD,
+                cancel: cancel
+            )
             events(.progress(done: 0, total: duration))
 
             var decoder: (any CohereDecoding)?
@@ -472,21 +552,15 @@ extension CohereTranscriber {
                 return recognized
             }
 
-            let makeVAD: () throws -> ([Float]) throws -> Float = {
-                guard let detectorURL else {
-                    // Fallback when no VAD file is installed on device: mark every frame voiced so the
-                    // SpeechGate durationLimit splits long audio deterministically without dropping speech.
-                    return { _ in 1.0 }
-                }
-                return try vadFactory(detectorURL)
-            }
-
+            let reader = try SpoolPCMReader(url: spoolURL, totalSamples: totalSamples)
             let track = CohereFinalPipeline.TrackInput(
                 id: request.url.lastPathComponent,
                 speaker: "",
-                pcm16k: pcm16k,
+                pcmCount: totalSamples,
+                readSlice: { range in try reader.read(range) },
+                precomputedSpans: spans,
                 offsetMs: 0,
-                audioEndMs: Int64(pcm16k.count) * 1000 / Int64(CohereFinal.rate)
+                audioEndMs: Int64(totalSamples) * 1000 / Int64(CohereFinal.rate)
             )
             let output = try CohereFinalPipeline.run(
                 tracks: [track],
@@ -515,12 +589,18 @@ extension CohereTranscriber {
             )
         }
 
-        /// Reads canonical 16 kHz mono float32 PCM using `WhistleAudioReader` + `WhistleResampler` (exact GNOME
-        /// centred FIR97 for 48 kHz -> 16 kHz, pass-through for 16 kHz).
-        private func readCanonicalPCM16k(url: URL, cancel: CancelFlag) throws -> ([Float], TimeInterval) {
+        /// Streams canonical 16 kHz mono float32 PCM in 1-second blocks through `WhistleAudioReader` +
+        /// `WhistleResampler` (exact GNOME centred FIR97) into `spoolURL` while feeding `WhistleSpeechGate`
+        /// block-by-block. Peak RAM is O(1) regardless of recording length.
+        private func streamSpoolAndScan(
+            audioURL: URL,
+            spoolURL: URL,
+            makeVAD: () throws -> ([Float]) throws -> Float,
+            cancel: CancelFlag
+        ) throws -> (totalSamples: Int, duration: TimeInterval, spans: [CohereFinal.Span]) {
             let reader: WhistleAudioReader
             do {
-                reader = try WhistleAudioReader(url: url, position: 0, checkCancellation: cancel.check)
+                reader = try WhistleAudioReader(url: audioURL, position: 0, checkCancellation: cancel.check)
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as TranscriptionError {
@@ -534,18 +614,72 @@ extension CohereTranscriber {
             } catch {
                 throw TranscriptionError.failed(.audio)
             }
-            var pcm: [Float] = []
-            let expected = reader.rate == 16_000
-                ? reader.inputFrames(through: reader.length)
-                : (reader.inputFrames(through: reader.length) + 2) / 3
-            pcm.reserveCapacity(max(0, expected))
+
+            FileManager.default.createFile(atPath: spoolURL.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: spoolURL)
+            defer { try? handle.close() }
+
+            let probability = try makeVAD()
+            var gate = WhistleSpeechGate()
+            var rawSegments: [WhistleSegment] = []
+            var totalSamples = 0
+
+            func processBlock(_ block: [Float]) throws {
+                guard !block.isEmpty else { return }
+                let bytes = block.withUnsafeBytes { Data($0) }
+                try handle.write(contentsOf: bytes)
+                totalSamples += block.count
+                rawSegments.append(contentsOf: try gate.feed(block, probability: probability))
+            }
+
             while let block = try reader.next() {
                 try cancel.check()
-                pcm.append(contentsOf: resampler.feed(block, final: false))
+                guard CohereMemory.allows(availableBytes: availableMemory(), loaded: false) else {
+                    throw JobFailure.memory
+                }
+                let resampled = resampler.feed(block, final: false)
+                try processBlock(resampled)
             }
-            pcm.append(contentsOf: resampler.feed([], final: true))
-            let duration = max(reader.duration, Double(pcm.count) / Double(CohereFinal.rate))
-            return (pcm, duration)
+            try cancel.check()
+            let tail = resampler.feed([], final: true)
+            try processBlock(tail)
+            rawSegments.append(contentsOf: gate.flush())
+
+            let spans = rawSegments.map {
+                CohereFinal.Span(startSample: $0.startSample, endSample: $0.endSample, reason: $0.reason)
+            }
+            let duration = max(reader.duration, Double(totalSamples) / Double(CohereFinal.rate))
+            return (totalSamples, duration, spans)
+        }
+    }
+
+    /// Bounded random-access reader over the temporary canonical 16 kHz float32 PCM spool file.
+    private final class SpoolPCMReader: @unchecked Sendable {
+        private let handle: FileHandle
+        private let totalSamples: Int
+
+        init(url: URL, totalSamples: Int) throws {
+            self.handle = try FileHandle(forReadingFrom: url)
+            self.totalSamples = totalSamples
+        }
+
+        func read(_ range: Range<Int>) throws -> [Float] {
+            let lower = max(0, min(range.lowerBound, totalSamples))
+            let upper = max(lower, min(range.upperBound, totalSamples))
+            let count = upper - lower
+            guard count > 0 else { return [] }
+            try handle.seek(toOffset: UInt64(lower) * UInt64(MemoryLayout<Float>.stride))
+            let byteCount = count * MemoryLayout<Float>.stride
+            guard let data = try handle.read(upToCount: byteCount), data.count == byteCount else {
+                throw TranscriptionError.failed(.open)
+            }
+            var out = [Float](repeating: 0, count: count)
+            _ = out.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+            return out
+        }
+
+        deinit {
+            try? handle.close()
         }
     }
 }

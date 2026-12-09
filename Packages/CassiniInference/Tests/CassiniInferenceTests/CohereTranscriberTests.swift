@@ -5,6 +5,7 @@ import Testing
 import CassiniAudio
 import CassiniCore
 import CassiniEngine
+import CassiniEngineTesting
 @testable import CassiniInference
 import CassiniNotebook
 import CassiniWhistle
@@ -15,7 +16,7 @@ import CassiniWhistle
         let receivedLanguage: String?
         let decodeLanguages = Mutex<[String?]>([])
         let calls = Mutex(0)
-        private let handler: @Sendable ([Float]) -> CohereRecognizedWords
+        private let handler: @Sendable ([Float]) throws -> CohereRecognizedWords
 
         init(config: CohereConfig, result: CohereRecognizedWords) {
             self.receivedThreads = config.numThreads
@@ -23,7 +24,7 @@ import CassiniWhistle
             self.handler = { _ in result }
         }
 
-        init(config: CohereConfig, handler: @escaping @Sendable ([Float]) -> CohereRecognizedWords) {
+        init(config: CohereConfig, handler: @escaping @Sendable ([Float]) throws -> CohereRecognizedWords) {
             self.receivedThreads = config.numThreads
             self.receivedLanguage = config.language
             self.handler = handler
@@ -32,7 +33,7 @@ import CassiniWhistle
         func decode(_ samples: [Float], language: String?) throws -> CohereRecognizedWords {
             calls.withLock { $0 += 1 }
             decodeLanguages.withLock { $0.append(language) }
-            return handler(samples)
+            return try handler(samples)
         }
     }
 
@@ -427,5 +428,190 @@ import CassiniWhistle
         )
         #expect(fromStale.words == cold.words)
         #expect(fromStale.language == cold.language)
+    }
+
+    @Test func cohereTranscriberStreamsLongAudioInBoundedSpansAndChecksMemoryUpfront() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cohere-bounded-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let verifier = try installFakeCohereModel(in: dir)
+        let wav = dir.appendingPathComponent("long.wav")
+        // 35 seconds of audio (> 24s context cap) so streaming must split into bounded spans.
+        try writeWav(to: wav, seconds: 35, amplitude: 0.25)
+
+        // 1. Low memory must fail BEFORE any VAD frame or decoder call runs.
+        let vadFramesOnLowMem = Mutex(0)
+        let lowMemTranscriber = CohereTranscriber(
+            models: .init(root: dir, verifier: verifier),
+            runtime: CohereSpeechRuntime(
+                makeDecoder: { config in FakeCohereDecoder(config: config, result: CohereRecognizedWords(text: "", words: [])) },
+                makeDetector: { _ in FakeDetector() }
+            ),
+            vadFactory: { _ in
+                return { _ in
+                    vadFramesOnLowMem.withLock { $0 += 1 }
+                    return 0.95
+                }
+            },
+            availableMemory: { 200 << 20 },
+            physicalCores: { 4 }
+        )
+        let lowReq = TranscriptionRequest(url: wav, language: "", resume: nil, allowDownload: false, speakers: nil)
+        await #expect(throws: JobFailure.memory) {
+            _ = try await lowMemTranscriber.transcribe(lowReq) { _ in }
+        }
+        #expect(vadFramesOnLowMem.withLock { $0 } == 0)
+
+        // 2. Normal memory: every decoded slice must be strictly bounded (<= 24s / 384,000 samples), never the full 35s.
+        let maxDecodedSlice = Mutex(0)
+        let sliceCount = Mutex(0)
+        let runtime = CohereSpeechRuntime(
+            makeDecoder: { config in
+                FakeCohereDecoder(config: config) { slice in
+                    maxDecodedSlice.withLock { $0 = max($0, slice.count) }
+                    sliceCount.withLock { $0 += 1 }
+                    return CohereRecognizedWords(
+                        text: "Buongiorno a tutti oggi parliamo.",
+                        words: [
+                            CohereRawWord(text: "Buongiorno", startMs: 100, endMs: 400),
+                            CohereRawWord(text: "a", startMs: 420, endMs: 500),
+                            CohereRawWord(text: "tutti", startMs: 520, endMs: 800),
+                            CohereRawWord(text: "oggi", startMs: 820, endMs: 1050),
+                            CohereRawWord(text: "parliamo.", startMs: 1080, endMs: 1400),
+                        ]
+                    )
+                }
+            },
+            makeDetector: { _ in FakeDetector() }
+        )
+        let transcriber = CohereTranscriber(
+            models: .init(root: dir, verifier: verifier),
+            runtime: runtime,
+            profile: { .contextFinalV1 },
+            availableMemory: { 2 << 30 },
+            physicalCores: { 4 }
+        )
+        let result = try await transcriber.transcribe(lowReq) { _ in }
+        #expect(sliceCount.withLock { $0 } >= 2)
+        #expect(maxDecodedSlice.withLock { $0 } <= CohereFinal.capSamples)
+        #expect(result.reportedLanguage == "it")
+    }
+
+    @Test func cohereTranscriberPersistsRawCacheAcrossTranscriptionJobPauseResumeAndAdapterRecreation() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cohere-resume-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let modelsDir = dir.appendingPathComponent("models", isDirectory: true)
+        let verifier = try installFakeCohereModel(in: modelsDir)
+
+        // Create a real NoteStore with a 35s audio note so SpeechGate splits into >= 2 spans.
+        let notesRoot = dir.appendingPathComponent("notes", isDirectory: true)
+        let store = try NoteStore(root: notesRoot)
+        let note = Note(title: "Cohere Resume", audioFilename: "audio.wav")
+        try await store.create(note)
+        let audioURL = store.audioURL(for: note)
+        try writeWav(to: audioURL, seconds: 35, amplitude: 0.25)
+
+        let totalDecoderCalls = Mutex(0)
+        let stopSignal = StopSignal()
+
+        func makeTranscriber(pauseAfterFirstDecode: Bool) -> CohereTranscriber {
+            let runtime = CohereSpeechRuntime(
+                makeDecoder: { config in
+                    FakeCohereDecoder(config: config) { _ in
+                        if pauseAfterFirstDecode && totalDecoderCalls.withLock({ $0 }) == 1 {
+                            throw CancellationError()
+                        }
+                        let count = totalDecoderCalls.withLock { $0 += 1; return $0 }
+                        if pauseAfterFirstDecode && count == 1 {
+                            stopSignal.stop(.pause(.user))
+                        }
+                        return CohereRecognizedWords(
+                            text: "Buongiorno a tutti oggi parliamo.",
+                            words: [
+                                CohereRawWord(text: "Buongiorno", startMs: 100, endMs: 400),
+                                CohereRawWord(text: "a", startMs: 420, endMs: 500),
+                                CohereRawWord(text: "tutti", startMs: 520, endMs: 800),
+                                CohereRawWord(text: "oggi", startMs: 820, endMs: 1050),
+                                CohereRawWord(text: "parliamo.", startMs: 1080, endMs: 1400),
+                            ]
+                        )
+                    }
+                },
+                makeDetector: { _ in FakeDetector() }
+            )
+            // Uses default shipping CohereDiskRawCache inside the note's work/ directory.
+            return CohereTranscriber(
+                models: .init(root: modelsDir, verifier: verifier),
+                runtime: runtime,
+                profile: { .vadFinalV1 },
+                availableMemory: { 2 << 30 },
+                physicalCores: { 4 }
+            )
+        }
+
+        struct SimpleHost: TranscriptionJobHost {
+            func jobSettings() async -> JobSettings {
+                JobSettings(allowSpeechDownload: false, identifySpeakers: false, allowSpeakerDownload: false)
+            }
+            func applySpeakers(_ analysis: SpeakerAnalysis, to noteID: UUID, generation: Int) async throws {}
+        }
+        struct NoSpeakers: SpeakerAnalyzing {
+            var modelInstallBytes: Int64 { 0 }
+            func modelStatus() async -> ModelPartStatus { .notDownloaded }
+            func refreshModelStatus() async -> ModelPartStatus { .notDownloaded }
+            func installModels(progress: @escaping @Sendable (InstallProgress) -> Void) async throws {}
+            func analyze(url: URL, words: [Word], allowDownload: Bool,
+                         progress: @escaping @Sendable (SpeakerAnalysisEvent) -> Void) async throws -> SpeakerAnalysis {
+                SpeakerAnalysis(turns: [], prints: [], streaming: false)
+            }
+        }
+
+        let checkpoints = CheckpointFiles(notes: store)
+        let provenance = ProvenanceFiles(notes: store)
+        let clock = FakeClock(now: Date(timeIntervalSince1970: 1_700_000_000))
+        let jobRecord = Job(noteID: note.id, seq: 1, kind: .transcribe, enqueuedAt: clock.now,
+                            recognizer: SpeechRecognizer.cohereNano.rawValue)
+
+        // Run 1: pauses right after decoding span 1 (raw cache persisted to work/cohere-raw-cache.json).
+        let job1 = TranscriptionJob(
+            notes: store,
+            transcriber: makeTranscriber(pauseAfterFirstDecode: true),
+            analyzer: NoSpeakers(),
+            checkpoints: checkpoints,
+            provenance: provenance,
+            host: SimpleHost(),
+            clock: clock
+        )
+        let outcome1 = await job1.run(jobRecord, stop: stopSignal) { _ in }
+        #expect(outcome1 == .paused(.user))
+        #expect(totalDecoderCalls.withLock { $0 } == 1)
+        let cacheFile = audioURL.deletingLastPathComponent()
+            .appendingPathComponent("work", isDirectory: true)
+            .appendingPathComponent("cohere-raw-cache.json")
+        #expect(FileManager.default.fileExists(atPath: cacheFile.path))
+
+        // Run 2: brand-new CohereTranscriber & TranscriptionJob (simulating app restart / adapter recreation).
+        let job2 = TranscriptionJob(
+            notes: store,
+            transcriber: makeTranscriber(pauseAfterFirstDecode: false),
+            analyzer: NoSpeakers(),
+            checkpoints: checkpoints,
+            provenance: provenance,
+            host: SimpleHost(),
+            clock: clock
+        )
+        let outcome2 = await job2.run(jobRecord, stop: StopSignal()) { _ in }
+        #expect(outcome2 == .done)
+        // Span 1 was reused from disk raw cache; only the remaining span(s) decoded on Run 2.
+        #expect(totalDecoderCalls.withLock { $0 } == 3) // 35s / 15s durationLimit = 3 spans total, 0 re-decodes!
+
+        let saved = try #require(await store.note(note.id))
+        #expect(saved.language == "it")
+        #expect(saved.recordingDetails?.writingDown?.recognitionProfile == CohereFinalProfile.vadFinalV1.rawValue)
+        // work/ directory (including cohere-raw-cache.json) is cleaned up on job completion.
+        #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
     }
 }

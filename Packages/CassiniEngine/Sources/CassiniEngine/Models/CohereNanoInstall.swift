@@ -14,24 +14,46 @@ public final class CohereNanoInstall: Sendable {
         case failed(JobFailure)
     }
 
+    public typealias ModelInstallAction = @Sendable (ModelDescriptor, @escaping @Sendable (Int64, Bool) -> Void) async throws -> Void
+
     private struct Fields {
         var state: State = .idle
-        var task: Task<Void, Never>?
+        var generation: UInt64 = 0
+        var activeTask: Task<Void, Never>?
+        var drainingTask: Task<Void, Never>?
+        var drainingGeneration: UInt64 = 0
     }
 
-    private let repository: ModelRepository
+    private let root: URL
     private let storage: any StorageProbe
     private let online: @Sendable () -> Bool
     private let onChange: @Sendable (State) -> Void
+    private let installAction: ModelInstallAction
     private let fields = Mutex(Fields())
 
-    public init(repository: ModelRepository, storage: any StorageProbe,
+    public convenience init(repository: ModelRepository, storage: any StorageProbe,
+                            online: @escaping @Sendable () -> Bool,
+                            onChange: @escaping @Sendable (State) -> Void = { _ in }) {
+        self.init(
+            root: repository.root,
+            storage: storage,
+            online: online,
+            onChange: onChange,
+            installAction: { model, progress in
+                try await repository.installModel(model, progress: progress)
+            }
+        )
+    }
+
+    public init(root: URL, storage: any StorageProbe,
                 online: @escaping @Sendable () -> Bool,
-                onChange: @escaping @Sendable (State) -> Void = { _ in }) {
-        self.repository = repository
+                onChange: @escaping @Sendable (State) -> Void = { _ in },
+                installAction: @escaping ModelInstallAction) {
+        self.root = root
         self.storage = storage
         self.online = online
         self.onChange = onChange
+        self.installAction = installAction
     }
 
     public var state: State { fields.withLock { $0.state } }
@@ -46,84 +68,115 @@ public final class CohereNanoInstall: Sendable {
         return models.reduce(0) { $0 + $1.artifactBytes } + largest + ArtifactFetcher.slackBytes
     }
 
-    /// Starts downloading Cohere Transcribe 2 Nano if not already installing. Returns the running task.
+    /// Starts downloading Cohere Transcribe 2 Nano if not already installing. If a prior cancelled run is still
+    /// unwinding, the new run serializes behind it so two installers never race on the staging directory.
     @discardableResult
     public func start() -> Task<Void, Never> {
-        let existing: Task<Void, Never>? = fields.withLock { $0.task }
-        if let existing { return existing }
-        let task = Task { [self] in
-            await self.run()
+        fields.withLock { fields in
+            if let existing = fields.activeTask { return existing }
+            fields.generation &+= 1
+            let gen = fields.generation
+            let previous = fields.drainingTask
+            let task = Task { [self] in
+                if let previous {
+                    await previous.value
+                }
+                await self.run(generation: gen)
+            }
+            fields.activeTask = task
+            return task
         }
-        fields.withLock { $0.task = task }
-        return task
     }
 
-    /// Cancels an active download; user cancel resets to `.idle` rather than `.failed`.
+    /// Cancels an active download; user cancel resets to `.idle` rather than `.failed`. Retains ownership of the
+    /// unwinding task in `drainingTask` until it exits and advances `generation` so stale cleanup cannot clobber a
+    /// subsequent `start()`.
     public func cancel() {
-        let task: Task<Void, Never>? = fields.withLock {
-            let t = $0.task
-            $0.task = nil
-            $0.state = .idle
-            return t
+        let (task, changed): (Task<Void, Never>?, Bool) = fields.withLock { fields in
+            let currentTask = fields.activeTask
+            let currentGen = fields.generation
+            fields.generation &+= 1
+            fields.activeTask = nil
+            if let currentTask {
+                fields.drainingTask = currentTask
+                fields.drainingGeneration = currentGen
+            }
+            let didChange = fields.state != .idle
+            fields.state = .idle
+            return (currentTask, didChange)
         }
         task?.cancel()
-        onChange(.idle)
+        if changed { onChange(.idle) }
     }
 
-    private func run() async {
-        defer { fields.withLock { $0.task = nil } }
-        let root = repository.root
-        if ModelCatalog.cohereNano.ready(in: root) {
-            if !ModelCatalog.vad.ready(in: root), online() {
-                try? await repository.installModel(ModelCatalog.vad) { _, _ in }
+    private func run(generation: UInt64) async {
+        defer {
+            fields.withLock { fields in
+                if fields.generation == generation {
+                    fields.activeTask = nil
+                }
+                if fields.drainingGeneration == generation {
+                    fields.drainingTask = nil
+                }
             }
-            publish(.idle)
+        }
+        guard isCurrent(generation), !Task.isCancelled else { return }
+        if ModelCatalog.cohereNano.ready(in: root) {
+            if !ModelCatalog.vad.ready(in: root), online(), !Task.isCancelled {
+                try? await installAction(ModelCatalog.vad) { _, _ in }
+            }
+            publish(.idle, generation: generation)
             return
         }
         guard online() else {
-            publish(.failed(.download(.noConnection)))
+            publish(.failed(.download(.noConnection)), generation: generation)
             return
         }
         let needed = Self.requiredFreeBytes(root: root)
         let available = storage.availableBytes(at: root)
         if available < needed {
-            publish(.failed(.space))
+            publish(.failed(.space), generation: generation)
             return
         }
-        publish(.downloading(percent: 0))
+        publish(.downloading(percent: 0), generation: generation)
         let total = max(1, ModelCatalog.cohereNano.downloadBytes)
         do {
-            try await repository.installModel(ModelCatalog.cohereNano) { [self] done, verifying in
+            try await installAction(ModelCatalog.cohereNano) { [self] done, verifying in
                 if verifying {
-                    self.publish(.verifying)
+                    self.publish(.verifying, generation: generation)
                 } else {
                     let pct = Int(min(100, max(0, (done * 100) / total)))
-                    self.publish(.downloading(percent: pct))
+                    self.publish(.downloading(percent: pct), generation: generation)
                 }
             }
-            if !ModelCatalog.vad.ready(in: root), online(), !Task.isCancelled {
-                try? await repository.installModel(ModelCatalog.vad) { _, _ in }
+            if !ModelCatalog.vad.ready(in: root), online(), !Task.isCancelled, isCurrent(generation) {
+                try? await installAction(ModelCatalog.vad) { _, _ in }
             }
-            publish(.idle)
+            publish(.idle, generation: generation)
         } catch is CancellationError {
-            publish(.idle)
+            publish(.idle, generation: generation)
         } catch let error as ModelError {
             if ModelInstaller.isCancellation(error) {
-                publish(.idle)
+                publish(.idle, generation: generation)
             } else {
-                publish(.failed(error.failure))
+                publish(.failed(error.failure), generation: generation)
             }
         } catch {
             if ModelInstaller.isCancellation(error) {
-                publish(.idle)
+                publish(.idle, generation: generation)
             } else {
-                publish(.failed(.modelDownload))
+                publish(.failed(.modelDownload), generation: generation)
             }
         }
     }
 
-    private func publish(_ state: State) {
+    private func isCurrent(_ generation: UInt64) -> Bool {
+        fields.withLock { $0.generation == generation }
+    }
+
+    private func publish(_ state: State, generation: UInt64) {
         let changed = fields.withLock { fields -> Bool in
+            guard fields.generation == generation else { return false }
             if fields.state == state { return false }
             fields.state = state
             return true

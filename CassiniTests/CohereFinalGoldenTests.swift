@@ -71,6 +71,56 @@ final class CohereFinalGoldenTests: XCTestCase {
         XCTAssertEqual(store.displayRecognizer, .whistle)
     }
 
+    @MainActor
+    func testSettingsAdapterRemovesCohereNanoUnderIdleModelExclusionAndFallsBackToWhistle() async throws {
+        let suite = "CohereAdapterRemoval-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let modelDir = ModelCatalog.cohereNano.directory(in: root)
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        let gguf = modelDir.appendingPathComponent(ModelCatalog.cohereNanoModel.name)
+        FileManager.default.createFile(atPath: gguf.path, contents: Data("placeholder".utf8))
+
+        let whistle = WhistleCapability.bundled(
+            arm64: true,
+            osSupported: true,
+            cpuSupported: true,
+            bundleVerified: true,
+            physicalMemory: 6 << 30
+        )
+        let store = SpeechModelsStore(
+            root: root,
+            defaults: defaults,
+            storage: FileSystemStorageProbe(),
+            whistle: whistle,
+            parakeetLinked: false,
+            platform: PlatformFacts(appleSpeech: false, continuedProcessing: false),
+            physicalMemory: 6 << 30,
+            availableMemory: { 2 << 30 },
+            cohereLinked: true,
+            cohereInstalled: { FileManager.default.fileExists(atPath: gguf.path) },
+            cohereVerified: { FileManager.default.fileExists(atPath: gguf.path) },
+            verifyCohere: { true }
+        )
+        let test = TestGraph(root: root, suite: suite, speechModels: store, modelRoot: root)
+        defer { test.tearDown() }
+
+        store.refreshCohere()
+        await store.settleVerification()
+        store.choose(.cohereNano)
+        XCTAssertEqual(store.displayRecognizer, .cohereNano)
+        XCTAssertTrue(test.graph.settingsPorts.canRemoveCohereNano)
+
+        let fellBack = try await test.graph.settingsPorts.removeCohereNano()
+        XCTAssertTrue(fellBack)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: modelDir.path))
+        XCTAssertEqual(store.cohereInstallation, .missing)
+        XCTAssertEqual(store.displayRecognizer, .whistle)
+        XCTAssertFalse(test.graph.settingsPorts.canRemoveCohereNano)
+    }
+
     func testItalianGoldenExactParityOnShippingBackend() throws {
         let env = ProcessInfo.processInfo.environment
         guard let modelPath = env["CASSINI_TEST_COHERE_FINAL_MODEL"], !modelPath.isEmpty,

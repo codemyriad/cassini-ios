@@ -90,6 +90,8 @@ struct SettingsView: View {
 
 private struct SettingsForm: View {
     @State private var backupExport = ArchiveExportModel()
+    @State private var pendingCohereRemoval = false
+    @State private var isRemovingCohere = false
     let model: SettingsModel
     let page: SettingsPage?
     @Environment(SettingsStore.self) private var settings
@@ -134,6 +136,24 @@ private struct SettingsForm: View {
         } message: { prompt in
             Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
                 of: "{size}", with: SizeCopy.text(prompt.installedBytes, locale: locale)))
+        }
+        .alert(
+            SettingsPhase2Copy.confirmRemoveModelTitle.replacingOccurrences(of: "{model}", with: CohereNanoCopy.name),
+            isPresented: $pendingCohereRemoval
+        ) {
+            Button(SettingsPhase2Copy.cancel, role: .cancel) { pendingCohereRemoval = false }
+            Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
+                pendingCohereRemoval = false
+                guard !isRemovingCohere else { return }
+                isRemovingCohere = true
+                Task {
+                    defer { isRemovingCohere = false }
+                    _ = try? await ports.removeCohereNano()
+                }
+            }
+        } message: {
+            Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
+                of: "{size}", with: SizeCopy.text(ModelCatalog.cohereNanoModel.size, locale: locale)))
         }
         // Pushing a detail page also disappears this form. Only leaving the Backup route cancels its work.
         .onDisappear { cancelExportIfClosed() }
@@ -237,7 +257,9 @@ private struct SettingsForm: View {
                 if let store = ports.speechModels, store.whistleAvailable {
                     SpeechChoicesView(store: store, rows: model.models,
                                       canRemoveParakeet: model.canRemove(.speech),
-                                      onRemoveParakeet: { model.requestRemoveModel(.speech) })
+                                      onRemoveParakeet: { model.requestRemoveModel(.speech) },
+                                      canRemoveCohere: ports.canRemoveCohereNano && !isRemovingCohere,
+                                      onRemoveCohere: { pendingCohereRemoval = true })
                 } else {
                     ForEach(model.models.filter { $0.part == .speech }) { row in
                         ModelRowView(row: row,
@@ -422,6 +444,8 @@ private struct SpeechChoicesView: View {
     let rows: [ModelRow]
     let canRemoveParakeet: Bool
     let onRemoveParakeet: () -> Void
+    let canRemoveCohere: Bool
+    let onRemoveCohere: () -> Void
     @Environment(\.locale) private var locale
     @Environment(Router.self) private var router
 
@@ -442,7 +466,18 @@ private struct SpeechChoicesView: View {
             }
         }
         if store.cohereCapable {
-            cohereChoice
+            if canRemoveCohere {
+                cohereChoice
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                            .tint(Color.muted)
+                    }
+                    .contextMenu {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                    }
+            } else {
+                cohereChoice
+            }
             Text(CohereNanoCopy.tradeoffNote)
                 .font(.footnote)
                 .foregroundStyle(Color.muted)
@@ -484,6 +519,20 @@ private struct SpeechChoicesView: View {
             }.buttonStyle(.plain).disabled(action == .none)
                 .accessibilityIdentifier("chooseCohereNano")
                 .accessibilityAddTraits(store.displayRecognizer == .cohereNano ? [.isSelected] : [])
+            if canRemoveCohere {
+                Menu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                        .accessibilityIdentifier("removeModelAction-cohereNano")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.muted)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SettingsPhase2Copy.removeModel)
+                .accessibilityIdentifier("removeModelOptions-cohereNano")
+            }
             if !installed {
                 VStack(spacing: 4) {
                     if action == .download {

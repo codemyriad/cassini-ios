@@ -3,7 +3,7 @@ import Foundation
 
 /// One raw word reported by `transcribe.cpp` (`transcribe_get_word`), with 10 ms precision timestamps relative to
 /// the start of the decoded PCM buffer (head padding included).
-public struct CohereRawWord: Hashable, Sendable {
+public struct CohereRawWord: Codable, Hashable, Sendable {
     public var text: String
     public var startMs: Int64
     public var endMs: Int64
@@ -18,7 +18,7 @@ public struct CohereRawWord: Hashable, Sendable {
 /// One raw decode result from `transcribe.cpp`: the full transcript text, per-word timestamps, and whether
 /// `transcribe_run` reported a partial-result status (`TRANSCRIBE_ERR_OUTPUT_TRUNCATED` = 18 or
 /// `TRANSCRIBE_ERR_OUTPUT_REPETITION` = 19).
-public struct CohereRecognizedWords: Hashable, Sendable {
+public struct CohereRecognizedWords: Codable, Hashable, Sendable {
     public var text: String
     public var words: [CohereRawWord]
     public var partial: Bool

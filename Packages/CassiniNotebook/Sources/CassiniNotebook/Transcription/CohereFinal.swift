@@ -473,3 +473,69 @@ public final class CohereRawCache: CohereRawCaching, @unchecked Sendable {
         return true
     }
 }
+
+/// Disk-persisted PCM-keyed raw recognition cache stored inside a note's `work/` directory so paused or
+/// background-expired Cohere runs resume without re-decoding completed spans, even across app/adapter recreation.
+/// Corrupt files or mismatched model/PCM keys are silently ignored so cold output remains authoritative.
+public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
+    private struct StoredFile: Codable {
+        static let currentVersion = 1
+        var version: Int = currentVersion
+        var entries: [StoredEntry]
+    }
+
+    private struct StoredEntry: Codable {
+        var key: CohereRawCacheKey
+        var value: CohereRecognizedWords
+    }
+
+    public let fileURL: URL
+    private let cache: CohereRawCache
+    private let writeLock = Mutex<Void>(())
+
+    public init(fileURL: URL) {
+        self.fileURL = fileURL
+        var loaded: [CohereRawCacheKey: CohereRecognizedWords] = [:]
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode(StoredFile.self, from: data),
+           decoded.version == StoredFile.currentVersion {
+            for entry in decoded.entries where CohereRawCache.isValid(entry.value, key: entry.key) {
+                loaded[entry.key] = entry.value
+            }
+        }
+        self.cache = CohereRawCache(entries: loaded)
+    }
+
+    public func get(_ key: CohereRawCacheKey) -> CohereRecognizedWords? {
+        cache.get(key)
+    }
+
+    public func set(_ value: CohereRecognizedWords, for key: CohereRawCacheKey) {
+        guard CohereRawCache.isValid(value, key: key) else { return }
+        cache.set(value, for: key)
+        persist(adding: (key, value))
+    }
+
+    private func persist(adding newEntry: (CohereRawCacheKey, CohereRecognizedWords)) {
+        writeLock.withLock { _ in
+            var map: [CohereRawCacheKey: CohereRecognizedWords] = [:]
+            if let data = try? Data(contentsOf: fileURL),
+               let decoded = try? JSONDecoder().decode(StoredFile.self, from: data),
+               decoded.version == StoredFile.currentVersion {
+                for entry in decoded.entries where CohereRawCache.isValid(entry.value, key: entry.key) {
+                    map[entry.key] = entry.value
+                }
+            }
+            map[newEntry.0] = newEntry.1
+            let payload = StoredFile(
+                version: StoredFile.currentVersion,
+                entries: map.map { StoredEntry(key: $0.key, value: $0.value) }
+            )
+            let dir = fileURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let encoded = try? JSONEncoder().encode(payload) {
+                try? encoded.write(to: fileURL, options: .atomic)
+            }
+        }
+    }
+}
