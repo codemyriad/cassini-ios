@@ -20,6 +20,7 @@ struct ModelRowView: View {
                 content(chevron: false)
                 Menu {
                     Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                        .accessibilityIdentifier("removeModelAction-\(row.part.rawValue)")
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.muted)

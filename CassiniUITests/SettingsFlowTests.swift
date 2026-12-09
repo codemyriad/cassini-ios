@@ -267,8 +267,9 @@ final class SettingsFlowTests: XCTestCase {
         let options = app.buttons["removeModelOptions-speech"]
         XCTAssertTrue(options.waitForExistence(within: 10))
         options.tap()
-        let removeTrigger = app.buttons["Remove…"]
+        let removeTrigger = app.buttons["removeModelAction-speech"]
         XCTAssertTrue(removeTrigger.waitForExistence(within: 5))
+        XCTAssertEqual(removeTrigger.label, "Remove…")
         removeTrigger.tap()
 
         let alert = app.alerts["Remove Parakeet Ultra?"]

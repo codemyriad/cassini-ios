@@ -482,6 +482,7 @@ private struct SpeechChoicesView: View {
             if recognizer == .parakeet, canRemoveParakeet {
                 Menu {
                     Button(SettingsPhase2Copy.removeModel, action: onRemoveParakeet)
+                        .accessibilityIdentifier("removeModelAction-speech")
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.muted)
