@@ -1024,6 +1024,7 @@ Cassini downloads its models only from dist.gocassini.com, Cassini's model host,
 - 3D-Speaker CAM++ (campplus-voxceleb-16k) computes the voiceprints that recognise saved voices. Apache License 2.0.
 - On devices that run it, Parakeet Ultra 0.6B INT8 (parakeet-ultra-0.6b-int8-v2) recognises speech, and Silero VAD (silero-vad-6.3) finds where speech is. CC BY 4.0 and MIT.
 - Optionally, Cohere Transcribe 2 Nano Q4_K_M (cohere-transcribe-2-nano-q4km-v1) recognises speech using transcribe.cpp 0.6.0 (fcdf11ce393741db1bf7a84c9d3b6d74c6684866) and ggml 1.1.0. Apache License 2.0 (weights) and MIT (transcribe.cpp and ggml).
+- Offline final-text language identification uses the unmodified fastText lid.176.ftz model from Facebook AI Research (https://fasttext.cc/docs/en/language-identification.html, SHA-256 8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83), distributed under CC BY-SA 3.0.
 
 Each model is installed with the model host's notices, https://dist.gocassini.com/NOTICE.txt, which name each model's source, licence and changes and carry the licence texts they ask to keep. Once a model is installed they follow this section.
 

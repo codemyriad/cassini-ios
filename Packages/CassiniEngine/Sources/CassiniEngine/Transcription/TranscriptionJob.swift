@@ -426,7 +426,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
         let segments = Note.oneVoice(words.segments, voice)
         if resumed, provenance.load(context.noteID)?.describes(segments) == true { return true }
-        let language = context.recognizer == .whistle ? TranscriptLanguage.ofRun(reported: words.reportedLanguage) : context.wordsLanguage
+        let language = (context.recognizer == .whistle || context.recognizer == .cohereNano)
+            ? TranscriptLanguage.ofRun(reported: words.reportedLanguage) : context.wordsLanguage
         let transcriber = context.transcriber ?? transcriber
         let run: TranscriptProvenance
         switch context.recognizer {
@@ -440,7 +441,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             let segmentation = if let known = context.segmentation { known } else { await transcriber.segmentation() }
             run = .cohereNanoRun(model: ModelCatalog.cohereNanoProvenanceModel,
                                  revision: ModelCatalog.cohereNanoRevision, segmentation: segmentation ?? "",
-                                 inferenceMs: words.inferenceMs, resumedFromMs: words.resumedFromMs, device: device())
+                                 inferenceMs: words.inferenceMs, resumedFromMs: words.resumedFromMs, device: device(),
+                                 language: language, recognitionProfile: words.recognitionProfile)
         case .whistle:
             let continuation = words.whistle == nil ? "deterministic reread on resume" : "checkpointed DSP; seekable source"
             run = TranscriptProvenance(backend: "Needle C API (CPU, on-device)", engine: "Whistle",
@@ -464,6 +466,15 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                 note.speakers = segments.isEmpty ? [] : [voice]
                 note.selectedVersionID = nil
                 note.saveCurrentVersion(.transcription, id: after, date: date)
+                if let profile = words.recognitionProfile {
+                    var details = note.recordingDetails ?? RecordingDetails()
+                    var writingDown = details.writingDown ?? RecordingDetails.WritingDown()
+                    writingDown.recognitionProfile = profile
+                    details.writingDown = writingDown
+                    note.recordingDetails = details
+                } else if note.recordingDetails?.writingDown?.recognitionProfile != nil {
+                    note.recordingDetails?.writingDown?.recognitionProfile = nil
+                }
                 note.failure = nil
                 note.speakerAnalysisFailure = nil
             }

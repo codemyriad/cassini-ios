@@ -84,10 +84,16 @@ public struct TranscriptionResult: Hashable, Sendable {
     public var inferenceMs: Int64?
     /// The streaming speakers after the last window, when the run told them apart.
     public var speakers: SpeakerCheckpoint?
+    /// Offline final-text language label reported by the run (e.g. Cohere's `lid.176.ftz` label or `"und"`).
+    public var reportedLanguage: String?
+    /// Approved recognition profile name (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    public var recognitionProfile: String?
     public init(segments: [TranscriptSegment], segmentation: String? = nil, inferenceMs: Int64? = nil,
-                speakers: SpeakerCheckpoint? = nil) {
+                speakers: SpeakerCheckpoint? = nil, reportedLanguage: String? = nil,
+                recognitionProfile: String? = nil) {
         self.segments = segments; self.segmentation = segmentation; self.inferenceMs = inferenceMs
-        self.speakers = speakers
+        self.speakers = speakers; self.reportedLanguage = reportedLanguage
+        self.recognitionProfile = recognitionProfile
     }
 }
 

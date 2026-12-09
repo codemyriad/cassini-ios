@@ -181,7 +181,8 @@ import CassiniEngineTesting
         if cohereLinked && SpeechCapability.cohereCapable(physicalMemory: ProcessInfo.processInfo.physicalMemory) {
             let cohere = CohereTranscriber(
                 models: .init(root: models.root),
-                runtime: CohereRuntime.speech(makeDetector: SherpaRuntime.speech.makeDetector)
+                runtime: CohereRuntime.speech(makeDetector: SherpaRuntime.speech.makeDetector),
+                profile: { speechModels.selectedCohereFinalProfile() }
             )
             candidates.append(cohere)
         }

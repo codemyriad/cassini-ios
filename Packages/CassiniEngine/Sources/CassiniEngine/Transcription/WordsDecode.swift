@@ -162,12 +162,14 @@ final class WordsDecode: Sendable {
             case .failure(let error):
                 if let request = stop.request { requestStop(request, &s); return s.ended ?? .stopped(request) }
                 return error is CancellationError ? .stopped(.cancel) : .failed(.unknown)
-            case .success(let transcription) where recognizer == .parakeet:
-                // Every word of the recording, gated as a whole: it replaces the windows' words.
+            case .success(let transcription) where recognizer == .parakeet || recognizer == .cohereNano:
+                // Every word of the recording, finalized as a whole: it replaces any provisional words.
                 guard accept(total: s.checkpoint.totalMs, &s) else { return s.ended ?? .failed(.long) }
                 s.checkpoint.segments = transcription.segments
                 s.checkpoint.recognition = nil
                 if let speakers = transcription.speakers { s.checkpoint.speakers = speakers }
+                if let lang = transcription.reportedLanguage { s.checkpoint.reportedLanguage = lang }
+                if let profile = transcription.recognitionProfile { s.checkpoint.recognitionProfile = profile }
                 s.words = s.checkpoint.draftWords
                 if let inferenceMs = transcription.inferenceMs { s.decodeMs = inferenceMs }
             case .success(let transcription):

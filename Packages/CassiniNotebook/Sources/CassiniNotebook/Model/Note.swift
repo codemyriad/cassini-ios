@@ -1,5 +1,20 @@
 import Foundation
 
+/// Recording and write-down metadata persisted alongside a note (`recordingDetails.writingDown.recognitionProfile`).
+public struct RecordingDetails: Codable, Hashable, Sendable {
+    public struct WritingDown: Codable, Hashable, Sendable {
+        public var recognitionProfile: String?
+        public init(recognitionProfile: String? = nil) {
+            self.recognitionProfile = recognitionProfile
+        }
+    }
+
+    public var writingDown: WritingDown?
+    public init(writingDown: WritingDown? = nil) {
+        self.writingDown = writingDown
+    }
+}
+
 /// One recording or import with everything shown about it. Stored as `note.json`, schema 2; schema 1 files decode and
 /// are written back as schema 2 on their next save.
 public struct Note: Identifiable, Hashable, Sendable {
@@ -48,6 +63,7 @@ public struct Note: Identifiable, Hashable, Sendable {
     public var speakers: [NoteSpeaker]?
     public var versions: [TranscriptVersion]?
     public var selectedVersionID: UUID?
+    public var recordingDetails: RecordingDetails?
 
     public init(id: UUID = UUID(), title: String, createdAt: Date = Date(), audioFilename: String = "audio.m4a") {
         self.id = id; self.title = title; self.createdAt = createdAt; self.audioFilename = audioFilename
@@ -73,7 +89,7 @@ extension Note: Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
         case isFavorite, trashedAt, playbackPosition, language, audio, origin, document, sourceSha256, trashedJob
-        case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID
+        case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID, recordingDetails
         // Schema 1 only.
         case failureMessage, playbackUnavailable, speakerAnalysisMessage
     }
@@ -102,6 +118,7 @@ extension Note: Codable {
         speakers = try c.decodeIfPresent([NoteSpeaker].self, forKey: .speakers)
         versions = try c.decodeIfPresent([TranscriptVersion].self, forKey: .versions)
         selectedVersionID = try c.decodeIfPresent(UUID.self, forKey: .selectedVersionID)
+        recordingDetails = try c.decodeIfPresent(RecordingDetails.self, forKey: .recordingDetails)
         document = try c.decodeIfPresent(DocumentInfo.self, forKey: .document)
         sourceSha256 = try c.decodeIfPresent(String.self, forKey: .sourceSha256)
         trashedJob = try c.decodeIfPresent(TrashedJob.self, forKey: .trashedJob)
@@ -184,6 +201,7 @@ extension Note: Codable {
         try c.encodeIfPresent(speakers, forKey: .speakers)
         try c.encodeIfPresent(versions, forKey: .versions)
         try c.encodeIfPresent(selectedVersionID, forKey: .selectedVersionID)
+        try c.encodeIfPresent(recordingDetails, forKey: .recordingDetails)
     }
 
     /// Schema 1 stored the failure as English text; the messages Cassini wrote map to their codes.

@@ -12,9 +12,11 @@ import CassiniWhistle
         var installation: ParakeetInstallation = .missing
         var cohereInstallation: ParakeetInstallation = .missing
         var preference: SpeechModelPreference = .automatic
+        var cohereFinalProfile: CohereFinalProfile = .default
     }
     private enum Key {
         static let preference = "speech.modelPreference"
+        static let cohereFinalProfile = "speech.cohereFinalProfile"
         static let suggestion = "speech.parakeetSuggestion"
         static let announced = "speech.parakeetDefaultAnnounced"
     }
@@ -51,6 +53,7 @@ import CassiniWhistle
     private(set) var promotionVisible = false
     private var afterWhistleVisible = false
     private(set) var preference: SpeechModelPreference
+    private(set) var cohereFinalProfile: CohereFinalProfile
 
     init(root: URL, defaults: UserDefaults, storage: any StorageProbe, whistle: WhistleCapability,
          parakeetLinked: Bool, platform: PlatformFacts, physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
@@ -80,8 +83,15 @@ import CassiniWhistle
             preference = .whistle // Preserve the earlier beta's explicit opt-in, not its off-by-default state.
         }
         suggestion = defaults.data(forKey: Key.suggestion).flatMap { try? JSONDecoder().decode(ParakeetSuggestionState.self, from: $0) } ?? .init()
+        cohereFinalProfile = CohereFinalProfile.parse(ProcessInfo.processInfo.environment["CASSINI_COHERE_FINAL_PROFILE"])
+            ?? CohereFinalProfile.parse(defaults.string(forKey: Key.cohereFinalProfile))
+            ?? .default
         let initial = preference
-        selection.withLock { $0.preference = initial }
+        let initialProfile = cohereFinalProfile
+        selection.withLock {
+            $0.preference = initial
+            $0.cohereFinalProfile = initialProfile
+        }
     }
 
     nonisolated var whistleCapability: WhistleCapability { whistle.withLock { $0 } }
@@ -173,6 +183,49 @@ import CassiniWhistle
             selection.withLock { $0.preference = .automatic }
         }
         publish(.missing)
+        return wasInUse && whistleAvailable
+    }
+
+    nonisolated func selectedCohereFinalProfile() -> CohereFinalProfile {
+        selection.withLock { $0.cohereFinalProfile }
+    }
+
+    func chooseCohereFinalProfile(_ profile: CohereFinalProfile) {
+        guard cohereFinalProfile != profile else { return }
+        cohereFinalProfile = profile
+        defaults.set(profile.rawValue, forKey: Key.cohereFinalProfile)
+        selection.withLock { $0.cohereFinalProfile = profile }
+        onChange()
+    }
+
+    /// Removes the downloaded Cohere Transcribe 2 Nano files off-main, resets an explicit Cohere preference, and
+    /// publishes `.missing` (`D117`, `D-1340`). Returns `true` only when Cohere was in use and Whistle is available.
+    @discardableResult
+    func removeCohereNano(verifier: ModelVerifier = .shared,
+                          remove: (@Sendable (URL, ModelVerifier) async throws -> Void)? = nil) async throws -> Bool {
+        let wasInUse = displayRecognizer == .cohereNano
+        cohereInstallationRevision += 1
+        if let remove {
+            try await remove(root, verifier)
+        } else {
+            let root = root
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                DispatchQueue.global(qos: .utility).async {
+                    do {
+                        try ModelRepository.removeModels([ModelCatalog.cohereNano], in: root, verifier: verifier)
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }
+        if preference == .cohereNano {
+            preference = .automatic
+            defaults.set(preference.rawValue, forKey: Key.preference)
+            selection.withLock { $0.preference = .automatic }
+        }
+        publishCohere(.missing)
         return wasInUse && whistleAvailable
     }
 
