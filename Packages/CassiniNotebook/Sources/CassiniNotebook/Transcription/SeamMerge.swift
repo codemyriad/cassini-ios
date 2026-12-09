@@ -84,7 +84,8 @@ public enum SeamMerge {
         let next = more.map(word)
         let overlapEndMs = windowStartMs + overlapMs
         let matches = confidentMatches(align(acc, next, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs,
-                                             toleranceMs: duplicateToleranceMs), acc, next, overlapEndMs: overlapEndMs)
+                                             toleranceMs: duplicateToleranceMs), acc, next, overlapEndMs: overlapEndMs,
+                                       requireTemporalOverlap: true)
         if midpointOnDisagreement && matches.isEmpty &&
             hasWordInOverlap(acc, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs) &&
             hasWordInOverlap(next, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs) {
@@ -198,12 +199,13 @@ public enum SeamMerge {
     /// `singletonToleranceMs` and show temporal overlap/containment evidence (`TRANSCRIPTION-PARITY.md` §3.2);
     /// the wider shift is accepted only for an adjacent run with a consistent shift, or when replacing a
     /// zero-length token clamped at the overlap end.
-    public static func confidentMatches(_ matches: [Match], _ acc: [Word], _ next: [Word], overlapEndMs: Int64) -> [Match] {
+    public static func confidentMatches(_ matches: [Match], _ acc: [Word], _ next: [Word], overlapEndMs: Int64,
+                                        requireTemporalOverlap: Bool = false) -> [Match] {
         if matches.isEmpty { return [] }
         var keep = matches.map { match in
             let old = acc[match.acc]
             let new = next[match.next]
-            return (abs(old.startMs - new.startMs) <= singletonToleranceMs && temporallyAligned(old, new)) ||
+            return (abs(old.startMs - new.startMs) <= singletonToleranceMs && (!requireTemporalOverlap || temporallyAligned(old, new))) ||
                 (old.startMs == overlapEndMs && old.endMs == overlapEndMs)
         }
         for i in 0..<(matches.count - 1) {

@@ -76,14 +76,21 @@ import Testing
         #expect(throws: CassiniError.self) { try Transcript.fromTokens(["▁hello", "▁hello"], timestamps: [1, 0.5], durations: [0.1, 0.1]) }
     }
 
-    /// iOS only: Android decides speech with `isLetterOrDigit`, so a superscript, fraction or Roman numeral piece is a
-    /// mark and does not stretch the word's end, though it still raises the cap.
-    @Test func onlyLettersAndDecimalDigitsAreSpeech() throws {
-        let words = try Transcript.timedWordsFromTokens(["▁m", "²", "▁Ⅻ", "▁3", "½"], timestamps: [1, 3, 4, 5, 6],
-                                                        durations: [0.2, 0.1, 0.1, 0.1, 0.1])
-        #expect(words.map(\.word.text) == ["m²", "Ⅻ", "3½"])
-        #expect(words.map(\.word.endMs) == [1200, 4000, 5100])
-        #expect(words.map(\.capMs) == [3100, 4000, 6100])
+    // ports: TrackPlacementTest#everyUnicodeNumberIsSpeechForD16
+    @Test func everyUnicodeNumberIsSpeechForD16() throws {
+        // Every Unicode letter (L*, including supplementary plane 𐐀) and number (N*: Nd, Nl Ⅷ, No ² ½) extends
+        // word endMs; trailing punctuation (.,!?) does not.
+        for speech in ["²", "½", "Ⅷ", "\u{10400}"] {
+            #expect(speech.unicodeScalars.contains(where: Transcript.isLetterOrDigit), "\(speech) must count as speech")
+        }
+        for mark in [".", ",", "!", "?"] {
+            #expect(!mark.unicodeScalars.contains(where: Transcript.isLetterOrDigit), "\(mark) must not count as speech")
+        }
+        let words = try Transcript.timedWordsFromTokens(["▁x", "²", "."], timestamps: [1.0, 1.2, 1.5], durations: [0.2, 0.2, 0.1])
+        #expect(words.map(\.word.text) == ["x²."])
+        #expect(words.map(\.word.startMs) == [1000])
+        #expect(words.map(\.word.endMs) == [1400])
+        #expect(words.map(\.capMs) == [1600])
     }
 
     @Test func theBodyIsCompactJsonAndALanguageIsKeptWhenKnown() {

@@ -351,6 +351,63 @@ public enum CohereFinal {
         return result
     }
 
+    /// D47 / D38.5 write-time straight-quote pairing across consecutive speaker runs of `TranscriptSegment`s.
+    /// Runs after speaker attribution and merges for all recognizers (Whistle, Parakeet, Cohere).
+    public static func normalizeQuotes(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
+        guard !segments.isEmpty else { return [] }
+        var result: [TranscriptSegment] = []
+        result.reserveCapacity(segments.count)
+        var first = 0
+        for end in 1...segments.count {
+            let speakerKey = segments[first].speakerID ?? ""
+            if end == segments.count || (segments[end].speakerID ?? "") != speakerKey {
+                let run = segments[first..<end]
+                let hasStraightQuote = run.contains { seg in
+                    seg.words.isEmpty ? seg.text.contains("\"") : seg.words.contains { $0.text.contains("\"") }
+                }
+                if !hasStraightQuote {
+                    result.append(contentsOf: run)
+                } else {
+                    var flatTexts: [String] = []
+                    for seg in run {
+                        if seg.words.isEmpty {
+                            flatTexts.append(seg.text)
+                        } else {
+                            flatTexts.append(contentsOf: seg.words.map(\.text))
+                        }
+                    }
+                    let quoted = quoteItems(flatTexts)
+                    var cursor = 0
+                    for seg in run {
+                        var updated = seg
+                        if seg.words.isEmpty {
+                            let text = quoted[cursor]
+                            cursor += 1
+                            guard !text.isEmpty else { continue }
+                            updated.text = text
+                            result.append(updated)
+                        } else {
+                            var newWords: [TimedWord] = []
+                            newWords.reserveCapacity(seg.words.count)
+                            for w in seg.words {
+                                let text = quoted[cursor]
+                                cursor += 1
+                                guard !text.isEmpty else { continue }
+                                newWords.append(TimedWord(text: text, start: w.start, end: w.end))
+                            }
+                            guard !newWords.isEmpty else { continue }
+                            updated.words = newWords
+                            updated.text = newWords.map(\.text).joined(separator: " ")
+                            result.append(updated)
+                        }
+                    }
+                }
+                first = end
+            }
+        }
+        return result
+    }
+
     private static func quoteItems(_ texts: [String]) -> [String] {
         var remaining = 0
         for value in texts {

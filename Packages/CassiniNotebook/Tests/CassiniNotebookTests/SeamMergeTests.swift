@@ -157,6 +157,14 @@ import Testing
         #expect(merge(acc, next, 9500, 500) == [next[0], acc[0], acc[1], next[1]])
     }
 
+    // ports: SeamMergeTest#keepsDistinctRepetitionsWithoutTimeInCommon
+    @Test func keepsDistinctRepetitionsWithoutTimeInCommon() {
+        // A lone pair 200 ms apart with no overlap is two words, not one word heard twice (D-1353 vectors).
+        let acc = [w("before", 9000, 9400), w("yes", 9700, 9800)]
+        let next = [w("yes", 9900, 10000), w("after", 10100, 10300)]
+        #expect(merge(acc, next, 9500, 500).map(\.text) == ["before", "yes", "yes", "after"])
+    }
+
     // ports: SeamMergeTest#firstWindowVerbatim
     @Test func firstWindowVerbatim() {
         let next = [w("a", 0, 100), w("b", 200, 300)]

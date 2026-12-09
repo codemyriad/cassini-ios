@@ -120,6 +120,13 @@ import Testing
             return transcript.words
         }
 
+        // Closer non-overlapping anchor ("stop", 150 ms shift) must still beat an earlier anchor ("do") so "not" is never dropped.
+        let doNotStop = try runTwoWindows(
+            [Word("source", 26_200, 26_300, "do"), Word("source", 26_500, 26_600, "not"), Word("source", 26_900, 27_000, "stop")],
+            [Word("source", 26_210, 26_310, "do"), Word("source", 27_050, 27_150, "stop")]
+        )
+        #expect(doNotStop.map(\.text) == ["do", "not", "stop"])
+
         // Shifted single word before a long word spanning the cut: "yes" must be kept once, never dropped.
         let shiftedBeforeLong = try runTwoWindows(
             [Word("source", 26_600, 26_800, "yes")],

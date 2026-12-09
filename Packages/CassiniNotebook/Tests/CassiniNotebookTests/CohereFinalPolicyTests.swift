@@ -304,4 +304,47 @@ import Testing
         )
         #expect(placed == [Word("source", 1_500, 1_500, "late")])
     }
+
+    @Test func normalizeQuotesPairsAcrossMergedSpeakerRunAndResetsAtTurnBoundary() {
+        // Simulates a Whistle/Parakeet transcript whose two segments are attributed/merged to the same speaker,
+        // followed by a second speaker with an orphan quote.
+        var note = Note(title: "Quotes", audioFilename: "capture.caf")
+        let voice = NoteSpeaker.oneVoice(prefix: "diar_run_")
+        note.transcript = Note.oneVoice([
+            TranscriptSegment(text: "\"hello", start: 0.0, end: 0.5, words: [TimedWord(text: "\"hello", start: 0.0, end: 0.5)]),
+            TranscriptSegment(text: "world\"", start: 0.6, end: 1.0, words: [TimedWord(text: "world\"", start: 0.6, end: 1.0)]),
+            TranscriptSegment(text: "\" \"alone", start: 2.0, end: 2.5, words: [
+                TimedWord(text: "\"", start: 2.0, end: 2.1),
+                TimedWord(text: "\"alone", start: 2.2, end: 2.5),
+            ]),
+        ], voice)
+        note.speakers = [voice]
+        let stamp = VersionStamp(before: UUID(), after: UUID(), date: Date(timeIntervalSince1970: 1_700_000_000))
+        note.saveCurrentVersion(.transcription, id: stamp.before, date: stamp.date)
+
+        // Turns assign the first two segments to speaker A (a merged run) and the third to speaker B.
+        let turns = [
+            SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 1.5),
+            SpeakerTurn(speakerID: "spk_b", start: 1.8, end: 3.0),
+        ]
+        note.applySpeakerAnalysis(turns: turns, matches: [:], voiceNames: [:], autoName: false, stamp: stamp)
+
+        #expect(note.transcript.count == 3)
+        // Speaker A's two segments pair across the merged run into curly quotes.
+        #expect(note.transcript[0].text == "\u{201C}hello")
+        #expect(note.transcript[1].text == "world\u{201D}")
+        // Speaker B has two straight quotes: first opens, second closes (no orphan dropped).
+        #expect(note.transcript[2].words.map(\.text) == ["\u{201C}", "\u{201D}alone"])
+
+        // Standalone single-speaker orphan quote item is dropped cleanly.
+        let singleOrphan = CohereFinal.normalizeQuotes([
+            TranscriptSegment(text: "\" hello", start: 0.0, end: 1.0, speakerID: "spk_a", words: [
+                TimedWord(text: "\"", start: 0.0, end: 0.1),
+                TimedWord(text: "hello", start: 0.2, end: 0.8),
+            ]),
+        ])
+        #expect(singleOrphan.count == 1)
+        #expect(singleOrphan[0].words.map(\.text) == ["hello"])
+        #expect(singleOrphan[0].text == "hello")
+    }
 }

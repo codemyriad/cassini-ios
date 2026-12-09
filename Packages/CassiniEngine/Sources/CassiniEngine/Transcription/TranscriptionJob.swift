@@ -314,7 +314,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             events(.namingClosed(matching: plan.runs && plan.printsReady))
             let prefix = streamed?.prefix ?? checkpoint?.speakers?.prefix ?? WindowSpeakers.freshPrefix()
             guard let words, await saveTranscript(words, resumed: checkpoint?.wordsComplete == true, prefix: prefix,
-                                                  context) else {
+                                                  normalizeQuotes: !plan.runs, context) else {
                 return .failed(.save)
             }
             context.totalMs = words.totalMs
@@ -422,9 +422,11 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     /// them saved already (the record describes them) and leaves the note as it is, edits and all. The words go in
     /// with one voice, the run's `<prefix>1` labelled "Speaker 1" in the user's language (D59): the speaker step
     /// replaces it with their speakers, the streamed ones too, and without one the note keeps it.
-    private func saveTranscript(_ words: CheckpointState, resumed: Bool, prefix: String, _ context: Context) async -> Bool {
+    private func saveTranscript(_ words: CheckpointState, resumed: Bool, prefix: String, normalizeQuotes: Bool = true,
+                                _ context: Context) async -> Bool {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
-        let segments = Note.oneVoice(words.segments, voice)
+        let voiced = Note.oneVoice(words.segments, voice)
+        let segments = normalizeQuotes ? CohereFinal.normalizeQuotes(voiced) : voiced
         if resumed, provenance.load(context.noteID)?.describes(segments) == true { return true }
         let language = (context.recognizer == .whistle || context.recognizer == .cohereNano)
             ? TranscriptLanguage.ofRun(reported: words.reportedLanguage) : context.wordsLanguage
@@ -728,8 +730,12 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     /// `SpeakerAttribution.record` for Sortformer), with the counts of its matches (`x-speakerIdentification`) when the
     /// voiceprint model ran.
     private func recordSpeakers(_ analysis: SpeakerAnalysis, _ context: Context) async {
-        guard let note = await notes.note(context.noteID), var record = provenance.record(of: note.transcript, in: context.noteID),
-              !analysis.turns.isEmpty else { return }
+        guard let note = await notes.note(context.noteID), !analysis.turns.isEmpty else { return }
+        guard var record = provenance.record(of: note.transcript, in: context.noteID)
+            ?? context.attributed.flatMap({ provenance.record(of: $0, in: context.noteID) }) else { return }
+        if !record.describes(note.transcript) {
+            record.words = ProvenanceRecord.fingerprint(of: note.transcript)
+        }
         let speakers = Set(note.transcript.compactMap(\.speakerID)).count
         guard speakers > 0 else { return }
         let diarization = TranscriptProvenance.SpeakerDiarization.sortformer(
@@ -762,7 +768,22 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     @discardableResult
     private func speakersFailed(_ context: Context) async -> JobOutcome? {
         context.events(.speakersUnavailable)
-        _ = try? await notes.mutate(context.noteID) { $0.speakerAnalysisFailure = .speakers }
+        let updated = try? await notes.mutate(context.noteID) { note in
+            if context.attributed != nil {
+                let normalized = CohereFinal.normalizeQuotes(note.transcript)
+                note.transcript = normalized
+                if let idx = note.versions?.lastIndex(where: { $0.kind == .transcription && $0.speakers.isOneVoice }) {
+                    note.versions?[idx].segments = normalized
+                }
+            }
+            note.speakerAnalysisFailure = .speakers
+        }
+        if let updated, let preAttributed = context.attributed,
+           var record = provenance.record(of: preAttributed, in: context.noteID),
+           !record.describes(updated.transcript) {
+            record.words = ProvenanceRecord.fingerprint(of: updated.transcript)
+            try? provenance.save(record, for: context.noteID)
+        }
         return nil
     }
 
