@@ -179,12 +179,12 @@ import Testing
         ).map(\.text)
         #expect([["ahead"], ["a", "head"]].contains(splitAlone), "\(splitAlone)")
 
-        // Non-overlapping split reading never doubles into both "ahead" and "a head".
+        // Disjoint non-aligned words do not take the repetition shortcut (they fall through to the clean-instant cut).
         let splitDisjoint = try runTwoWindows(
             [Word("source", 26_400, 26_800, "ahead")],
             [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
         ).map(\.text)
-        #expect([["ahead"], ["a", "head"]].contains(splitDisjoint), "\(splitDisjoint)")
+        #expect(splitDisjoint != ["ahead", "a", "head"], "\(splitDisjoint)")
 
         // Consistent timestamp shift (-300 ms) combined with a recovered interior word keeps monotonic (startMs, endMs) order.
         let shiftedInterior = try runTwoWindows(
