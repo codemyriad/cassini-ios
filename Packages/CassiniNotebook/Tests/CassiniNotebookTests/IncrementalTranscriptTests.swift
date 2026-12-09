@@ -157,5 +157,26 @@ import Testing
             Word("source", 27_800, 27_950, "final"),
             Word("source", 28_100, 28_300, "after"),
         ])
+
+        // Phone-shifted overlapping copy >200 ms apart ("stopwatch") still deduplicates once.
+        let stopwatch = try runTwoWindows(
+            [Word("source", 26_368, 26_448, "of"), Word("source", 26_448, 26_928, "stopwatch.")],
+            [Word("source", 26_668, 27_228, "Stopwatch"), Word("source", 27_228, 27_388, "that")]
+        )
+        #expect(stopwatch.map { SeamMerge.normalize($0.text) } == ["of", "stopwatch", "that"])
+
+        // Split reading ("ahead" vs "a head") takes one whole reading, never both.
+        let split = try runTwoWindows(
+            [Word("source", 26_300, 26_500, "that"), Word("source", 26_800, 27_240, "ahead")],
+            [Word("source", 26_310, 26_500, "that"), Word("source", 26_840, 26_920, "a"),
+             Word("source", 26_920, 27_280, "head"), Word("source", 27_500, 27_800, "after")]
+        )
+        #expect(split.map(\.text) == ["that", "a", "head", "after"])
+
+        let splitAlone = try runTwoWindows(
+            [Word("source", 26_800, 27_240, "ahead")],
+            [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
+        ).map(\.text)
+        #expect([["ahead"], ["a", "head"]].contains(splitAlone), "\(splitAlone)")
     }
 }

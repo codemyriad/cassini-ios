@@ -42,24 +42,56 @@ public enum SeamMerge {
         let overlapEndMs = overlapStartMs + overlapMs
         let cutMs = overlapStartMs + overlapMs / 2
         let aligned = align(acc, next, overlapStartMs: overlapStartMs, overlapEndMs: overlapEndMs, toleranceMs: duplicateToleranceMs)
-        // A lone pair further apart than the singleton tolerance is still the best evidence when nothing firmer exists.
-        // Known trade-off: two distinct, quickly repeated words ("yes yes") inside the overlap can collapse into one
-        // here, in exchange for never doubling a word the decodes timed 220-240 ms apart (measured on the phone).
         let confident = confidentMatches(aligned, acc, next, overlapEndMs: overlapEndMs)
-        let agreed = confident.isEmpty ? aligned : confident
-        var anchor: Match?
-        var nearest = Int64.max
-        for match in agreed {
-            let distance = abs((midpointMs(acc[match.acc]) + midpointMs(next[match.next])) / 2 - cutMs)
-            if distance < nearest { nearest = distance; anchor = match }
-        }
-        if let anchor {
+        // When no confident match exists, still accept a lone aligned pair that overlaps in time
+        // (e.g. a phone-shifted copy >200 ms apart) or straddles the cut, while keeping non-overlapping
+        // same-side repetitions ("yes yes") distinct.
+        let agreed: [Match] = confident.isEmpty
+            ? aligned.filter { match in
+                let old = acc[match.acc]
+                let new = next[match.next]
+                return temporallyAligned(old, new) || (midpointMs(old) < cutMs) != (midpointMs(new) < cutMs)
+            }
+            : confident
+        if !agreed.isEmpty {
+            var anchorIndex = 0
+            var nearest = Int64.max
+            for (idx, match) in agreed.enumerated() {
+                let distance = abs((midpointMs(acc[match.acc]) + midpointMs(next[match.next])) / 2 - cutMs)
+                if distance < nearest { nearest = distance; anchorIndex = idx }
+            }
+            var result: [T] = []
+            result.reserveCapacity(items.count + more.count)
+            result.append(contentsOf: items[..<agreed[0].acc])
+            for i in 0..<anchorIndex {
+                let current = agreed[i]
+                let following = agreed[i + 1]
+                result.append(items[current.acc])
+                let accGap = items[(current.acc + 1)..<following.acc]
+                let nextGap = more[(current.next + 1)..<following.next]
+                // Recover interior words only one decode heard between two agreed anchors; when both
+                // decodes heard words there, keep the earlier side's whole reading.
+                result.append(contentsOf: accGap.isEmpty && !nextGap.isEmpty ? nextGap : accGap)
+            }
+            let anchor = agreed[anchorIndex]
             // A copy with duration beats a zero-length one, as in merge: a word stamped in padding and clamped to the
             // timeline edge would never highlight, so the later decode's copy replaces it.
             let clamped = acc[anchor.acc].endMs <= acc[anchor.acc].startMs
             let replacement = next[anchor.next].endMs > next[anchor.next].startMs
-            return clamped && replacement ? Array(items[..<anchor.acc]) + Array(more[anchor.next...])
-                                          : Array(items[...anchor.acc]) + Array(more[(anchor.next + 1)...])
+            result.append(clamped && replacement ? more[anchor.next] : items[anchor.acc])
+            for i in anchorIndex..<(agreed.count - 1) {
+                let current = agreed[i]
+                let following = agreed[i + 1]
+                let accGap = items[(current.acc + 1)..<following.acc]
+                let nextGap = more[(current.next + 1)..<following.next]
+                result.append(contentsOf: nextGap.isEmpty && !accGap.isEmpty ? accGap : nextGap)
+                result.append(more[following.next])
+            }
+            result.append(contentsOf: more[(agreed[agreed.count - 1].next + 1)...])
+            return result
+        }
+        if let lastAccEnd = acc.map(\.endMs).max(), let firstNextStart = next.map(\.startMs).min(), lastAccEnd <= firstNextStart {
+            return items + more
         }
         let both = acc + next
         let inside = { (at: Int64) in both.contains { $0.startMs < at && at < $0.endMs } }
