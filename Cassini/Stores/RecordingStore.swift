@@ -32,7 +32,7 @@ import CassiniNotebook
         var router: Router
         var ready: @MainActor () async -> Void
         var precompute: (any RecordingPrecomputing)? = nil
-        var liveTranscript: RecordingLiveTranscript = RecordingLiveTranscript()
+        var liveTranscript: RecordingLiveTranscript? = nil
     }
 
     init(_ parts: Parts) {
@@ -55,7 +55,7 @@ import CassiniNotebook
                 return status != .ready && status != .unsupported
             },
             askNotificationsOnce: { [notices = parts.notices] in await notices.askNotificationsOnce() }),
-            liveTranscript: parts.liveTranscript)
+            liveTranscript: parts.liveTranscript ?? RecordingLiveTranscript())
         recovery = CaptureRecovery(audio: environment.audio, repairer: CAFCaptureRepairer(), clock: environment.clock,
                                    recoveredTitle: { RecordingCopy.recoveredTitle(RecordingTitles.day($0, locale: locale, timeZone: timeZone)) })
         screen.onEffect = { [weak self] in self?.perform($0) }
