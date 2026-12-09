@@ -236,16 +236,16 @@ extension TranscriptionJobTests {
 
         @Test func quotedTranscriptNormalizesAndKeepsProvenanceAcrossSpeakerOutcomesAndLeavesSpeakersOnlyUntouched() async throws {
             let quotedScript = [
-                TranscriptSegment(text: "\"hello world\"", start: 0, end: 1, words: [
+                TranscriptSegment(text: "\"hello world\"", start: 0, end: 70, words: [
                     TimedWord(text: "\"hello", start: 0, end: 0.5),
-                    TimedWord(text: "world\"", start: 0.5, end: 1.0),
+                    TimedWord(text: "world\"", start: 0.5, end: 70.0),
                 ]),
             ]
 
             // 1. Speaker analysis succeeds: quotes normalize and provenance stays attached with diarization.
             do {
                 let h = try await Harness(script: quotedScript,
-                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 70)], prints: [])))
                 #expect(await h.run().0 == .done)
                 let note = try #require(await h.note())
                 #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
