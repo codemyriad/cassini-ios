@@ -244,7 +244,7 @@ extension TranscriptionJobTests {
 
             // 1. Speaker analysis succeeds: quotes normalize and provenance stays attached with diarization.
             do {
-                let h = try await Harness(duration: 2, script: quotedScript,
+                let h = try await Harness(script: quotedScript,
                                           analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
                 #expect(await h.run().0 == .done)
                 let note = try #require(await h.note())
@@ -255,7 +255,7 @@ extension TranscriptionJobTests {
 
             // 2. Speaker analysis returns empty turns: quotes normalize and provenance still describes the note.
             do {
-                let h = try await Harness(duration: 2, script: quotedScript,
+                let h = try await Harness(script: quotedScript,
                                           analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [], prints: [])))
                 #expect(await h.run().0 == .done)
                 let note = try #require(await h.note())
@@ -266,7 +266,7 @@ extension TranscriptionJobTests {
 
             // 3. Speaker analysis fails: quotes normalize and provenance still describes the note.
             do {
-                let h = try await Harness(duration: 2, script: quotedScript, analyzer: FailingAnalyzer())
+                let h = try await Harness(script: quotedScript, analyzer: FailingAnalyzer())
                 #expect(await h.run().0 == .done)
                 let note = try #require(await h.note())
                 #expect(note.speakerAnalysisFailure == .speakers)
@@ -276,8 +276,7 @@ extension TranscriptionJobTests {
 
             // 4. Identify speakers (.speakersOnly) on an existing note with 5'10" leaves text and provenance untouched.
             do {
-                let h = try await Harness(duration: 2,
-                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
+                let h = try await Harness(analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
                 let existing = [
                     TranscriptSegment(text: "5'10\" tall", start: 0, end: 1, words: [
                         TimedWord(text: "5'10\"", start: 0, end: 0.5),
