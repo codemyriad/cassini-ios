@@ -76,11 +76,7 @@ public final class DecodeSession {
             let found = try segment(source, detected: true, onDecoded: onDecoded)
             pending = []
             if let previous {
-                settled = SeamMerge.splice(settled, found, overlapStartMs: ms(source.start), overlapMs: ms(previous.end - source.start),
-                                           word: { $0.word }) { item, startMs, endMs in
-                    DecodedWord(item.word.with(startMs: startMs, endMs: endMs),
-                                capMs: item.capMs > item.word.endMs ? max(endMs, item.capMs + (endMs - item.word.endMs)) : 0)
-                }
+                settled = SeamMerge.splice(settled, found, overlapStartMs: ms(source.start), overlapMs: ms(previous.end - source.start)) { $0.word }
             } else {
                 settled += found
             }

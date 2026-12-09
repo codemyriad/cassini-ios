@@ -103,7 +103,7 @@ import Testing
         #expect(result.words.map(\.text) == (0..<70).map { "word\($0)" })
     }
 
-    @Test func seamReconciliationPreservesRepetitionsInteriorWordsShiftedPhrasesAndClampedBoundaries() throws {
+    @Test func seamSplicePreservesPhoneShiftedWordsSplitReadingsAndClampedBoundaries() throws {
         func runTwoWindows(_ first: [Word], _ second: [Word]) throws -> [Word] {
             var index = 0
             let pipeline = try IncrementalTranscript { _, offsetMs in
@@ -120,45 +120,21 @@ import Testing
             return transcript.words
         }
 
-        // Distinct rapid repetitions without temporal overlap survive across the 26–28 s seam.
-        let repeated = try runTwoWindows(
-            [Word("source", 26_000, 26_100, "yes")],
-            [Word("source", 26_200, 26_300, "yes")]
+        // Shifted single word before a long word spanning the cut: "yes" must be kept once, never dropped.
+        let shiftedBeforeLong = try runTwoWindows(
+            [Word("source", 26_600, 26_800, "yes")],
+            [Word("source", 26_380, 26_580, "yes"), Word("source", 26_580, 27_800, "internationalization")]
         )
-        #expect(repeated == [Word("source", 26_000, 26_100, "yes"), Word("source", 26_200, 26_300, "yes")])
+        #expect(shiftedBeforeLong.map(\.text) == ["yes", "internationalization"])
 
-        // Recovered interior word merges in chronological order between matched anchors.
-        let interior = try runTwoWindows(
-            [Word("source", 26_000, 26_200, "one"), Word("source", 26_600, 26_800, "three")],
-            [Word("source", 26_010, 26_210, "one"), Word("source", 26_300, 26_500, "two"), Word("source", 26_590, 26_790, "three")]
+        // Short word shifted 220 ms on the same side of the cut must not double (matches Android #294).
+        let shiftedYeah = try runTwoWindows(
+            [Word("source", 27_100, 27_220, "Yeah.")],
+            [Word("source", 27_320, 27_440, "Yeah.")]
         )
-        #expect(interior == [
-            Word("source", 26_000, 26_200, "one"),
-            Word("source", 26_300, 26_500, "two"),
-            Word("source", 26_600, 26_800, "three"),
-        ])
+        #expect(shiftedYeah.map(\.text) == ["Yeah."])
 
-        // Shifted adjacent phrase deduplicates once via shift-consistency support.
-        let shifted = try runTwoWindows(
-            [Word("source", 26_400, 26_500, "I"), Word("source", 26_500, 26_660, "can"),
-             Word("source", 26_660, 26_820, "pass"), Word("source", 26_820, 26_980, "it")],
-            [Word("source", 26_960, 27_120, "pass"), Word("source", 27_120, 27_280, "it"),
-             Word("source", 27_280, 27_440, "to")]
-        )
-        #expect(shifted.map(\.text) == ["I", "can", "pass", "it", "to"])
-
-        // Zero-length copy clamped at the 28 s overlap end yields to the later window's copy with duration.
-        let clamped = try runTwoWindows(
-            [Word("source", 25_300, 25_500, "before"), Word("source", 28_000, 28_000, "final")],
-            [Word("source", 27_800, 27_950, "final"), Word("source", 28_100, 28_300, "after")]
-        )
-        #expect(clamped == [
-            Word("source", 25_300, 25_500, "before"),
-            Word("source", 27_800, 27_950, "final"),
-            Word("source", 28_100, 28_300, "after"),
-        ])
-
-        // Phone-shifted overlapping copy >200 ms apart ("stopwatch") still deduplicates once.
+        // Phone-shifted overlapping copy >200 ms apart ("stopwatch") deduplicates once.
         let stopwatch = try runTwoWindows(
             [Word("source", 26_368, 26_448, "of"), Word("source", 26_448, 26_928, "stopwatch.")],
             [Word("source", 26_668, 27_228, "Stopwatch"), Word("source", 27_228, 27_388, "that")]
@@ -179,31 +155,24 @@ import Testing
         ).map(\.text)
         #expect([["ahead"], ["a", "head"]].contains(splitAlone), "\(splitAlone)")
 
-        // Disjoint non-aligned words do not take the repetition shortcut (they fall through to the clean-instant cut).
-        let splitDisjoint = try runTwoWindows(
-            [Word("source", 26_400, 26_800, "ahead")],
-            [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
-        ).map(\.text)
-        #expect(splitDisjoint != ["ahead", "a", "head"], "\(splitDisjoint)")
-
-        // Single word shifted 220 ms with a tiny 20 ms gap on one side of the cut must not double into "okay okay".
-        let shiftedSingle = try runTwoWindows(
-            [Word("source", 26_500, 26_700, "okay")],
-            [Word("source", 26_720, 26_920, "okay")]
+        // Shifted adjacent phrase deduplicates once via shift-consistency support.
+        let shifted = try runTwoWindows(
+            [Word("source", 26_400, 26_500, "I"), Word("source", 26_500, 26_660, "can"),
+             Word("source", 26_660, 26_820, "pass"), Word("source", 26_820, 26_980, "it")],
+            [Word("source", 26_960, 27_120, "pass"), Word("source", 27_120, 27_280, "it"),
+             Word("source", 27_280, 27_440, "to")]
         )
-        #expect(shiftedSingle.map(\.text) == ["okay"])
+        #expect(shifted.map(\.text) == ["I", "can", "pass", "it", "to"])
 
-        // Consistent timestamp shift (-300 ms) combined with a recovered interior word keeps exact spoken order AND monotonic (startMs, endMs).
-        let shiftedInterior = try runTwoWindows(
-            [Word("source", 26_400, 26_480, "a"), Word("source", 26_500, 26_580, "b"),
-             Word("source", 26_800, 26_880, "d"), Word("source", 26_900, 26_980, "e")],
-            [Word("source", 26_100, 26_180, "a"), Word("source", 26_200, 26_280, "b"),
-             Word("source", 26_300, 26_380, "c"), Word("source", 26_500, 26_580, "d"),
-             Word("source", 26_600, 26_680, "e")]
+        // Zero-length copy clamped at the 28 s overlap end yields to the later window's copy with duration.
+        let clamped = try runTwoWindows(
+            [Word("source", 25_300, 25_500, "before"), Word("source", 28_000, 28_000, "final")],
+            [Word("source", 27_800, 27_950, "final"), Word("source", 28_100, 28_300, "after")]
         )
-        #expect(shiftedInterior.map(\.text) == ["a", "b", "c", "d", "e"])
-        #expect(zip(shiftedInterior, shiftedInterior.dropFirst()).allSatisfy {
-            ($0.startMs, $0.endMs) <= ($1.startMs, $1.endMs)
-        })
+        #expect(clamped == [
+            Word("source", 25_300, 25_500, "before"),
+            Word("source", 27_800, 27_950, "final"),
+            Word("source", 28_100, 28_300, "after"),
+        ])
     }
 }

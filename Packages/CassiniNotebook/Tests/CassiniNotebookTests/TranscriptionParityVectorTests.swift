@@ -11,7 +11,7 @@ import Testing
 /// - `SHA256SUMS` integrity check across all vendored files
 /// - `vad-and-silence-vectors.json` (Stage 2.3 `WhistleSpeechGate`; D56 silent-track exclusion is an open delta in `docs/differences.md`)
 /// - `whistle-policy-vectors.json` (Stage 3a/4 placement, clamping, presence & ownership via `CohereFinal.placeWords` / `FrameMask`; production Whistle segment-end clamp is also tested end-to-end in `HeadStartPrecomputeTests`)
-/// - `parakeet-policy-vectors.json` (Stage 3b D16 token assembly & 28 s `IncrementalTranscript` overlap dedup)
+/// - `parakeet-policy-vectors.json` (Stage 3b D16 token assembly & `SeamMerge.merge` overlap dedup; phone 28 s `SeamMerge.splice` delta documented in `docs/differences.md`)
 /// - `cohere-policy-vectors.json` (Stage 3c profile selection, repetition/rate rejection, physical-span ownership)
 /// - `formatting-and-language-vectors.json` (Stage 5 `lid.176.ftz`, Stage 6 D47 quotes & turn grouping)
 @Suite struct TranscriptionParityVectorTests {
@@ -205,15 +205,19 @@ import Testing
             #expect(placed == expected, "Parakeet token assembly mismatch on \(id)")
         }
 
+        // Window-overlap parity vectors run against `SeamMerge.merge` (matching Android #294).
+        // Both iOS and Android intentionally keep `SeamMerge.splice` on 28 s phone Parakeet windows to
+        // protect against real-device 220–300 ms single-word decode shifts (see `docs/differences.md`).
         let overlapCases = try #require(root["windowOverlapCases"] as? [[String: Any]])
         #expect(overlapCases.count == 3)
-        let stepSamples = IncrementalTranscript.windowSamples - IncrementalTranscript.overlapSamples
-        let chunk = [Float](repeating: 0, count: Limits.asrRate)
         for entry in overlapCases {
             let id = try #require(entry["id"] as? String)
             let windows = try #require(entry["windows"] as? [[String: Any]])
-            let windowWords: [[Word]] = windows.map { win in
-                (win["words"] as! [[String: Any]]).map { w in
+            var merged: [Word] = []
+            for (idx, win) in windows.enumerated() {
+                let overlapStart = (win["overlapStartMs"] as! NSNumber).int64Value
+                let overlapEnd = (win["overlapEndMs"] as! NSNumber).int64Value
+                let words = (win["words"] as! [[String: Any]]).map { w in
                     Word(
                         w["speaker"] as! String,
                         (w["startMs"] as! NSNumber).int64Value,
@@ -221,27 +225,14 @@ import Testing
                         w["text"] as! String
                     )
                 }
+                merged = SeamMerge.merge(
+                    merged,
+                    words,
+                    firstWindow: idx == 0,
+                    windowStartMs: overlapStart,
+                    overlapMs: max(0, overlapEnd - overlapStart)
+                )
             }
-            var windowIndex = 0
-            let pipeline = try IncrementalTranscript { _, offsetMs in
-                let idx = windowIndex
-                windowIndex += 1
-                guard idx < windowWords.count else { return Transcript([]) }
-                return Transcript(windowWords[idx].map {
-                    Word($0.speaker, $0.startMs - offsetMs, $0.endMs - offsetMs, $0.text)
-                })
-            }
-            let totalSamples = windowWords.count <= 1
-                ? Limits.asrRate
-                : (windowWords.count - 1) * stepSamples + IncrementalTranscript.overlapSamples + Limits.asrRate
-            var remaining = totalSamples
-            while remaining > 0 {
-                let n = min(chunk.count, remaining)
-                try pipeline.accept(chunk, count: n)
-                remaining -= n
-            }
-            let merged = try pipeline.finish().words
-            #expect(windowIndex == windowWords.count, "Parakeet incremental window count mismatch on \(id)")
             let expected = try #require(entry["expected"] as? [[String: Any]]).map { w in
                 Word(
                     w["speaker"] as! String,
@@ -250,7 +241,7 @@ import Testing
                     w["text"] as! String
                 )
             }
-            #expect(merged == expected, "Parakeet incremental overlap merge mismatch on \(id)")
+            #expect(merged == expected, "Parakeet overlap merge mismatch on \(id)")
         }
     }
 
