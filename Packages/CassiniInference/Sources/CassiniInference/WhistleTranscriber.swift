@@ -185,8 +185,13 @@ public struct WhistleTranscriber: Transcribing {
                 } else {
                     result = try await backend.transcribe(samples, acceptance, bundle, nil, nil)
                 }
-                let words = result.words.map { TimedWord(text: $0.word, start: offset + $0.start, end: offset + $0.end) }
-                let segment = TranscriptSegment(text: result.text, start: offset, end: Double(boundary.endSample)/16000, words: words)
+                let segmentEnd = Double(boundary.endSample) / 16000
+                let words = result.words.map { word in
+                    let start = min(segmentEnd, max(offset, offset + word.start))
+                    let end = max(start, min(segmentEnd, offset + word.end))
+                    return TimedWord(text: word.word, start: start, end: end)
+                }
+                let segment = TranscriptSegment(text: result.text, start: offset, end: segmentEnd, words: words)
                 languages.append(result.language)
                 decoded.append(segment)
                 finalized = max(finalized, boundary.endSample)

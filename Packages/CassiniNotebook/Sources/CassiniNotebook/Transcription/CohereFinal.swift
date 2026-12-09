@@ -252,18 +252,20 @@ public enum CohereFinal {
                                   audioEndMs: Int64? = nil,
                                   speaker: String = "") -> [Word] {
         let base = wordMs(offsetMs: offsetMs, sample: segment.startSample)
+        let floorStart = max(Int64(0), base)
         let lastSample = min(segment.endSample, segment.startSample + sampleCount)
         var end = base + floorDiv(Int64(lastSample - segment.startSample) * 1000, Int64(rate))
         if let audioEndMs {
             end = min(end, audioEndMs)
         }
+        let clampEnd = max(floorStart, end)
         var out: [Word] = []
         out.reserveCapacity(raw.words.count)
         for entry in raw.words {
             let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
-            let start = min(end, max(base, base + entry.startMs))
-            let wordEnd = max(start, min(end, base + entry.endMs))
+            let start = min(clampEnd, max(floorStart, base + entry.startMs))
+            let wordEnd = max(start, min(clampEnd, base + entry.endMs))
             out.append(Word(speaker, start, wordEnd, trimmed))
         }
         return out
@@ -327,18 +329,22 @@ public enum CohereFinal {
         return true
     }
 
-    /// D47 quote pairing over consecutive speaker runs (`transcript.normalize_quote_items`).
+    /// D47 quote pairing over consecutive speaker runs (`transcript.normalize_quote_items`,
+    /// `TRANSCRIPTION-PARITY.md` §4.3). Drops any item whose text becomes empty or whitespace-only
+    /// after removing an unpaired orphan `"`.
     public static func normalizeQuotes(_ words: [Word]) -> [Word] {
         guard !words.isEmpty else { return [] }
-        var result = words
+        var result: [Word] = []
+        result.reserveCapacity(words.count)
         var first = 0
-        for end in 1...result.count {
-            if end == result.count || result[end].speaker != result[first].speaker {
-                let texts = result[first..<end].map(\.text)
+        for end in 1...words.count {
+            if end == words.count || words[end].speaker != words[first].speaker {
+                let texts = words[first..<end].map(\.text)
                 let quoted = quoteItems(texts)
                 for (offset, value) in quoted.enumerated() {
-                    let old = result[first + offset]
-                    result[first + offset] = Word(old.speaker, old.startMs, old.endMs, value)
+                    guard !value.isEmpty else { continue }
+                    let old = words[first + offset]
+                    result.append(Word(old.speaker, old.startMs, old.endMs, value))
                 }
                 first = end
             }
@@ -541,10 +547,20 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
             if !fm.fileExists(atPath: fileURL.path) {
                 guard fm.createFile(atPath: fileURL.path, contents: nil) else { return }
             }
-            guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
+            guard let handle = try? FileHandle(forUpdating: fileURL) else { return }
             defer { try? handle.close() }
             do {
-                _ = try handle.seekToEnd()
+                let endOffset = try handle.seekToEnd()
+                if endOffset > 0 {
+                    try handle.seek(toOffset: endOffset - 1)
+                    let lastByte = try handle.read(upToCount: 1)
+                    try handle.seek(toOffset: endOffset)
+                    if lastByte?.first != UInt8(ascii: "\n") {
+                        var prefixed = Data([UInt8(ascii: "\n")])
+                        prefixed.append(encoded)
+                        encoded = prefixed
+                    }
+                }
                 try handle.write(contentsOf: encoded)
             } catch {
                 // Best-effort cache write; cold decode remains authoritative.

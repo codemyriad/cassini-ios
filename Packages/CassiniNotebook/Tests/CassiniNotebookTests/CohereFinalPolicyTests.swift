@@ -71,8 +71,13 @@ import Testing
     }
 
     private func fixtureURL(_ name: String) throws -> URL {
-        let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "cohere-final-v1")
-        return try #require(url, "Missing fixture \(name) in cohere-final-v1")
+        let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "transcription-parity/cohere-final-v1")
+        return try #require(url, "Missing fixture \(name) in transcription-parity/cohere-final-v1")
+    }
+
+    private func parityRootURL(_ name: String) throws -> URL {
+        let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "transcription-parity")
+        return try #require(url, "Missing fixture \(name) in transcription-parity")
     }
 
     private func sha256Hex(_ data: Data) -> String {
@@ -80,13 +85,14 @@ import Testing
     }
 
     @Test func pinnedFixturesAndLanguageModelHashesMatchUpstream() throws {
-        let upstreamData = try Data(contentsOf: fixtureURL("UPSTREAM.json"))
+        let upstreamData = try Data(contentsOf: parityRootURL("UPSTREAM.json"))
         let pin = try JSONDecoder().decode(UpstreamPin.self, from: upstreamData)
-        #expect(pin.repository == "codemyriad/cassini-gnome")
-        #expect(pin.commit == "c555771345984cd1cd4d2a4b66906658ea5324e9")
-        for (filename, expectedHash) in pin.files {
-            let data = try Data(contentsOf: fixtureURL(filename))
-            #expect(sha256Hex(data) == expectedHash, "Hash mismatch for \(filename)")
+        #expect(pin.repository == "codemyriad/cassini-ux")
+        #expect(pin.path == "vectors/transcription-parity")
+        for (relPath, expectedHash) in pin.files {
+            let url = try parityRootURL("UPSTREAM.json").deletingLastPathComponent().appendingPathComponent(relPath)
+            let data = try Data(contentsOf: url)
+            #expect(sha256Hex(data) == expectedHash, "Hash mismatch for \(relPath)")
         }
 
         let lid = try #require(CohereLanguage.defaultClassifier(), "Bundled lid.176.ftz should load and pass SHA-256")
@@ -256,7 +262,8 @@ import Testing
             #expect(reloaded.get(key)?.text == "word\(i)")
         }
 
-        // Simulate a crash mid-write leaving a truncated trailing line; all N prior entries must still reload cleanly.
+        // Simulate a crash mid-write leaving a truncated trailing line without trailing newline;
+        // all N prior entries must reload cleanly, and a subsequent append must prepend '\n' so the new entry reloads too.
         let handle = try FileHandle(forWritingTo: cacheURL)
         _ = try handle.seekToEnd()
         try handle.write(contentsOf: Data("{\"version\":1,\"key\":{\"modelIdentity\":\"trunc".utf8))
@@ -266,6 +273,17 @@ import Testing
         for (i, key) in keys.enumerated() {
             #expect(afterCrash.get(key)?.text == "word\(i)")
         }
+
+        let postCrashKey = CohereRawCacheKey(modelIdentity: "cohere@pin", pcmSha256: String(repeating: "a", count: 64), sampleCount: 16_000)
+        afterCrash.set(
+            CohereRecognizedWords(text: "recovered", words: [CohereRawWord(text: "recovered", startMs: 0, endMs: 120)]),
+            for: postCrashKey
+        )
+        let afterRecoveryAppend = CohereDiskRawCache(fileURL: cacheURL)
+        for (i, key) in keys.enumerated() {
+            #expect(afterRecoveryAppend.get(key)?.text == "word\(i)")
+        }
+        #expect(afterRecoveryAppend.get(postCrashKey)?.text == "recovered")
 
         // Delete the parent note directory; an in-flight set() must NOT recreate <note>/work/.
         try FileManager.default.removeItem(at: noteDir)
