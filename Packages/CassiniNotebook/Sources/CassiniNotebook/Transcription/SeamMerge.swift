@@ -84,7 +84,8 @@ public enum SeamMerge {
         let next = more.map(word)
         let overlapEndMs = windowStartMs + overlapMs
         let matches = confidentMatches(align(acc, next, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs,
-                                             toleranceMs: duplicateToleranceMs), acc, next, overlapEndMs: overlapEndMs)
+                                             toleranceMs: duplicateToleranceMs), acc, next, overlapEndMs: overlapEndMs,
+                                       requireTemporalOverlap: true)
         if midpointOnDisagreement && matches.isEmpty &&
             hasWordInOverlap(acc, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs) &&
             hasWordInOverlap(next, overlapStartMs: windowStartMs, overlapEndMs: overlapEndMs) {
@@ -109,11 +110,13 @@ public enum SeamMerge {
             let newContext = max(0, midpointMs(new) - windowStartMs)
             if newContext > oldContext { dropAcc[match.acc] = true } else { dropNext[match.next] = true }
         }
-        var merged: [(item: T, start: Int64)] = []
-        for (i, item) in items.enumerated() where !dropAcc[i] { merged.append((item, acc[i].startMs)) }
-        for (i, item) in more.enumerated() where !dropNext[i] { merged.append((item, next[i].startMs)) }
-        // A stable sort by start: equal starts keep their source order.
-        return merged.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element.item)
+        var merged: [(item: T, start: Int64, end: Int64)] = []
+        for (i, item) in items.enumerated() where !dropAcc[i] { merged.append((item, acc[i].startMs, acc[i].endMs)) }
+        for (i, item) in more.enumerated() where !dropNext[i] { merged.append((item, next[i].startMs, next[i].endMs)) }
+        // Stable timeline order (startMs, endMs): equal bounds keep their source order.
+        return merged.enumerated().sorted {
+            ($0.element.start, $0.element.end, $0.offset) < ($1.element.start, $1.element.end, $1.offset)
+        }.map(\.element.item)
     }
 
     /// True when `words` positively populate the overlap; touching a boundary does not count.
@@ -193,13 +196,16 @@ public enum SeamMerge {
 
     /// Narrows the permissive alignment so two distinct, rapidly repeated words are not
     /// collapsed merely because they share text. A lone pair must start within
-    /// `singletonToleranceMs`; the wider shift is accepted only for an adjacent run with a
-    /// consistent shift, or when replacing a zero-length token clamped at the overlap end.
-    public static func confidentMatches(_ matches: [Match], _ acc: [Word], _ next: [Word], overlapEndMs: Int64) -> [Match] {
+    /// `singletonToleranceMs` and show temporal overlap/containment evidence (`TRANSCRIPTION-PARITY.md` §3.2);
+    /// the wider shift is accepted only for an adjacent run with a consistent shift, or when replacing a
+    /// zero-length token clamped at the overlap end.
+    public static func confidentMatches(_ matches: [Match], _ acc: [Word], _ next: [Word], overlapEndMs: Int64,
+                                        requireTemporalOverlap: Bool = false) -> [Match] {
         if matches.isEmpty { return [] }
         var keep = matches.map { match in
             let old = acc[match.acc]
-            return abs(old.startMs - next[match.next].startMs) <= singletonToleranceMs ||
+            let new = next[match.next]
+            return (abs(old.startMs - new.startMs) <= singletonToleranceMs && (!requireTemporalOverlap || temporallyAligned(old, new))) ||
                 (old.startMs == overlapEndMs && old.endMs == overlapEndMs)
         }
         for i in 0..<(matches.count - 1) {
@@ -211,6 +217,19 @@ public enum SeamMerge {
             if abs(leftShift - rightShift) <= shiftConsistencyMs { keep[i] = true; keep[i + 1] = true }
         }
         return zip(matches, keep).filter(\.1).map(\.0)
+    }
+
+    private static func temporallyAligned(_ a: Word, _ b: Word) -> Bool {
+        if a.endMs > a.startMs && b.endMs > b.startMs {
+            return min(a.endMs, b.endMs) > max(a.startMs, b.startMs)
+        }
+        if a.endMs == a.startMs && b.endMs == b.startMs {
+            return a.startMs == b.startMs
+        }
+        if a.endMs == a.startMs {
+            return b.startMs <= a.startMs && a.startMs <= b.endMs
+        }
+        return a.startMs <= b.startMs && b.startMs <= a.endMs
     }
 
     /// Comparison key for an overlap word: per-code-point simple lowercase (Go's

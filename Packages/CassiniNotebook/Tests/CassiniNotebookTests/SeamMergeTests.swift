@@ -149,11 +149,20 @@ import Testing
         #expect(merge(acc, next, 9500, 500).map(\.text) == ["first", "year's,", "after"])
     }
 
-    // ports: SeamMergeTest#keepsStableSourceOrderForEqualStarts
-    @Test func keepsStableSourceOrderForEqualStarts() {
-        let acc = [w("old", 9800, 10000)]
-        let next = [w("new", 9800, 9900)]
-        #expect(merge(acc, next, 9500, 500) == [acc[0], next[0]])
+    // ports: SeamMergeTest#ordersEqualStartsByEndThenSource
+    @Test func ordersEqualStartsByEndThenSource() {
+        // Stable timeline order (startMs, endMs): cassini-ux TRANSCRIPTION-PARITY.md section 3.2.
+        let acc = [w("old", 9800, 10000), w("same", 10100, 10200)]
+        let next = [w("new", 9800, 9900), w("again", 10100, 10200)]
+        #expect(merge(acc, next, 9500, 500) == [next[0], acc[0], acc[1], next[1]])
+    }
+
+    // ports: SeamMergeTest#keepsDistinctRepetitionsWithoutTimeInCommon
+    @Test func keepsDistinctRepetitionsWithoutTimeInCommon() {
+        // A lone pair 200 ms apart with no overlap is two words, not one word heard twice (D-1353 vectors).
+        let acc = [w("before", 9000, 9400), w("yes", 9700, 9800)]
+        let next = [w("yes", 9900, 10000), w("after", 10100, 10300)]
+        #expect(merge(acc, next, 9500, 500).map(\.text) == ["before", "yes", "yes", "after"])
     }
 
     // ports: SeamMergeTest#firstWindowVerbatim

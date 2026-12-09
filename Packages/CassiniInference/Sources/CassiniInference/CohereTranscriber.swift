@@ -264,13 +264,13 @@ public enum CohereFinalPipeline {
             }
         }
 
-        // Step 5 & 6: Canonical session-time/track order, D47 quote normalization, offline final-text language label.
+        // Step 5: Canonical session-time/track order and offline final-text language label.
+        // D47 quote normalization runs in the shared write/attribution path after speaker attribution and merges.
         let ordered = CohereFinal.canonicalOrder(allEmitted)
-        let normalized = CohereFinal.normalizeQuotes(ordered)
         let language = evidence.finish()
 
         return Output(
-            words: normalized,
+            words: ordered,
             language: language,
             profile: profile,
             emittedSegments: emittedSegments,

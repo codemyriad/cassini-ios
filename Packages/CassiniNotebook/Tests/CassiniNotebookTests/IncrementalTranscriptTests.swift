@@ -102,4 +102,84 @@ import Testing
         #expect(calls.values == [0, 26000, 52000])
         #expect(result.words.map(\.text) == (0..<70).map { "word\($0)" })
     }
+
+    @Test func seamSplicePreservesPhoneShiftedWordsSplitReadingsAndClampedBoundaries() throws {
+        func runTwoWindows(_ first: [Word], _ second: [Word]) throws -> [Word] {
+            var index = 0
+            let pipeline = try IncrementalTranscript { _, offsetMs in
+                let current = index == 0 ? first : second
+                index += 1
+                return Transcript(current.map { $0.with(startMs: $0.startMs - offsetMs, endMs: $0.endMs - offsetMs) })
+            }
+            let silence = [Float](repeating: 0, count: rate)
+            for _ in 0..<29 {
+                try pipeline.accept(silence, count: silence.count)
+            }
+            let transcript = try pipeline.finish()
+            #expect(index == 2)
+            return transcript.words
+        }
+
+        // Closer non-overlapping anchor ("stop", 150 ms shift) must still beat an earlier anchor ("do") so "not" is never dropped.
+        let doNotStop = try runTwoWindows(
+            [Word("source", 26_200, 26_300, "do"), Word("source", 26_500, 26_600, "not"), Word("source", 26_900, 27_000, "stop")],
+            [Word("source", 26_210, 26_310, "do"), Word("source", 27_050, 27_150, "stop")]
+        )
+        #expect(doNotStop.map(\.text) == ["do", "not", "stop"])
+
+        // Shifted single word before a long word spanning the cut: "yes" must be kept once, never dropped.
+        let shiftedBeforeLong = try runTwoWindows(
+            [Word("source", 26_600, 26_800, "yes")],
+            [Word("source", 26_380, 26_580, "yes"), Word("source", 26_580, 27_800, "internationalization")]
+        )
+        #expect(shiftedBeforeLong.map(\.text) == ["yes", "internationalization"])
+
+        // Short word shifted 220 ms on the same side of the cut must not double (matches Android #294).
+        let shiftedYeah = try runTwoWindows(
+            [Word("source", 27_100, 27_220, "Yeah.")],
+            [Word("source", 27_320, 27_440, "Yeah.")]
+        )
+        #expect(shiftedYeah.map(\.text) == ["Yeah."])
+
+        // Phone-shifted overlapping copy >200 ms apart ("stopwatch") deduplicates once.
+        let stopwatch = try runTwoWindows(
+            [Word("source", 26_368, 26_448, "of"), Word("source", 26_448, 26_928, "stopwatch.")],
+            [Word("source", 26_668, 27_228, "Stopwatch"), Word("source", 27_228, 27_388, "that")]
+        )
+        #expect(stopwatch.map { SeamMerge.normalize($0.text) } == ["of", "stopwatch", "that"])
+
+        // Split reading ("ahead" vs "a head") takes one whole reading, never both.
+        let split = try runTwoWindows(
+            [Word("source", 26_300, 26_500, "that"), Word("source", 26_800, 27_240, "ahead")],
+            [Word("source", 26_310, 26_500, "that"), Word("source", 26_840, 26_920, "a"),
+             Word("source", 26_920, 27_280, "head"), Word("source", 27_500, 27_800, "after")]
+        )
+        #expect(split.map(\.text) == ["that", "a", "head", "after"])
+
+        let splitAlone = try runTwoWindows(
+            [Word("source", 26_800, 27_240, "ahead")],
+            [Word("source", 26_840, 26_920, "a"), Word("source", 26_920, 27_280, "head")]
+        ).map(\.text)
+        #expect([["ahead"], ["a", "head"]].contains(splitAlone), "\(splitAlone)")
+
+        // Shifted adjacent phrase deduplicates once via shift-consistency support.
+        let shifted = try runTwoWindows(
+            [Word("source", 26_400, 26_500, "I"), Word("source", 26_500, 26_660, "can"),
+             Word("source", 26_660, 26_820, "pass"), Word("source", 26_820, 26_980, "it")],
+            [Word("source", 26_960, 27_120, "pass"), Word("source", 27_120, 27_280, "it"),
+             Word("source", 27_280, 27_440, "to")]
+        )
+        #expect(shifted.map(\.text) == ["I", "can", "pass", "it", "to"])
+
+        // Zero-length copy clamped at the 28 s overlap end yields to the later window's copy with duration.
+        let clamped = try runTwoWindows(
+            [Word("source", 25_300, 25_500, "before"), Word("source", 28_000, 28_000, "final")],
+            [Word("source", 27_800, 27_950, "final"), Word("source", 28_100, 28_300, "after")]
+        )
+        #expect(clamped == [
+            Word("source", 25_300, 25_500, "before"),
+            Word("source", 27_800, 27_950, "final"),
+            Word("source", 28_100, 28_300, "after"),
+        ])
+    }
 }

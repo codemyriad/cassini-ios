@@ -46,9 +46,13 @@ public struct AnalysisMatches: Hashable, Sendable {
     /// The note with the analysis put into it (`Note.applySpeakerAnalysis`).
     public func apply(to note: inout Note, turns: [SpeakerTurn], autoName: Bool, stamp: VersionStamp,
                       attributed: [TranscriptSegment]? = nil, excluded: [String: Set<UUID>] = [:],
-                      labels: [String: String] = [:], colourIndices: [String: Int] = [:], explicitNames: Set<String> = []) {
+                      labels: [String: String] = [:], colourIndices: [String: Int] = [:], explicitNames: Set<String> = [],
+                      normalizeQuotes: Bool = false, expectedRawFingerprint: String? = nil,
+                      fallbackTranscript: [TranscriptSegment]? = nil) {
         note.applySpeakerAnalysis(turns: turns, matches: matches, voiceNames: voiceNames, localVoices: localVoices,
                                   carriedLinks: carriedLinks, autoName: autoName, stamp: stamp, attributed: attributed,
-                                  excluded: excluded, labels: labels, colourIndices: colourIndices, explicitNames: explicitNames)
+                                  excluded: excluded, labels: labels, colourIndices: colourIndices, explicitNames: explicitNames,
+                                  normalizeQuotes: normalizeQuotes, expectedRawFingerprint: expectedRawFingerprint,
+                                  fallbackTranscript: fallbackTranscript)
     }
 }

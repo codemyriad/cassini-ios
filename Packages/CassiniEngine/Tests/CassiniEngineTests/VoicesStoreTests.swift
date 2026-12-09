@@ -383,6 +383,57 @@ import CassiniNotebook
         #expect(h.failures.isEmpty)
     }
 
+    @Test func forgetEveryoneDuringQuoteNormalizationDoesNotRelinkForgottenVoices() async throws {
+        defer { h.tearDown() }
+        let repository = try NoteRepository(root: h.root)
+        var source = Note(title: "Earlier")
+        source.speakers = [NoteSpeaker(id: "a", name: "Alex")]
+        source.transcript = [.init(text: "Reference", start: 0, end: 10, speaker: "Alex", speakerID: "a")]
+        var target = Note(title: "Quoted")
+        target.transcript = [.init(text: "\"hello world\"", start: 0, end: 10, words: [
+            TimedWord(text: "\"hello", start: 0, end: 5),
+            TimedWord(text: "world\"", start: 5, end: 10),
+        ])]
+        try repository.save(source); try repository.save(target)
+        await h.start()
+        let voices = h.voices, library = h.library, settings = h.settings
+        try await voices.store?.savePrints([print], noteID: source.id)
+        try await voices.perform([.rememberVoice(speakerID: "a", voiceID: nil, name: "Alex")], noteID: source.id, speakerID: "a")
+        #expect(voices.savedVoices.count == 1)
+
+        settings.recogniseSavedVoices = true
+        settings.automaticallyNameVoices = true
+        let generation = settings.voicesGeneration
+        let analysis = SpeakerAnalysis(
+            turns: [.init(speakerID: "a", start: 0, end: 10)],
+            prints: [print],
+            normalizeQuotes: true
+        )
+
+        let entered = AsyncStream<Void>.makeStream()
+        let proceed = AsyncStream<Void>.makeStream()
+        voices.onQuoteNormalizationPrepared = {
+            entered.continuation.yield()
+            entered.continuation.finish()
+            for await _ in proceed.stream { break }
+        }
+
+        let applying = Task { try await voices.applySpeakerAnalysis(analysis, to: target.id, generation: generation) }
+        for await _ in entered.stream { break }
+        // Complete "Forget everyone" while applySpeakerAnalysis is suspended after detached normalization.
+        #expect(await voices.forgetEveryone() == .done)
+        #expect(voices.savedVoices.isEmpty)
+        proceed.continuation.yield()
+        proceed.continuation.finish()
+        try await applying.value
+
+        let updated = try #require(library.note(target.id))
+        #expect(updated.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+        #expect(updated.speakers?.first?.linkedVoiceID == nil, "forgotten voice must not be re-linked")
+        #expect(updated.speakers?.first?.suggestedVoiceID == nil, "forgotten voice must not be suggested")
+        #expect(updated.transcript.first?.speaker != "Alex")
+    }
+
     /// At launch, the voiceprints of notes that are gone are deleted.
     @Test func theLaunchSweepsThePrintsOfNotesThatAreGone() async throws {
         defer { h.tearDown() }

@@ -45,6 +45,8 @@ import CassiniNotebook
     @ObservationIgnored var beforeBatchStep: (@MainActor (_ stepIndex: Int, _ speakerID: String) async throws(SaveFailure) -> Void)?
     /// Test-only hook invoked during Undo after inverse voice ops persist and before note restoration commits.
     @ObservationIgnored var beforeUndoNoteCommit: (@MainActor () async -> Void)?
+    /// Test-only hook invoked after off-MainActor quote normalization finishes and before the generation recheck.
+    @ObservationIgnored var onQuoteNormalizationPrepared: (@MainActor () async -> Void)?
     /// The saved voices for a running job's live matching, readable from any thread.
     public nonisolated let liveVoices = LiveVoices()
 
@@ -142,15 +144,50 @@ import CassiniNotebook
         let stamp = VersionStamp(date: clock.now)
         let names = analysis.names
         let labels = names?.labels ?? [:]
+        let currentNote = library.note(id)
+        let snapshotTranscript = currentNote?.transcript ?? []
+        let preAttributed = currentNote.flatMap { current in attributed.flatMap { Self.attributed($0, onto: current) } }
+        let expectedRawFingerprint = analysis.expectedRawFingerprint
+        struct PreparedQuotes: Sendable {
+            let attributed: [TranscriptSegment]
+            let oneVoice: [TranscriptSegment]
+        }
+        // Compute whole-transcript SHA-256 fingerprint check and D47 quote normalization off @MainActor
+        // so long recordings never block UI interaction during library.commit (BUG-CLASSES #2).
+        let preparedQuotes: PreparedQuotes? = if analysis.normalizeQuotes, currentNote != nil {
+            await Task.detached(priority: .userInitiated) {
+                if let expectedRawFingerprint,
+                   ProvenanceRecord.fingerprint(of: snapshotTranscript) != expectedRawFingerprint {
+                    return nil
+                }
+                let raw = preAttributed ?? SpeakerAttribution.assign(snapshotTranscript, turns: turns)
+                return PreparedQuotes(
+                    attributed: CohereFinal.normalizeQuotes(raw),
+                    oneVoice: CohereFinal.normalizeQuotes(snapshotTranscript)
+                )
+            }.value
+        } else {
+            nil
+        }
+        if analysis.normalizeQuotes, let hook = onQuoteNormalizationPrepared {
+            await hook()
+        }
+        // Recheck generation after the detached normalization suspension so "Forget everyone"
+        // completing in flight never lets stale matches re-link forgotten voices.
+        if generation != settings.voicesGeneration { matching = AnalysisMatches() }
         let saved = await library.commit(id) { [matching] note in
             guard note.trashedAt == nil else { return }
+            let unchanged = note.transcript == snapshotTranscript
+            let resolvedAttributed = (unchanged ? preparedQuotes?.attributed : nil) ?? attributed.flatMap { Self.attributed($0, onto: note) }
+            let resolvedFallback = unchanged ? preparedQuotes?.oneVoice : nil
             matching.apply(to: &note, turns: turns, autoName: autoName, stamp: stamp,
-                           attributed: attributed.flatMap { Self.attributed($0, onto: note) }, excluded: excluded,
-                           labels: labels, colourIndices: names?.colourIndices ?? [:], explicitNames: names?.explicitNames ?? [])
+                           attributed: resolvedAttributed, excluded: excluded,
+                           labels: labels, colourIndices: names?.colourIndices ?? [:], explicitNames: names?.explicitNames ?? [],
+                           normalizeQuotes: false, fallbackTranscript: resolvedFallback)
         }
         guard saved != nil else { throw CocoaError(.fileWriteUnknown) }
         await refresh()
-        if let names { await enrol(names, noteID: id, generation: generation) }
+        if let names, generation == settings.voicesGeneration { await enrol(names, noteID: id, generation: generation) }
     }
 
     /// The draft's Remember choices once the note holds its speakers (Android's adopt): each speaker with a name and a

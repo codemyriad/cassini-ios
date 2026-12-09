@@ -22,11 +22,19 @@ public struct SpeakerAnalysis: Hashable, Sendable {
     /// The draft names of a streaming run, as naming closed: their merges are applied to `turns`, `prints` and
     /// `transcript` already; the labels, rejections and Remember choices go into the note with them.
     public var names: DraftNames?
+    /// Whether `applySpeakerAnalysis` should run D47 write-time quote pairing (true only when this run produced the words;
+    /// false for `.speakersOnly` so existing/user-edited text and provenance stay untouched).
+    public var normalizeQuotes: Bool
+    /// When set alongside `normalizeQuotes`, quote pairing runs only if the note's current transcript still matches
+    /// this recognized-word fingerprint (preventing edits made while paused from being rewritten).
+    public var expectedRawFingerprint: String?
 
     public init(turns: [SpeakerTurn], prints: [SpeakerPrint], transcript: [TranscriptSegment]? = nil,
-                elapsedMs: Int64? = nil, streaming: Bool = true, printsReady: Bool? = nil, names: DraftNames? = nil) {
+                elapsedMs: Int64? = nil, streaming: Bool = true, printsReady: Bool? = nil, names: DraftNames? = nil,
+                normalizeQuotes: Bool = false, expectedRawFingerprint: String? = nil) {
         self.turns = turns; self.prints = prints; self.transcript = transcript; self.elapsedMs = elapsedMs
         self.streaming = streaming; self.printsReady = printsReady ?? !prints.isEmpty; self.names = names
+        self.normalizeQuotes = normalizeQuotes; self.expectedRawFingerprint = expectedRawFingerprint
     }
 }
 

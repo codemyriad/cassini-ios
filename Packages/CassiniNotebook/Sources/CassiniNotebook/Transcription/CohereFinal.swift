@@ -252,6 +252,7 @@ public enum CohereFinal {
                                   audioEndMs: Int64? = nil,
                                   speaker: String = "") -> [Word] {
         let base = wordMs(offsetMs: offsetMs, sample: segment.startSample)
+        let floorStart = max(Int64(0), base)
         let lastSample = min(segment.endSample, segment.startSample + sampleCount)
         var end = base + floorDiv(Int64(lastSample - segment.startSample) * 1000, Int64(rate))
         if let audioEndMs {
@@ -262,7 +263,7 @@ public enum CohereFinal {
         for entry in raw.words {
             let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
-            let start = min(end, max(base, base + entry.startMs))
+            let start = min(end, max(floorStart, base + entry.startMs))
             let wordEnd = max(start, min(end, base + entry.endMs))
             out.append(Word(speaker, start, wordEnd, trimmed))
         }
@@ -327,23 +328,158 @@ public enum CohereFinal {
         return true
     }
 
-    /// D47 quote pairing over consecutive speaker runs (`transcript.normalize_quote_items`).
+    /// D47 quote pairing over consecutive speaker runs (`transcript.normalize_quote_items`,
+    /// `TRANSCRIPTION-PARITY.md` §4.3). Drops any item whose text becomes empty or whitespace-only
+    /// after removing an unpaired orphan `"`.
     public static func normalizeQuotes(_ words: [Word]) -> [Word] {
         guard !words.isEmpty else { return [] }
-        var result = words
+        var result: [Word] = []
+        result.reserveCapacity(words.count)
         var first = 0
-        for end in 1...result.count {
-            if end == result.count || result[end].speaker != result[first].speaker {
-                let texts = result[first..<end].map(\.text)
+        for end in 1...words.count {
+            if end == words.count || words[end].speaker != words[first].speaker {
+                let texts = words[first..<end].map(\.text)
                 let quoted = quoteItems(texts)
                 for (offset, value) in quoted.enumerated() {
-                    let old = result[first + offset]
-                    result[first + offset] = Word(old.speaker, old.startMs, old.endMs, value)
+                    guard !value.isEmpty else { continue }
+                    let old = words[first + offset]
+                    result.append(Word(old.speaker, old.startMs, old.endMs, value))
                 }
                 first = end
             }
         }
         return result
+    }
+
+    /// D47 / D38.5 write-time straight-quote pairing across consecutive speaker runs of `TranscriptSegment`s.
+    /// Runs after speaker attribution and merges for all recognizers (Whistle, Parakeet, Cohere).
+    public static func normalizeQuotes(_ segments: [TranscriptSegment]) -> [TranscriptSegment] {
+        guard !segments.isEmpty else { return [] }
+        var result: [TranscriptSegment] = []
+        result.reserveCapacity(segments.count)
+        var first = 0
+        for end in 1...segments.count {
+            let speakerKey = segments[first].speakerID ?? ""
+            if end == segments.count || (segments[end].speakerID ?? "") != speakerKey {
+                let run = segments[first..<end]
+                let hasStraightQuote = run.contains { seg in
+                    seg.words.isEmpty ? seg.text.contains("\"") : seg.words.contains { $0.text.contains("\"") }
+                }
+                if !hasStraightQuote {
+                    result.append(contentsOf: run)
+                } else {
+                    var flatTexts: [String] = []
+                    for seg in run {
+                        if seg.words.isEmpty {
+                            flatTexts.append(seg.text)
+                        } else {
+                            flatTexts.append(contentsOf: seg.words.map(\.text))
+                        }
+                    }
+                    let quoted = quoteItems(flatTexts)
+                    var cursor = 0
+                    for seg in run {
+                        var updated = seg
+                        if seg.words.isEmpty {
+                            let text = quoted[cursor]
+                            cursor += 1
+                            guard !text.isEmpty else { continue }
+                            updated.text = text
+                            result.append(updated)
+                        } else {
+                            let segQuoted = Array(quoted[cursor..<(cursor + seg.words.count)])
+                            cursor += seg.words.count
+                            var newWords: [TimedWord] = []
+                            newWords.reserveCapacity(seg.words.count)
+                            var changed = false
+                            for (w, text) in zip(seg.words, segQuoted) {
+                                if text.isEmpty {
+                                    changed = true
+                                    continue
+                                }
+                                if text != w.text { changed = true }
+                                var copy = w
+                                copy.text = text
+                                newWords.append(copy)
+                            }
+                            guard !newWords.isEmpty else { continue }
+                            if changed {
+                                updated.words = newWords
+                                updated.text = Self.rebuildSegmentText(
+                                    originalText: seg.text,
+                                    originalWords: seg.words,
+                                    quotedTexts: segQuoted,
+                                    survivingWords: newWords
+                                )
+                            }
+                            result.append(updated)
+                        }
+                    }
+                }
+                first = end
+            }
+        }
+        return result
+    }
+
+    /// Rebuilds a segment's display text preserving exact original separators from `originalText`
+    /// (so standalone punctuation atoms like `["\"Hello", " world", "!\""]` stay `"“Hello world!”"`).
+    private static func rebuildSegmentText(
+        originalText: String,
+        originalWords: [TimedWord],
+        quotedTexts: [String],
+        survivingWords: [TimedWord]
+    ) -> String {
+        var searchStart = originalText.startIndex
+        var spans: [Range<String.Index>] = []
+        spans.reserveCapacity(originalWords.count)
+        for word in originalWords {
+            guard let range = originalText.range(of: word.text, range: searchStart..<originalText.endIndex) else {
+                return joinSegmentWords(survivingWords)
+            }
+            spans.append(range)
+            searchStart = range.upperBound
+        }
+        var out = ""
+        var lastKeptIndex: Int?
+        for i in originalWords.indices {
+            let replacement = quotedTexts[i]
+            guard !replacement.isEmpty else { continue }
+            if let prev = lastKeptIndex {
+                let sepStart = spans[prev].upperBound
+                let sepEnd = spans[i].lowerBound
+                // When words between `prev` and `i` were dropped (orphan quotes), preserve at most one space if needed.
+                if prev + 1 == i {
+                    out.append(contentsOf: originalText[sepStart..<sepEnd])
+                } else if !replacement.first!.isWhitespace && out.last?.isWhitespace != true {
+                    out.append(" ")
+                }
+            } else {
+                out.append(contentsOf: originalText[originalText.startIndex..<spans[0].lowerBound])
+            }
+            out.append(contentsOf: replacement)
+            lastKeptIndex = i
+        }
+        if lastKeptIndex != nil {
+            out.append(contentsOf: originalText[spans[originalWords.count - 1].upperBound..<originalText.endIndex])
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Fallback word joiner without doubling spaces on Apple Speech's leading-whitespace words.
+    private static func joinSegmentWords(_ words: [TimedWord]) -> String {
+        var out = ""
+        for word in words {
+            if out.isEmpty {
+                out.append(contentsOf: word.text)
+            } else if word.text.first?.isWhitespace == true || out.last?.isWhitespace == true {
+                out.append(contentsOf: word.text)
+            } else {
+                out.append(" ")
+                out.append(contentsOf: word.text)
+            }
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func quoteItems(_ texts: [String]) -> [String] {
@@ -541,10 +677,20 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
             if !fm.fileExists(atPath: fileURL.path) {
                 guard fm.createFile(atPath: fileURL.path, contents: nil) else { return }
             }
-            guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
+            guard let handle = try? FileHandle(forUpdating: fileURL) else { return }
             defer { try? handle.close() }
             do {
-                _ = try handle.seekToEnd()
+                let endOffset = try handle.seekToEnd()
+                if endOffset > 0 {
+                    try handle.seek(toOffset: endOffset - 1)
+                    let lastByte = try handle.read(upToCount: 1)
+                    try handle.seek(toOffset: endOffset)
+                    if lastByte?.first != UInt8(ascii: "\n") {
+                        var prefixed = Data([UInt8(ascii: "\n")])
+                        prefixed.append(encoded)
+                        encoded = prefixed
+                    }
+                }
                 try handle.write(contentsOf: encoded)
             } catch {
                 // Best-effort cache write; cold decode remains authoritative.

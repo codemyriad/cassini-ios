@@ -220,7 +220,7 @@ extension TranscriptionJobTests {
 
     final class FakeHost: TranscriptionJobHost, @unchecked Sendable {
         private let lock = NSLock()
-        private let settings: JobSettings
+        private var _settings: JobSettings
         private let notes: NoteStore
         private var _applied: [(noteID: UUID, generation: Int)] = []
         private var _analyses: [SpeakerAnalysis] = []
@@ -229,7 +229,12 @@ extension TranscriptionJobTests {
         var failsApplying = false
 
         init(_ settings: JobSettings, notes: NoteStore) {
-            self.settings = settings; self.notes = notes; _generation = settings.voicesGeneration
+            self._settings = settings; self.notes = notes; _generation = settings.voicesGeneration
+        }
+
+        var settings: JobSettings {
+            get { lock.withLock { _settings } }
+            set { lock.withLock { _settings = newValue } }
         }
 
         /// The saved voices live matching sees, while the Forget everyone generation is `generation`.
@@ -246,7 +251,7 @@ extension TranscriptionJobTests {
         /// Every analysis the job gave the note, in order.
         var analyses: [SpeakerAnalysis] { lock.withLock { _analyses } }
 
-        func jobSettings() async -> JobSettings { settings }
+        func jobSettings() async -> JobSettings { lock.withLock { _settings } }
         func liveVoices(generation: Int) async -> @Sendable () -> [SavedVoice] {
             { [self] in lock.withLock { _generation == generation ? _voices : [] } }
         }
@@ -254,7 +259,12 @@ extension TranscriptionJobTests {
             if lock.withLock({ failsApplying }) { throw CocoaError(.fileWriteUnknown) }
             // As the app does: the streamed words with their speakers, else the words get the analysis's turns.
             _ = try await notes.mutate(noteID) { note in
-                note.transcript = analysis.transcript ?? SpeakerAttribution.assign(note.transcript, turns: analysis.turns)
+                let shouldNormalize = analysis.normalizeQuotes && (analysis.expectedRawFingerprint == nil ||
+                    ProvenanceRecord.fingerprint(of: note.transcript) == analysis.expectedRawFingerprint)
+                let raw = analysis.turns.isEmpty && analysis.transcript == nil
+                    ? note.transcript
+                    : (analysis.transcript ?? SpeakerAttribution.assign(note.transcript, turns: analysis.turns))
+                note.transcript = shouldNormalize ? CohereFinal.normalizeQuotes(raw) : raw
             }
             lock.withLock {
                 _applied.append((noteID, generation))

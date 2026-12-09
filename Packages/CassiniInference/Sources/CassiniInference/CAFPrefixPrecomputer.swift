@@ -1102,8 +1102,13 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         abortedBlock = true
                         break
                     }
-                    let words = result.words.map { TimedWord(text: $0.word, start: offset + $0.start, end: offset + $0.end) }
-                    let segment = TranscriptSegment(text: result.text, start: offset, end: Double(boundary.endSample) / 16_000, words: words)
+                    let segmentEnd = Double(boundary.endSample) / 16_000
+                    let words = result.words.map { word in
+                        let start = min(segmentEnd, max(offset, offset + word.start))
+                        let end = max(start, min(segmentEnd, offset + word.end))
+                        return TimedWord(text: word.word, start: start, end: end)
+                    }
+                    let segment = TranscriptSegment(text: result.text, start: offset, end: segmentEnd, words: words)
                     if !segment.text.isEmpty {
                         segments.append(segment)
                         onLiveWords?(noteID, segments.flatMap(\.draftWords))

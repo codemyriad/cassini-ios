@@ -168,5 +168,230 @@ extension TranscriptionJobTests {
             #expect(note.versions?.count == versions, "the one-voice words are recognised as saved, not saved again")
             #expect(Set(note.transcript.compactMap(\.speakerID)) == ["a", "b"])
         }
+
+        @Test func editingDuringSpeakerPausePreservesOriginalVersionAndRejectsFalseProvenanceOnFailure() async throws {
+            let analyzer = FakeAnalyzer(analysis: OneVoice.twoSpeakers, suspends: true)
+            let h = try await Harness(analyzer: analyzer)
+            let stop = StopSignal()
+            let running = Task { await h.run(stop: stop) }
+            try await h.until("the speaker step runs") { analyzer.analyzeCount == 1 }
+            stop.stop(.pause(.user))
+            try await h.until("the stop cancels the analysis") { analyzer.cancelledWhileWaiting == 1 }
+            analyzer.resume()
+            #expect(await running.value.0 == .paused(.user))
+
+            let originalNote = try #require(await h.note())
+            let originalSegments = originalNote.transcript
+            #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil)
+
+            // User edits the paused transcript before resuming; speaker application then fails.
+            let edited = [TranscriptSegment(text: "User edited text", start: 0, end: 1,
+                                            speaker: originalSegments.first?.speaker,
+                                            speakerID: originalSegments.first?.speakerID,
+                                            words: [TimedWord(text: "User edited text", start: 0, end: 1)])]
+            _ = try await h.notes.mutate(h.noteID) { $0.transcript = edited }
+            h.host.failsApplying = true
+
+            let (resumed, _) = await h.run()
+            #expect(resumed == .done)
+            let finalNote = try #require(await h.note())
+            #expect(finalNote.speakerAnalysisFailure == .speakers)
+            #expect(finalNote.transcript == edited, "user edit must survive speaker failure")
+            let savedTranscriptionVersion = try #require(finalNote.versions?.last(where: { $0.kind == .transcription }))
+            #expect(savedTranscriptionVersion.segments == originalSegments,
+                    "original recognition version must not be overwritten with user edits")
+            #expect(h.provenanceFiles.record(of: finalNote.transcript, in: h.noteID) == nil,
+                    "user edits must never acquire recognition provenance")
+            #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil,
+                    "original recognition provenance must remain intact")
+        }
+
+        @Test func editingDuringSpeakerPauseRejectsFalseProvenanceOnSuccessfulResume() async throws {
+            let analyzer = FakeAnalyzer(analysis: OneVoice.twoSpeakers, suspends: true)
+            let h = try await Harness(analyzer: analyzer)
+            let stop = StopSignal()
+            let running = Task { await h.run(stop: stop) }
+            try await h.until("the speaker step runs") { analyzer.analyzeCount == 1 }
+            stop.stop(.pause(.user))
+            try await h.until("the stop cancels the analysis") { analyzer.cancelledWhileWaiting == 1 }
+            analyzer.resume()
+            #expect(await running.value.0 == .paused(.user))
+
+            let originalNote = try #require(await h.note())
+            let originalSegments = originalNote.transcript
+            let edited = [TranscriptSegment(text: "5'10\" tall", start: 0, end: 1,
+                                            speaker: originalSegments.first?.speaker,
+                                            speakerID: originalSegments.first?.speakerID,
+                                            words: [
+                                                TimedWord(text: "5'10\"", start: 0, end: 0.5),
+                                                TimedWord(text: "tall", start: 0.5, end: 1.0),
+                                            ])]
+            _ = try await h.notes.mutate(h.noteID) { $0.transcript = edited }
+
+            let (resumed, _) = await h.run()
+            #expect(resumed == .done)
+            let finalNote = try #require(await h.note())
+            #expect(finalNote.transcript.map(\.text) == ["5'10\" tall"],
+                    "user-edited straight quote must not be rewritten on successful speaker resume")
+            #expect(h.provenanceFiles.record(of: finalNote.transcript, in: h.noteID) == nil,
+                    "edited transcript must never acquire false recognition provenance on successful resume")
+            #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil,
+                    "original recognition provenance must remain intact")
+        }
+
+        @Test func editingQuotedTranscriptDuringSpeakerPauseAndDisablingSpeakersOnResumePreservesEdit() async throws {
+            let quotedScript = [
+                TranscriptSegment(text: "\"hello world\"", start: 0, end: 70, words: [
+                    TimedWord(text: "\"hello", start: 0, end: 0.5),
+                    TimedWord(text: "world\"", start: 0.5, end: 70.0),
+                ]),
+            ]
+            let analyzer = FakeAnalyzer(analysis: OneVoice.twoSpeakers, suspends: true)
+            let h = try await Harness(script: quotedScript, analyzer: analyzer)
+            let stop = StopSignal()
+            let running = Task { await h.run(stop: stop) }
+            try await h.until("the speaker step runs") { analyzer.analyzeCount == 1 }
+            stop.stop(.pause(.user))
+            try await h.until("the stop cancels the analysis") { analyzer.cancelledWhileWaiting == 1 }
+            analyzer.resume()
+            #expect(await running.value.0 == .paused(.user))
+
+            let originalNote = try #require(await h.note())
+            let originalSegments = originalNote.transcript
+            let edited = [TranscriptSegment(text: "5'10\" tall", start: 0, end: 70,
+                                            speaker: originalSegments.first?.speaker,
+                                            speakerID: originalSegments.first?.speakerID,
+                                            words: [
+                                                TimedWord(text: "5'10\"", start: 0, end: 0.5),
+                                                TimedWord(text: "tall", start: 0.5, end: 70.0),
+                                            ])]
+            _ = try await h.notes.mutate(h.noteID) { $0.transcript = edited }
+            // User disables speaker identification before resuming.
+            h.host.settings = JobSettings(allowSpeechDownload: true, identifySpeakers: false,
+                                          allowSpeakerDownload: true, voicesGeneration: 7)
+
+            let (resumed, _) = await h.run()
+            #expect(resumed == .done)
+            let finalNote = try #require(await h.note())
+            #expect(finalNote.transcript == edited, "user edit must not be overwritten when resuming with speaker ID disabled")
+            #expect(h.provenanceFiles.record(of: finalNote.transcript, in: h.noteID) == nil)
+            #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil)
+        }
+
+        @Test func recoveryAfterSpeakerNormalizedQuotesCrossingTurnBoundaryPreservesTranscriptAndEdits() async throws {
+            // Quotes cross a speaker turn boundary ("hello on speaker A, world" on speaker B):
+            // speaker-specific D47 normalization yields "hello" / "world" (both orphan quotes dropped),
+            // whose fingerprint differs from both raw ("hello / world") and one-voice (“hello / world”).
+            let crossSpeakerScript = [
+                TranscriptSegment(text: "\"hello", start: 0, end: 35, words: [
+                    TimedWord(text: "\"hello", start: 0, end: 35),
+                ]),
+                TranscriptSegment(text: "world\"", start: 35, end: 70, words: [
+                    TimedWord(text: "world\"", start: 35, end: 70),
+                ]),
+            ]
+            let twoSpeakerTurns = SpeakerAnalysis(
+                turns: [
+                    SpeakerTurn(speakerID: "a", start: 0, end: 35),
+                    SpeakerTurn(speakerID: "b", start: 35, end: 70),
+                ],
+                prints: []
+            )
+            let h = try await Harness(script: crossSpeakerScript, analyzer: FakeAnalyzer(analysis: twoSpeakerTurns))
+            #expect(await h.run().0 == .done)
+
+            let afterFirstRun = try #require(await h.note())
+            #expect(afterFirstRun.transcript.map(\.text) == ["hello", "world"])
+            let versionCountAfterFirstRun = afterFirstRun.versions?.count ?? 0
+            #expect(h.provenanceFiles.record(of: afterFirstRun.transcript, in: h.noteID) != nil)
+
+            // Simulate crash right after recordSpeakers saved provenance, before checkpoint deletion:
+            // re-persist the completed words checkpoint, then let the user edit the note before Resume.
+            let savedCheckpoint = try #require(h.checkpoints.saved.last)
+            try h.files.save(savedCheckpoint, for: h.noteID)
+            let edited = [
+                TranscriptSegment(text: "User edited recovery", start: 0, end: 70,
+                                  speaker: afterFirstRun.transcript.first?.speaker,
+                                  speakerID: afterFirstRun.transcript.first?.speakerID,
+                                  words: [TimedWord(text: "User edited recovery", start: 0, end: 70)]),
+            ]
+            _ = try await h.notes.mutate(h.noteID) { $0.transcript = edited }
+
+            let (resumed, _) = await h.run()
+            #expect(resumed == .done)
+            let finalNote = try #require(await h.note())
+            #expect(finalNote.transcript.map(\.text) == ["User edited recovery"],
+                    "recovery resume must not overwrite the already-saved/edited transcript")
+            #expect((finalNote.versions?.count ?? 0) == versionCountAfterFirstRun,
+                    "recovery resume must not create another transcription version")
+            #expect(h.provenanceFiles.record(of: finalNote.transcript, in: h.noteID) == nil,
+                    "user edit must not acquire recognition provenance")
+        }
+
+        @Test func quotedTranscriptNormalizesAndKeepsProvenanceAcrossSpeakerOutcomesAndLeavesSpeakersOnlyUntouched() async throws {
+            let quotedScript = [
+                TranscriptSegment(text: "\"hello world\"", start: 0, end: 70, words: [
+                    TimedWord(text: "\"hello", start: 0, end: 0.5),
+                    TimedWord(text: "world\"", start: 0.5, end: 70.0),
+                ]),
+            ]
+
+            // 1. Speaker analysis succeeds: quotes normalize and provenance stays attached with diarization.
+            do {
+                let h = try await Harness(script: quotedScript,
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 70)], prints: [])))
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                let rec = try #require(h.provenanceFiles.record(of: note.transcript, in: h.noteID))
+                #expect(rec.speakerDiarization != nil)
+            }
+
+            // 2. Speaker analysis returns empty turns: quotes normalize and provenance still describes the note.
+            do {
+                let h = try await Harness(script: quotedScript,
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [], prints: [])))
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                #expect(h.provenanceFiles.record(of: note.transcript, in: h.noteID) != nil,
+                        "empty turns must re-point provenance to the quote-normalized transcript")
+            }
+
+            // 3. Speaker analysis fails: quotes normalize and provenance still describes the note.
+            do {
+                let h = try await Harness(script: quotedScript, analyzer: FailingAnalyzer())
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.speakerAnalysisFailure == .speakers)
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                #expect(h.provenanceFiles.record(of: note.transcript, in: h.noteID) != nil)
+            }
+
+            // 4. Identify speakers (.speakersOnly) on an existing note with 5'10" leaves text and provenance untouched.
+            do {
+                let h = try await Harness(analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
+                let existing = [
+                    TranscriptSegment(text: "5'10\" tall", start: 0, end: 1, words: [
+                        TimedWord(text: "5'10\"", start: 0, end: 0.5),
+                        TimedWord(text: "tall", start: 0.5, end: 1.0),
+                    ]),
+                ]
+                _ = try await h.notes.mutate(h.noteID) { $0.transcript = existing }
+                let priorProvenance = ProvenanceRecord(
+                    provenance: .appleRun(language: "en", inferenceMs: 10, resumedFromMs: 0, model: "test",
+                                          device: RunDevice(model: "test", system: "iOS 26")),
+                    transcript: existing
+                )
+                try h.provenanceFiles.save(priorProvenance, for: h.noteID)
+
+                #expect(await h.run(kind: .speakersOnly).0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["5'10\" tall"], ".speakersOnly must never rewrite straight quotes")
+                #expect(note.transcript[0].words.map(\.text) == ["5'10\"", "tall"])
+                let rec = try #require(h.provenanceFiles.record(of: note.transcript, in: h.noteID))
+                #expect(rec.words == priorProvenance.words)
+            }
+        }
     }
 }

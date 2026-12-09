@@ -123,11 +123,12 @@ public struct Transcript: Hashable, Sendable {
         return words
     }
 
-    /// Android's `Char.isLetterOrDigit`: a letter (category L) or a decimal digit (Nd), so a lone "²", "½" or "Ⅻ" is
-    /// not speech. Swift's `Character.isNumber` would count it.
+    /// Speech-bearing Unicode scalar: any letter (`L*`) or number (`N*`, including `Nd`, `Nl`, and `No` such as
+    /// `"²"`, `"½"`, `"Ⅷ"`), matching `TRANSCRIPTION-PARITY.md` §3.2 and Android `TokenWords.speechBearing`.
     static func isLetterOrDigit(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
-        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber: true
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber: true
         default: false
         }
     }

@@ -299,17 +299,21 @@ public enum CohereLanguage {
     /// Independent per-track 32-token evidence accumulator (`cohere_language.Evidence`).
     /// Track interleaving order does not affect the result.
     public struct Evidence: Sendable {
-        private let classifierProvider: @Sendable () -> Classifier?
+        private let blockLabeler: @Sendable ([String]) -> String?
         private var pending: [Int: [String]] = [:]
         private var labels: Set<String> = []
 
         public init(classifier: @escaping @Sendable () -> Classifier? = CohereLanguage.defaultClassifier) {
-            self.classifierProvider = classifier
+            self.blockLabeler = { block in classifier()?.label(block) }
+        }
+
+        public init(blockLabeler: @escaping @Sendable ([String]) -> String?) {
+            self.blockLabeler = blockLabeler
         }
 
         private mutating func vote(_ block: [String]) {
             guard block.count >= CohereLanguage.minimumRemainder, labels.count < 2 else { return }
-            if let model = classifierProvider(), let code = model.label(block) {
+            if let code = blockLabeler(block) {
                 labels.insert(code)
             }
         }
@@ -321,19 +325,11 @@ public enum CohereLanguage {
         public mutating func add(track: Int, texts: [String]) {
             guard labels.count < 2 else { return }
             var block = pending[track] ?? []
-            for text in texts {
-                for rawToken in text.split(whereSeparator: \.isWhitespace) {
-                    let token = String(rawToken)
-                    if token.unicodeScalars.count > CohereLanguage.maxTokenScalars
-                        || token.hasPrefix("__label__")
-                        || token == "</s>" {
-                        continue
-                    }
-                    block.append(token)
-                    if block.count == CohereLanguage.blockSize {
-                        vote(block)
-                        block.removeAll(keepingCapacity: true)
-                    }
+            for token in CohereLanguage.tokenize(texts) {
+                block.append(token)
+                if block.count == CohereLanguage.blockSize {
+                    vote(block)
+                    block.removeAll(keepingCapacity: true)
                 }
             }
             pending[track] = block
@@ -345,5 +341,23 @@ public enum CohereLanguage {
             }
             return labels.count == 1 ? labels.first! : "und"
         }
+    }
+
+    /// Filters and splits emitted word texts into valid `lid.176.ftz` tokens (`TRANSCRIPTION-PARITY.md` §4.2).
+    public static func tokenize(_ wordTexts: [String]) -> [String] {
+        var tokens: [String] = []
+        tokens.reserveCapacity(wordTexts.count)
+        for text in wordTexts {
+            for rawToken in text.split(whereSeparator: \.isWhitespace) {
+                let token = String(rawToken)
+                if token.unicodeScalars.count > maxTokenScalars
+                    || token.hasPrefix("__label__")
+                    || token == "</s>" {
+                    continue
+                }
+                tokens.append(token)
+            }
+        }
+        return tokens
     }
 }
