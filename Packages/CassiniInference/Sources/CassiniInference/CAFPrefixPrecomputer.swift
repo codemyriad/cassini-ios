@@ -551,7 +551,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
            prefix.kind == .cafPcm16LeFrames,
            prefix.sourceSampleRateHz == sourceRate {
             var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-            if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, {
+            if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
                 cancel.isSet || pressure.shouldYield(
                     minMemoryBytes: ParakeetMemory.beforeLoadBytes,
                     minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
@@ -934,7 +934,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 _ = restoredRaw.withUnsafeMutableBytes { decodedState.raw.copyBytes(to: $0) }
                 if restoredRaw.allSatisfy(\.isFinite) {
                     var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-                    if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, {
+                    if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, isCancelled: {
                         cancel.isSet || pressure.shouldYield(
                             minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
                             minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
