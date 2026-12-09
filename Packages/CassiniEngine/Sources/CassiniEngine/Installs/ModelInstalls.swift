@@ -92,6 +92,18 @@ import CassiniNotebook
     /// Whether a standalone install runs.
     public var isInstalling: Bool { installing != nil }
 
+    /// Whether an exclusive model removal holds out standalone installs.
+    public private(set) var isRemoving = false
+
+    /// Holds exclusive access against standalone installs for the duration of `work`.
+    /// Returns `nil` when a standalone install or another removal is already active.
+    public func withRemovalExclusion<T>(_ work: () async throws -> T) async throws -> T? {
+        guard installing == nil, !isRemoving else { return nil }
+        isRemoving = true
+        defer { isRemoving = false }
+        return try await work()
+    }
+
     /// The recognizer whose model the speech row and the download screen show.
     public var speechRecognizer: SpeechRecognizer { transcriber.recognizer }
 
@@ -183,6 +195,7 @@ import CassiniNotebook
     /// Installs `parts` now, in `ModelPart` order. While a standalone install runs, the parts it does not cover are
     /// installed after it, even when they are asked for during its closing refresh.
     public func install(_ parts: [ModelPart]) {
+        guard !isRemoving else { return }
         let parts = ModelPart.allCases.filter { $0 != .voices && (parts.contains($0) || ($0 == .speakers && parts.contains(.voices))) }
         let added = parts.filter {
             !queued.contains($0) && $0 != inFlight && ($0 != .speech || stored[.speech] != .unsupported)

@@ -171,10 +171,10 @@ public struct ModelRemovalPrompt: Hashable, Sendable, Identifiable {
     }
 
     /// Step 2 (`D117`): deletes the downloaded model's files only after confirmation, re-checking removability and
-    /// idle state to guard against stale/late confirmation.
-    public func confirmRemoveModel() async {
-        guard let prompt = pendingRemoval else { return }
-        pendingRemoval = nil
+    /// idle state to guard against stale/late confirmation. Takes the captured `prompt` from the alert's `presenting:`
+    /// parameter so SwiftUI flipping `isPresented` to `false` before the async task starts cannot drop confirmation.
+    public func confirmRemoveModel(_ prompt: ModelRemovalPrompt) async {
+        if pendingRemoval == prompt { pendingRemoval = nil }
         guard canRemove(prompt.part) else { return }
         isRemovingModel = true
         defer { isRemovingModel = false }
@@ -182,6 +182,12 @@ public struct ModelRemovalPrompt: Hashable, Sendable, Identifiable {
         if prompt.part == .speech {
             speechRemovedFallbackVisible = fellBackToWhistle
         }
+    }
+
+    /// Convenience for callers that confirm the currently pending removal prompt directly.
+    public func confirmRemoveModel() async {
+        guard let prompt = pendingRemoval else { return }
+        await confirmRemoveModel(prompt)
     }
 
     /// Installed bytes from the manifest (`ModelCatalog`), never typed by hand (HARMONY §12).

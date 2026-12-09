@@ -287,4 +287,32 @@ import CassiniNotebook
         #expect(ports.removedParts == [.speech])
         #expect(!model.speechRemovedFallbackVisible)
     }
+
+    /// Mirrors SwiftUI `.alert(isPresented:presenting:)` where tapping the destructive action flips `isPresented` to
+    /// `false` (invoking `cancelRemoveModel()`) before the scheduled `Task` runs `confirmRemoveModel(prompt)`.
+    @Test func confirmRemoveModelWithCapturedPromptSucceedsAfterSwiftUIAlertDismissal() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cassini-d117-alert-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let parakeetDir = ModelCatalog.parakeet.directory(in: root)
+        try FileManager.default.createDirectory(at: parakeetDir, withIntermediateDirectories: true)
+        try Data("notice".utf8).write(to: parakeetDir.appendingPathComponent(ModelDescriptor.noticeFile))
+
+        ports.modelStatuses = [.speech: .ready]
+        ports.removable = [.speech]
+        ports.fallbackOnSpeechRemoval = true
+        ports.onRemove = { part in try await ModelRepository.removePart(part, in: root) }
+        let model = await model()
+
+        model.requestRemoveModel(.speech)
+        let captured = try #require(model.pendingRemoval)
+        // SwiftUI dismisses the alert binding synchronously before running the async button action.
+        model.cancelRemoveModel()
+        #expect(model.pendingRemoval == nil)
+        #expect(FileManager.default.fileExists(atPath: parakeetDir.path))
+
+        await model.confirmRemoveModel(captured)
+        #expect(ports.removedParts == [.speech])
+        #expect(!FileManager.default.fileExists(atPath: parakeetDir.path))
+        #expect(model.speechRemovedFallbackVisible)
+    }
 }

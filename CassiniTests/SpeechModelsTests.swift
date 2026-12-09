@@ -354,4 +354,78 @@ import CassiniWhistle
         XCTAssertNil(test.graph.settings.speakerModelsConsentAt)
         XCTAssertFalse(settingsModel.speechRemovedFallbackVisible)
     }
+
+    func testD117ModelRemovalHoldsExclusionAgainstNewJobsAndInstallsWhileSuspended() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let suite = "cassini.d117.exclusion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let parakeetDir = try seedModelDirectory(ModelCatalog.parakeet, in: root)
+        let store = SpeechModelsStore(root: root, defaults: defaults, storage: FakeStorage(), whistle: accepted,
+            parakeetLinked: true, platform: .iOS26, physicalMemory: 6 << 30, availableMemory: { ParakeetMemory.beforeLoadBytes },
+            installed: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verified: { FileManager.default.fileExists(atPath: parakeetDir.path) },
+            verify: { FileManager.default.fileExists(atPath: parakeetDir.path) })
+        let parakeet = FakeTranscriber(.returns([], total: 1), status: .ready, recognizer: .parakeet)
+        let test = TestGraph(root: root, suite: suite, transcriber: parakeet, speechModels: store, modelRoot: root)
+        defer { test.tearDown() }
+
+        let noteStore = try XCTUnwrap(test.graph.library.noteStore)
+        var note = Note(id: UUID(), title: "Meeting", audioFilename: "audio.wav")
+        note.duration = 2
+        try await noteStore.save(note)
+        try Data("audio".utf8).write(to: noteStore.audioURL(for: note))
+        await test.graph.start()
+        test.graph.settings.recordConsent()
+
+        let deletionEntered = expectation(description: "model removal entered off-main deletion")
+        let releaseGate = AsyncStream<Void>.makeStream()
+        let gatedAdapter = SettingsAdapter(
+            settings: test.graph.settings, library: test.graph.library, voices: test.graph.voices,
+            processing: test.graph.processing, notices: test.graph.noticeCenter,
+            transcriber: test.graph.environment.transcriber, platform: test.graph.environment.platform,
+            modelsRoot: root,
+            removePart: { part, modelsRoot, verifier in
+                deletionEntered.fulfill()
+                for await _ in releaseGate.stream { break }
+                try await ModelRepository.removePart(part, in: modelsRoot, verifier: verifier)
+            },
+            defaults: defaults)
+        let settingsModel = SettingsModel(ports: gatedAdapter)
+        await settingsModel.appeared()
+
+        settingsModel.requestRemoveModel(.speech)
+        let captured = try XCTUnwrap(settingsModel.pendingRemoval)
+        settingsModel.cancelRemoveModel()
+        let removalTask = Task { await settingsModel.confirmRemoveModel(captured) }
+        await fulfillment(of: [deletionEntered], timeout: 10)
+
+        // While deletion is suspended, neither a new transcription job nor a standalone model install may start.
+        let transcribeStarted = expectation(description: "transcribe task entered")
+        let transcribeFinished = Mutex(false)
+        let transcribeTask = Task {
+            transcribeStarted.fulfill()
+            let outcome = await test.graph.processing.transcribe(note.id)
+            transcribeFinished.withLock { $0 = true }
+            return outcome
+        }
+        await fulfillment(of: [transcribeStarted], timeout: 10)
+        for _ in 0..<5 { await Task.yield() }
+        test.graph.processing.models.install([.speech])
+        XCTAssertFalse(test.graph.processing.models.isInstalling, "standalone install must be blocked during removal")
+        XCTAssertFalse(transcribeFinished.withLock { $0 }, "transcribe must wait while removal holds queue lock")
+        XCTAssertNil(test.graph.processing.state.running, "queue must not claim or start a job while deletion is in flight")
+        XCTAssertTrue(test.graph.processing.models.isRemoving)
+
+        // Release deletion; files are removed, consent is cleared, and the waiting transcribe unblocks afterward.
+        releaseGate.continuation.yield(())
+        releaseGate.continuation.finish()
+        await removalTask.value
+        XCTAssertFalse(FileManager.default.fileExists(atPath: parakeetDir.path))
+        XCTAssertNil(test.graph.settings.modelsConsentAt)
+        XCTAssertEqual(store.displayRecognizer, .whistle)
+        XCTAssertTrue(settingsModel.speechRemovedFallbackVisible)
+
+        _ = await transcribeTask.value
+        await test.graph.processing.coordinator?.awaitIdle()
+    }
 }

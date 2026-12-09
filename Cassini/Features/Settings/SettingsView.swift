@@ -126,10 +126,10 @@ private struct SettingsForm: View {
                 set: { if !$0 { model.cancelRemoveModel() } }
             ),
             presenting: model.pendingRemoval
-        ) { _ in
+        ) { prompt in
             Button(SettingsPhase2Copy.cancel, role: .cancel) { model.cancelRemoveModel() }
             Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
-                Task { await model.confirmRemoveModel() }
+                Task { await model.confirmRemoveModel(prompt) }
             }
         } message: { prompt in
             Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(

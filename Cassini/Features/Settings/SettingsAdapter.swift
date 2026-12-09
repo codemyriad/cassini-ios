@@ -16,14 +16,18 @@ import CassiniNotebook
     @ObservationIgnored let platform: PlatformFacts
     @ObservationIgnored private let modelsRoot: URL
     @ObservationIgnored private let verifier: ModelVerifier
+    @ObservationIgnored private let removePart: @Sendable (ModelPart, URL, ModelVerifier) async throws -> Void
 
     init(settings: SettingsStore, library: LibraryStore, voices: VoicesStore, processing: ProcessingStore,
          notices: NoticeCenter, transcriber: any Transcribing, platform: PlatformFacts,
          modelsRoot: URL = ModelCatalog.defaultRoot, verifier: ModelVerifier = .shared,
+         removePart: @escaping @Sendable (ModelPart, URL, ModelVerifier) async throws -> Void = {
+             try await ModelRepository.removePart($0, in: $1, verifier: $2)
+         },
          defaults: UserDefaults = .standard) {
         self.settings = settings; self.library = library; self.voicesStore = voices; self.processing = processing
         self.notices = notices; self.transcriber = transcriber; self.platform = platform
-        self.modelsRoot = modelsRoot; self.verifier = verifier; self.defaults = defaults
+        self.modelsRoot = modelsRoot; self.verifier = verifier; self.removePart = removePart; self.defaults = defaults
     }
 
     /// The stored status of each part, with the standalone install and the running job's model download over it.
@@ -33,6 +37,7 @@ import CassiniNotebook
         if let speechModels, speechModels.parakeetCapable {
             if speechModels.installation == .checking { statuses[.speech] = .checking }
             if speechModels.installation == .unavailable { statuses[.speech] = .failed(.fileCheckFailed) }
+            if speechModels.installation == .missing, statuses[.speech] == .ready { statuses[.speech] = .notDownloaded }
         }
         return statuses
     }
@@ -65,7 +70,13 @@ import CassiniNotebook
     var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     func canRemove(_ part: ModelPart) -> Bool {
-        guard !processing.models.isInstalling, processing.state.running == nil else { return false }
+        guard !processing.models.isInstalling, !processing.models.isRemoving, processing.state.running == nil else {
+            return false
+        }
+        return isRemovablePart(part)
+    }
+
+    private func isRemovablePart(_ part: ModelPart) -> Bool {
         switch part {
         case .speech:
             if let speechModels {
@@ -81,25 +92,31 @@ import CassiniNotebook
 
     func removeModel(_ part: ModelPart) async throws -> Bool {
         guard canRemove(part) else { return false }
-        switch part {
-        case .speech:
-            let fellBackToWhistle: Bool
-            if let speechModels {
-                fellBackToWhistle = try await speechModels.removeParakeet(verifier: verifier)
-            } else {
-                try await ModelRepository.removePart(.speech, in: modelsRoot, verifier: verifier)
-                fellBackToWhistle = false
+        let removePart = self.removePart
+        return try await processing.withIdleModelExclusion {
+            guard isRemovablePart(part) else { return false }
+            switch part {
+            case .speech:
+                let fellBackToWhistle: Bool
+                if let speechModels {
+                    fellBackToWhistle = try await speechModels.removeParakeet(verifier: verifier) { root, verifier in
+                        try await removePart(.speech, root, verifier)
+                    }
+                } else {
+                    try await removePart(.speech, modelsRoot, verifier)
+                    fellBackToWhistle = false
+                }
+                settings.modelsConsentAt = nil
+                await processing.models.refresh()
+                return fellBackToWhistle
+            case .speakers:
+                try await removePart(.speakers, modelsRoot, verifier)
+                settings.speakerModelsConsentAt = nil
+                await processing.models.refresh()
+                return false
+            case .voices:
+                return false
             }
-            settings.modelsConsentAt = nil
-            await processing.models.refresh()
-            return fellBackToWhistle
-        case .speakers:
-            try await ModelRepository.removePart(.speakers, in: modelsRoot, verifier: verifier)
-            settings.speakerModelsConsentAt = nil
-            await processing.models.refresh()
-            return false
-        case .voices:
-            return false
-        }
+        } ?? false
     }
 }

@@ -257,6 +257,38 @@ final class SettingsFlowTests: XCTestCase {
         XCTAssertTrue(parakeet.wait(until: NSPredicate(format: "selected == true"), within: 15))
     }
 
+    @MainActor func testRemovingParakeetRequiresConfirmationAndDeletesOnSecondTap() {
+        let app = openSettings(["--d78", "--d78-capable", "--d78-verified"])
+        openPage(app, "transcriptionRow", title: "Transcription")
+        let whistle = app.buttons["chooseWhistle"], parakeet = app.buttons["chooseParakeet"]
+        XCTAssertTrue(parakeet.wait(until: NSPredicate(format: "selected == true"), within: 15))
+
+        // Step 1: low-prominence overflow menu opens confirmation 6; Cancel keeps Parakeet selected.
+        let options = app.buttons["removeModelOptions-speech"]
+        XCTAssertTrue(options.waitForExistence(within: 10))
+        options.tap()
+        let removeTrigger = app.buttons["Remove…"]
+        XCTAssertTrue(removeTrigger.waitForExistence(within: 5))
+        removeTrigger.tap()
+
+        let alert = app.alerts["Remove Parakeet Ultra?"]
+        XCTAssertTrue(alert.waitForExistence(within: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(within: 5))
+        XCTAssertTrue(parakeet.isSelected)
+        XCTAssertFalse(app.staticTexts["parakeetRemovedFallback"].exists)
+
+        // Step 2: confirming Remove deletes files, falls back to Whistle, and shows the fallback line.
+        options.tap()
+        XCTAssertTrue(removeTrigger.waitForExistence(within: 5))
+        removeTrigger.tap()
+        XCTAssertTrue(alert.waitForExistence(within: 5))
+        alert.buttons["Remove"].tap()
+        XCTAssertTrue(whistle.wait(until: NSPredicate(format: "selected == true"), within: 15))
+        XCTAssertTrue(app.staticTexts["parakeetRemovedFallback"].waitForExistence(within: 10))
+        XCTAssertFalse(options.exists)
+    }
+
     @MainActor func testSpeakerChoicesPersistAndAboutOpensPrivacyDirectly() {
         let app = openSettings()
         openPage(app, "speakersRow", title: "Speakers")
