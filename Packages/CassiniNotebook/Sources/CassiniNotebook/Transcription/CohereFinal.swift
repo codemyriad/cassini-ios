@@ -389,17 +389,24 @@ public enum CohereFinal {
                         } else {
                             var newWords: [TimedWord] = []
                             newWords.reserveCapacity(seg.words.count)
+                            var changed = false
                             for w in seg.words {
                                 let text = quoted[cursor]
                                 cursor += 1
-                                guard !text.isEmpty else { continue }
+                                if text.isEmpty {
+                                    changed = true
+                                    continue
+                                }
+                                if text != w.text { changed = true }
                                 var copy = w
                                 copy.text = text
                                 newWords.append(copy)
                             }
                             guard !newWords.isEmpty else { continue }
-                            updated.words = newWords
-                            updated.text = newWords.map(\.text).joined(separator: " ")
+                            if changed {
+                                updated.words = newWords
+                                updated.text = Self.joinSegmentWords(newWords)
+                            }
                             result.append(updated)
                         }
                     }
@@ -408,6 +415,22 @@ public enum CohereFinal {
             }
         }
         return result
+    }
+
+    /// Joins word texts into a segment string without doubling spaces on Apple Speech's leading-whitespace words.
+    private static func joinSegmentWords(_ words: [TimedWord]) -> String {
+        var out = ""
+        for word in words {
+            if out.isEmpty {
+                out.append(contentsOf: word.text)
+            } else if word.text.first?.isWhitespace == true || out.last?.isWhitespace == true {
+                out.append(contentsOf: word.text)
+            } else {
+                out.append(" ")
+                out.append(contentsOf: word.text)
+            }
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func quoteItems(_ texts: [String]) -> [String] {

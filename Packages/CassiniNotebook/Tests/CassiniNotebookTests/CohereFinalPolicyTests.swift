@@ -419,5 +419,22 @@ import Testing
         #expect(singleOrphan[0].words[0].id == keptID)
         #expect(singleOrphan[0].words[0].lowConfidenceSpeaker == true)
         #expect(singleOrphan[0].text == "hello")
+
+        // Apple Speech whitespace-bearing words preserve single spacing without doubling spaces,
+        // and unchanged segments in the same quoted run keep their original text verbatim.
+        let appleSpeech = CohereFinal.normalizeQuotes([
+            TranscriptSegment(text: "\"hello world\"", start: 0.0, end: 1.0, speakerID: "spk_a", words: [
+                TimedWord(text: "\"hello", start: 0.0, end: 0.5),
+                TimedWord(text: " world\"", start: 0.5, end: 1.0),
+            ]),
+            TranscriptSegment(text: "unchanged  spacing", start: 1.0, end: 2.0, speakerID: "spk_a", words: [
+                TimedWord(text: "unchanged", start: 1.0, end: 1.5),
+                TimedWord(text: "  spacing", start: 1.5, end: 2.0),
+            ]),
+        ])
+        #expect(appleSpeech.count == 2)
+        #expect(appleSpeech[0].text == "\u{201C}hello world\u{201D}")
+        #expect(appleSpeech[0].words.map(\.text) == ["\u{201C}hello", " world\u{201D}"])
+        #expect(appleSpeech[1].text == "unchanged  spacing")
     }
 }
