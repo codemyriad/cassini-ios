@@ -551,7 +551,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
            prefix.kind == .cafPcm16LeFrames,
            prefix.sourceSampleRateHz == sourceRate {
             var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-            if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, cancel: {
+            if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, {
                 cancel.isSet || pressure.shouldYield(
                     minMemoryBytes: ParakeetMemory.beforeLoadBytes,
                     minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
@@ -566,7 +566,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         var windowSpeakers: WindowSpeakers?
         if config.identifySpeakers(), let engines = await config.speakerEngines?() {
             let printsReady = await config.printsReady()
-            let keepingClips = resumedCheckpoint?.speakers?.clipsBytes
+            let keepingClips = resumedCheckpoint?.speakers?.clipSamples
             let clips: ClipFile? = if printsReady, let url = checkpoints.clipsURL(for: noteID) {
                 try? ClipFile(url: url, keeping: keepingClips)
             } else {
@@ -934,7 +934,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 _ = restoredRaw.withUnsafeMutableBytes { decodedState.raw.copyBytes(to: $0) }
                 if restoredRaw.allSatisfy(\.isFinite) {
                     var verifyHasher = LiveCAFReader.IncrementalPrefixHasher()
-                    if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, cancel: {
+                    if let sha = try? verifyHasher.advance(to: prefix.committedUnitCount, using: reader, {
                         cancel.isSet || pressure.shouldYield(
                             minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
                             minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes
