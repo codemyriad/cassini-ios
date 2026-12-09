@@ -258,14 +258,13 @@ public enum CohereFinal {
         if let audioEndMs {
             end = min(end, audioEndMs)
         }
-        let clampEnd = max(floorStart, end)
         var out: [Word] = []
         out.reserveCapacity(raw.words.count)
         for entry in raw.words {
             let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
-            let start = min(clampEnd, max(floorStart, base + entry.startMs))
-            let wordEnd = max(start, min(clampEnd, base + entry.endMs))
+            let start = min(end, max(floorStart, base + entry.startMs))
+            let wordEnd = max(start, min(end, base + entry.endMs))
             out.append(Word(speaker, start, wordEnd, trimmed))
         }
         return out

@@ -291,4 +291,17 @@ import Testing
         cache.set(CohereRecognizedWords(text: "late", words: [CohereRawWord(text: "late", startMs: 0, endMs: 100)]), for: extraKey)
         #expect(!FileManager.default.fileExists(atPath: noteDir.path))
     }
+
+    @Test func placeWordsClampsToAudioEndWhenEarlierThanSegmentStart() {
+        // Matches reference.py and Android TrackPlacement.placeWords when audioEndMs < segment.startMs.
+        let placed = CohereFinal.placeWords(
+            raw: CohereRecognizedWords(text: "late", words: [CohereRawWord(text: "late", startMs: 100, endMs: 300)]),
+            segment: CohereFinal.Span(startSample: 32_000, endSample: 48_000),
+            sampleCount: 16_000,
+            offsetMs: 0,
+            audioEndMs: 1_500,
+            speaker: "source"
+        )
+        #expect(placed == [Word("source", 1_500, 1_500, "late")])
+    }
 }
