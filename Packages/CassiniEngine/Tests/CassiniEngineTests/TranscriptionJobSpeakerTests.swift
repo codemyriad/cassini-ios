@@ -286,7 +286,8 @@ extension TranscriptionJobTests {
                 ]
                 _ = try await h.notes.mutate(h.noteID) { $0.transcript = existing }
                 let priorProvenance = ProvenanceRecord(
-                    provenance: .appleRun(language: "en", inferenceMs: 10, resumedFromMs: nil, model: "test", device: "test"),
+                    provenance: .appleRun(language: "en", inferenceMs: 10, resumedFromMs: 0, model: "test",
+                                          device: RunDevice(model: "test", system: "iOS 26")),
                     transcript: existing
                 )
                 try h.provenanceFiles.save(priorProvenance, for: h.noteID)
