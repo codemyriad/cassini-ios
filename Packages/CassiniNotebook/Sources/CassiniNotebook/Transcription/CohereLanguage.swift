@@ -299,17 +299,21 @@ public enum CohereLanguage {
     /// Independent per-track 32-token evidence accumulator (`cohere_language.Evidence`).
     /// Track interleaving order does not affect the result.
     public struct Evidence: Sendable {
-        private let classifierProvider: @Sendable () -> Classifier?
+        private let blockLabeler: @Sendable ([String]) -> String?
         private var pending: [Int: [String]] = [:]
         private var labels: Set<String> = []
 
         public init(classifier: @escaping @Sendable () -> Classifier? = CohereLanguage.defaultClassifier) {
-            self.classifierProvider = classifier
+            self.blockLabeler = { block in classifier()?.label(block) }
+        }
+
+        public init(blockLabeler: @escaping @Sendable ([String]) -> String?) {
+            self.blockLabeler = blockLabeler
         }
 
         private mutating func vote(_ block: [String]) {
             guard block.count >= CohereLanguage.minimumRemainder, labels.count < 2 else { return }
-            if let model = classifierProvider(), let code = model.label(block) {
+            if let code = blockLabeler(block) {
                 labels.insert(code)
             }
         }
@@ -355,37 +359,5 @@ public enum CohereLanguage {
             }
         }
         return tokens
-    }
-
-    /// Groups tokens into disjoint 32-token blocks plus a final remainder block iff its length is `>= 4`.
-    public static func blocks(from tokens: [String]) -> [[String]] {
-        var result: [[String]] = []
-        var offset = 0
-        while offset < tokens.count {
-            let end = min(tokens.count, offset + blockSize)
-            let count = end - offset
-            if count == blockSize || count >= minimumRemainder {
-                result.append(Array(tokens[offset..<end]))
-            }
-            offset = end
-        }
-        return result
-    }
-
-    /// Aggregates per-track block predictions under the asset integrity and `>= 0.8` unanimity rules.
-    public static func aggregate(
-        assetAvailable: Bool,
-        assetSha256: String,
-        trackBlockPredictions: [[(label: String, probability: Double)]]
-    ) -> String {
-        guard assetAvailable, assetSha256 == pinnedModelSHA256 else { return "und" }
-        var confident: Set<String> = []
-        for track in trackBlockPredictions {
-            for pred in track where pred.probability >= confidenceThreshold {
-                confident.insert(pred.label)
-                if confident.count > 1 { return "und" }
-            }
-        }
-        return confident.count == 1 ? confident.first! : "und"
     }
 }

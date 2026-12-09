@@ -35,7 +35,8 @@ public enum SeamMerge {
     /// from the later one. Each reading is taken whole on its side, so a word the two decodes time or
     /// split differently is neither doubled nor lost. Without an agreed word the join is the instant
     /// nearest the cut at which neither decode is inside a word.
-    public static func splice<T>(_ items: [T], _ more: [T], overlapStartMs: Int64, overlapMs: Int64, word: (T) -> Word) -> [T] {
+    public static func splice<T>(_ items: [T], _ more: [T], overlapStartMs: Int64, overlapMs: Int64, word: (T) -> Word,
+                                 retime: ((T, Int64, Int64) -> T)? = nil) -> [T] {
         if items.isEmpty || more.isEmpty { return items + more }
         let acc = items.map(word)
         let next = more.map(word)
@@ -60,9 +61,43 @@ public enum SeamMerge {
                 let distance = abs((midpointMs(acc[match.acc]) + midpointMs(next[match.next])) / 2 - cutMs)
                 if distance < nearest { nearest = distance; anchorIndex = idx }
             }
+            func appendRecovered(_ gap: ArraySlice<T>, shift: Int64, leftBound: Word, rightBound: Word, into out: inout [T]) {
+                // Keep recovered words verbatim when they already sit monotonically between their neighbors;
+                // otherwise shift them onto the kept side's clock and clamp between neighbors without reordering text.
+                var prev = (leftBound.startMs, leftBound.endMs)
+                var monotonic = true
+                for item in gap {
+                    let w = word(item)
+                    let cur = (w.startMs, w.endMs)
+                    if cur < prev { monotonic = false; break }
+                    prev = cur
+                }
+                if monotonic && prev <= (rightBound.startMs, rightBound.endMs) {
+                    out.append(contentsOf: gap)
+                    return
+                }
+                guard let retime else {
+                    out.append(contentsOf: gap)
+                    return
+                }
+                var loStart = leftBound.startMs
+                var loEnd = leftBound.endMs
+                let hiStart = max(loStart, rightBound.startMs)
+                let hiEnd = rightBound.endMs
+                for item in gap {
+                    let w = word(item)
+                    let dur = max(Int64(0), w.endMs - w.startMs)
+                    let newStart = min(hiStart, max(loStart, w.startMs + shift))
+                    var newEnd = newStart + dur
+                    if newStart == loStart { newEnd = max(loEnd, newEnd) }
+                    if newStart == hiStart { newEnd = min(hiEnd, max(newStart, newEnd)) }
+                    out.append(retime(item, newStart, newEnd))
+                    loStart = newStart
+                    loEnd = newEnd
+                }
+            }
             var result: [T] = []
             result.reserveCapacity(items.count + more.count)
-            var recoveredInterior = false
             result.append(contentsOf: items[..<agreed[0].acc])
             for i in 0..<anchorIndex {
                 let current = agreed[i]
@@ -73,8 +108,8 @@ public enum SeamMerge {
                 // Recover interior words only one decode heard between two agreed anchors; when both
                 // decodes heard words there, keep the earlier side's whole reading.
                 if accGap.isEmpty && !nextGap.isEmpty {
-                    recoveredInterior = true
-                    result.append(contentsOf: nextGap)
+                    let shift = acc[current.acc].startMs - next[current.next].startMs
+                    appendRecovered(nextGap, shift: shift, leftBound: acc[current.acc], rightBound: acc[following.acc], into: &result)
                 } else {
                     result.append(contentsOf: accGap)
                 }
@@ -84,32 +119,29 @@ public enum SeamMerge {
             // timeline edge would never highlight, so the later decode's copy replaces it.
             let clamped = acc[anchor.acc].endMs <= acc[anchor.acc].startMs
             let replacement = next[anchor.next].endMs > next[anchor.next].startMs
-            result.append(clamped && replacement ? more[anchor.next] : items[anchor.acc])
+            let anchorItem = clamped && replacement ? more[anchor.next] : items[anchor.acc]
+            result.append(anchorItem)
             for i in anchorIndex..<(agreed.count - 1) {
                 let current = agreed[i]
                 let following = agreed[i + 1]
                 let accGap = items[(current.acc + 1)..<following.acc]
                 let nextGap = more[(current.next + 1)..<following.next]
                 if nextGap.isEmpty && !accGap.isEmpty {
-                    recoveredInterior = true
-                    result.append(contentsOf: accGap)
+                    let leftBound = i == anchorIndex ? word(anchorItem) : next[current.next]
+                    let shift = next[current.next].startMs - acc[current.acc].startMs
+                    appendRecovered(accGap, shift: shift, leftBound: leftBound, rightBound: next[following.next], into: &result)
                 } else {
                     result.append(contentsOf: nextGap)
                 }
                 result.append(more[following.next])
             }
             result.append(contentsOf: more[(agreed[agreed.count - 1].next + 1)...])
-            if recoveredInterior {
-                // Reconcile recovered words and retained anchor copies into stable (startMs, endMs) order
-                // so cross-window timestamp shifts never make playback/highlight times run backwards.
-                return result.enumerated().sorted { lhs, rhs in
-                    let lw = word(lhs.element), rw = word(rhs.element)
-                    return (lw.startMs, lw.endMs, lhs.offset) < (rw.startMs, rw.endMs, rhs.offset)
-                }.map(\.element)
-            }
             return result
         }
-        if !aligned.isEmpty, let lastAccEnd = acc.map(\.endMs).max(), let firstNextStart = next.map(\.startMs).min(), lastAccEnd <= firstNextStart {
+        // Preserve distinct non-overlapping same-text repetitions only when separated by a real silent gap (>= 80 ms);
+        // tightly adjacent shifted copies (e.g. a 20 ms gap across a 220 ms shift) fall through to the clean-instant cut.
+        if !aligned.isEmpty, let lastAccEnd = acc.map(\.endMs).max(), let firstNextStart = next.map(\.startMs).min(),
+           firstNextStart - lastAccEnd >= 80 {
             return items + more
         }
         let both = acc + next
@@ -123,7 +155,9 @@ public enum SeamMerge {
     }
 
     public static func splice(_ acc: [Word], _ next: [Word], overlapStartMs: Int64, overlapMs: Int64) -> [Word] {
-        splice(acc, next, overlapStartMs: overlapStartMs, overlapMs: overlapMs) { $0 }
+        splice(acc, next, overlapStartMs: overlapStartMs, overlapMs: overlapMs, word: { $0 }) { item, startMs, endMs in
+            item.with(startMs: startMs, endMs: endMs)
+        }
     }
 
     /// The same merge over items that carry a word, such as decoder words with their extension cap.

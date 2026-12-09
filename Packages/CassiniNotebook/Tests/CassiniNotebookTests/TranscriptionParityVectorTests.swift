@@ -3,6 +3,7 @@ import CassiniNotebook
 import CassiniWhistle
 import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 
 /// Verifies every vendored Wave 0 cross-app transcription parity vector (`codemyriad/cassini-ux`,
@@ -347,7 +348,7 @@ import Testing
             }
         }
 
-        // Offline lid.176.ftz tokenization & blocking
+        // Offline lid.176.ftz tokenization & blocking through production CohereLanguage.Evidence
         let tokCases = try #require(root["lidTokenizationCases"] as? [[String: Any]])
         for entry in tokCases {
             let id = try #require(entry["id"] as? String)
@@ -356,25 +357,49 @@ import Testing
             let expectedBlockLengths = try #require(entry["expectedBlockLengths"] as? [Int])
             let tokens = CohereLanguage.tokenize(words)
             #expect(tokens == expectedTokens, "LID tokens mismatch on \(id)")
-            let blocks = CohereLanguage.blocks(from: tokens)
-            #expect(blocks.map(\.count) == expectedBlockLengths, "LID blocks mismatch on \(id)")
+            let seenLengths = Mutex<[Int]>([])
+            var evidence = CohereLanguage.Evidence { block in
+                seenLengths.withLock { $0.append(block.count) }
+                return nil
+            }
+            evidence.add(track: 0, texts: words)
+            _ = evidence.finish()
+            #expect(seenLengths.withLock { $0 } == expectedBlockLengths, "LID blocks mismatch on \(id)")
         }
 
-        // Offline lid.176.ftz aggregation & degradation
+        // Offline lid.176.ftz aggregation & degradation through production CohereLanguage.Evidence
+        #expect(throws: CohereLanguage.LoadError.hashMismatch) {
+            _ = try CohereLanguage.Classifier(data: Data("corrupt".utf8))
+        }
         let aggCases = try #require(root["lidAggregationCases"] as? [[String: Any]])
         for entry in aggCases {
             let id = try #require(entry["id"] as? String)
             let available = try #require(entry["assetAvailable"] as? Bool)
             let sha = try #require(entry["assetSha256"] as? String)
             let predsRaw = try #require(entry["trackBlockPredictions"] as? [[[String: Any]]])
-            let preds = predsRaw.map { track in
-                track.map { item in
-                    (label: item["label"] as! String, probability: (item["probability"] as! NSNumber).doubleValue)
+            var scripted: [String: (label: String, probability: Double)] = [:]
+            for (trackIdx, track) in predsRaw.enumerated() {
+                for (blockIdx, item) in track.enumerated() {
+                    scripted["t\(trackIdx)b\(blockIdx)"] = (
+                        label: item["label"] as! String,
+                        probability: (item["probability"] as! NSNumber).doubleValue
+                    )
+                }
+            }
+            let assetValid = available && sha == CohereLanguage.pinnedModelSHA256
+            let table = scripted
+            var evidence = CohereLanguage.Evidence { block in
+                guard assetValid, let key = block.first, let pred = table[key] else { return nil }
+                return pred.probability >= CohereLanguage.confidenceThreshold ? pred.label : nil
+            }
+            for (trackIdx, track) in predsRaw.enumerated() {
+                for blockIdx in track.indices {
+                    let marker = "t\(trackIdx)b\(blockIdx)"
+                    evidence.add(track: trackIdx, texts: Array(repeating: marker, count: CohereLanguage.blockSize))
                 }
             }
             let expectedLabel = try #require(entry["expectedLabel"] as? String)
-            let got = CohereLanguage.aggregate(assetAvailable: available, assetSha256: sha, trackBlockPredictions: preds)
-            #expect(got == expectedLabel, "LID aggregation mismatch on \(id)")
+            #expect(evidence.finish() == expectedLabel, "LID aggregation mismatch on \(id)")
         }
     }
 

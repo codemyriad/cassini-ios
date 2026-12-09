@@ -186,7 +186,14 @@ import Testing
         ).map(\.text)
         #expect(splitDisjoint != ["ahead", "a", "head"], "\(splitDisjoint)")
 
-        // Consistent timestamp shift (-300 ms) combined with a recovered interior word keeps monotonic (startMs, endMs) order.
+        // Single word shifted 220 ms with a tiny 20 ms gap on one side of the cut must not double into "okay okay".
+        let shiftedSingle = try runTwoWindows(
+            [Word("source", 26_500, 26_700, "okay")],
+            [Word("source", 26_720, 26_920, "okay")]
+        )
+        #expect(shiftedSingle.map(\.text) == ["okay"])
+
+        // Consistent timestamp shift (-300 ms) combined with a recovered interior word keeps exact spoken order AND monotonic (startMs, endMs).
         let shiftedInterior = try runTwoWindows(
             [Word("source", 26_400, 26_480, "a"), Word("source", 26_500, 26_580, "b"),
              Word("source", 26_800, 26_880, "d"), Word("source", 26_900, 26_980, "e")],
@@ -194,8 +201,7 @@ import Testing
              Word("source", 26_300, 26_380, "c"), Word("source", 26_500, 26_580, "d"),
              Word("source", 26_600, 26_680, "e")]
         )
-        #expect(shiftedInterior.count == 5)
-        #expect(Set(shiftedInterior.map(\.text)) == ["a", "b", "c", "d", "e"])
+        #expect(shiftedInterior.map(\.text) == ["a", "b", "c", "d", "e"])
         #expect(zip(shiftedInterior, shiftedInterior.dropFirst()).allSatisfy {
             ($0.startMs, $0.endMs) <= ($1.startMs, $1.endMs)
         })
