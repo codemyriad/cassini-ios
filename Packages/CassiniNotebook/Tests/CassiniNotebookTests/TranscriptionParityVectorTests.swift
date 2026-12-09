@@ -262,14 +262,13 @@ import Testing
 
         let overlapCases = try #require(root["windowOverlapCases"] as? [[String: Any]])
         #expect(overlapCases.count == 3)
+        let stepSamples = IncrementalTranscript.windowSamples - IncrementalTranscript.overlapSamples
+        let chunk = [Float](repeating: 0, count: Limits.asrRate)
         for entry in overlapCases {
             let id = try #require(entry["id"] as? String)
             let windows = try #require(entry["windows"] as? [[String: Any]])
-            var merged: [Word] = []
-            for (idx, win) in windows.enumerated() {
-                let overlapStart = (win["overlapStartMs"] as! NSNumber).int64Value
-                let overlapEnd = (win["overlapEndMs"] as! NSNumber).int64Value
-                let words = (win["words"] as! [[String: Any]]).map { w in
+            let windowWords: [[Word]] = windows.map { win in
+                (win["words"] as! [[String: Any]]).map { w in
                     Word(
                         w["speaker"] as! String,
                         (w["startMs"] as! NSNumber).int64Value,
@@ -277,14 +276,27 @@ import Testing
                         w["text"] as! String
                     )
                 }
-                merged = SeamMerge.merge(
-                    merged,
-                    words,
-                    firstWindow: idx == 0,
-                    windowStartMs: overlapStart,
-                    overlapMs: max(0, overlapEnd - overlapStart)
-                )
             }
+            var windowIndex = 0
+            let pipeline = try IncrementalTranscript { _, offsetMs in
+                let idx = windowIndex
+                windowIndex += 1
+                guard idx < windowWords.count else { return Transcript([]) }
+                return Transcript(windowWords[idx].map {
+                    Word($0.speaker, $0.startMs - offsetMs, $0.endMs - offsetMs, $0.text)
+                })
+            }
+            let totalSamples = windowWords.count <= 1
+                ? Limits.asrRate
+                : (windowWords.count - 1) * stepSamples + IncrementalTranscript.overlapSamples + Limits.asrRate
+            var remaining = totalSamples
+            while remaining > 0 {
+                let n = min(chunk.count, remaining)
+                try pipeline.accept(chunk, count: n)
+                remaining -= n
+            }
+            let merged = try pipeline.finish().words
+            #expect(windowIndex == windowWords.count, "Parakeet incremental window count mismatch on \(id)")
             let expected = try #require(entry["expected"] as? [[String: Any]]).map { w in
                 Word(
                     w["speaker"] as! String,
@@ -293,7 +305,7 @@ import Testing
                     w["text"] as! String
                 )
             }
-            #expect(merged == expected, "Parakeet overlap merge mismatch on \(id)")
+            #expect(merged == expected, "Parakeet incremental overlap merge mismatch on \(id)")
         }
     }
 

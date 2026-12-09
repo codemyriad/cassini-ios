@@ -88,7 +88,8 @@ public final class IncrementalTranscript {
         let offsetMs = start * 1000 / Int64(rate)
         let recognized = try recognize(PcmAudio(Array(window[0..<size]), sampleRate: rate), offsetMs)
         let found = recognized.words.map { $0.with(startMs: $0.startMs + offsetMs, endMs: $0.endMs + offsetMs) }
-        words = start == 0 ? found : SeamMerge.splice(words, found, overlapStartMs: offsetMs, overlapMs: Int64(overlap) * 1000 / Int64(rate))
+        words = start == 0 ? found : SeamMerge.merge(words, found, firstWindow: false, windowStartMs: offsetMs,
+                                                     overlapMs: Int64(overlap) * 1000 / Int64(rate))
         decodedEnd = start + Int64(size)
     }
 

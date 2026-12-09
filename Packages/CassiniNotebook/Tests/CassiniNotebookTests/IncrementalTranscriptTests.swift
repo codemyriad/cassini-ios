@@ -102,4 +102,60 @@ import Testing
         #expect(calls.values == [0, 26000, 52000])
         #expect(result.words.map(\.text) == (0..<70).map { "word\($0)" })
     }
+
+    @Test func seamReconciliationPreservesRepetitionsInteriorWordsShiftedPhrasesAndClampedBoundaries() throws {
+        func runTwoWindows(_ first: [Word], _ second: [Word]) throws -> [Word] {
+            var index = 0
+            let pipeline = try IncrementalTranscript { _, offsetMs in
+                let current = index == 0 ? first : second
+                index += 1
+                return Transcript(current.map { $0.with(startMs: $0.startMs - offsetMs, endMs: $0.endMs - offsetMs) })
+            }
+            let silence = [Float](repeating: 0, count: rate)
+            for _ in 0..<29 {
+                try pipeline.accept(silence, count: silence.count)
+            }
+            let transcript = try pipeline.finish()
+            #expect(index == 2)
+            return transcript.words
+        }
+
+        // Distinct rapid repetitions without temporal overlap survive across the 26–28 s seam.
+        let repeated = try runTwoWindows(
+            [Word("source", 26_000, 26_100, "yes")],
+            [Word("source", 26_200, 26_300, "yes")]
+        )
+        #expect(repeated == [Word("source", 26_000, 26_100, "yes"), Word("source", 26_200, 26_300, "yes")])
+
+        // Recovered interior word merges in chronological order between matched anchors.
+        let interior = try runTwoWindows(
+            [Word("source", 26_000, 26_200, "one"), Word("source", 26_600, 26_800, "three")],
+            [Word("source", 26_010, 26_210, "one"), Word("source", 26_300, 26_500, "two"), Word("source", 26_590, 26_790, "three")]
+        )
+        #expect(interior == [
+            Word("source", 26_000, 26_200, "one"),
+            Word("source", 26_300, 26_500, "two"),
+            Word("source", 26_600, 26_800, "three"),
+        ])
+
+        // Shifted adjacent phrase deduplicates once via shift-consistency support.
+        let shifted = try runTwoWindows(
+            [Word("source", 26_400, 26_500, "I"), Word("source", 26_500, 26_660, "can"),
+             Word("source", 26_660, 26_820, "pass"), Word("source", 26_820, 26_980, "it")],
+            [Word("source", 26_960, 27_120, "pass"), Word("source", 27_120, 27_280, "it"),
+             Word("source", 27_280, 27_440, "to")]
+        )
+        #expect(shifted.map(\.text) == ["I", "can", "pass", "it", "to"])
+
+        // Zero-length copy clamped at the 28 s overlap end yields to the later window's copy with duration.
+        let clamped = try runTwoWindows(
+            [Word("source", 25_300, 25_500, "before"), Word("source", 28_000, 28_000, "final")],
+            [Word("source", 27_800, 27_950, "final"), Word("source", 28_100, 28_300, "after")]
+        )
+        #expect(clamped == [
+            Word("source", 25_300, 25_500, "before"),
+            Word("source", 27_800, 27_950, "final"),
+            Word("source", 28_100, 28_300, "after"),
+        ])
+    }
 }
