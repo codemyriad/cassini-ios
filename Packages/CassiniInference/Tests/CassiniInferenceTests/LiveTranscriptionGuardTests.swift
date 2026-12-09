@@ -505,7 +505,9 @@ import Testing
 
         let modelsRoot = dir.appendingPathComponent("models", isDirectory: true)
         try Self.installSparseModel(ModelCatalog.parakeet, in: modelsRoot)
-        try Self.installSparseModel(ModelCatalog.speechDetector, in: modelsRoot)
+        let verifier = ModelVerifier()
+        verifier.markVerified(ModelCatalog.parakeet, in: modelsRoot)
+        let parakeetModels = ParakeetTranscriber.Models(root: modelsRoot, verifier: verifier)
 
         let store = try NoteStore(root: dir.appendingPathComponent("notes", isDirectory: true))
         let checkpoints = CheckpointFiles(notes: store)
@@ -566,7 +568,7 @@ import Testing
             mode: { .transcribeWhileRecording },
             engine: {
                 .parakeet(.init(
-                    models: ParakeetTranscriber.Models(root: modelsRoot),
+                    models: parakeetModels,
                     runtime: runtime,
                     speakerEngines: {
                         speakerEnginesCalled.withLock { $0 = true }
