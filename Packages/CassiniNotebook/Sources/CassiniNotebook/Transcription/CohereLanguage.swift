@@ -321,19 +321,11 @@ public enum CohereLanguage {
         public mutating func add(track: Int, texts: [String]) {
             guard labels.count < 2 else { return }
             var block = pending[track] ?? []
-            for text in texts {
-                for rawToken in text.split(whereSeparator: \.isWhitespace) {
-                    let token = String(rawToken)
-                    if token.unicodeScalars.count > CohereLanguage.maxTokenScalars
-                        || token.hasPrefix("__label__")
-                        || token == "</s>" {
-                        continue
-                    }
-                    block.append(token)
-                    if block.count == CohereLanguage.blockSize {
-                        vote(block)
-                        block.removeAll(keepingCapacity: true)
-                    }
+            for token in CohereLanguage.tokenize(texts) {
+                block.append(token)
+                if block.count == CohereLanguage.blockSize {
+                    vote(block)
+                    block.removeAll(keepingCapacity: true)
                 }
             }
             pending[track] = block
@@ -345,5 +337,55 @@ public enum CohereLanguage {
             }
             return labels.count == 1 ? labels.first! : "und"
         }
+    }
+
+    /// Filters and splits emitted word texts into valid `lid.176.ftz` tokens (`TRANSCRIPTION-PARITY.md` §4.2).
+    public static func tokenize(_ wordTexts: [String]) -> [String] {
+        var tokens: [String] = []
+        tokens.reserveCapacity(wordTexts.count)
+        for text in wordTexts {
+            for rawToken in text.split(whereSeparator: \.isWhitespace) {
+                let token = String(rawToken)
+                if token.unicodeScalars.count > maxTokenScalars
+                    || token.hasPrefix("__label__")
+                    || token == "</s>" {
+                    continue
+                }
+                tokens.append(token)
+            }
+        }
+        return tokens
+    }
+
+    /// Groups tokens into disjoint 32-token blocks plus a final remainder block iff its length is `>= 4`.
+    public static func blocks(from tokens: [String]) -> [[String]] {
+        var result: [[String]] = []
+        var offset = 0
+        while offset < tokens.count {
+            let end = min(tokens.count, offset + blockSize)
+            let count = end - offset
+            if count == blockSize || count >= minimumRemainder {
+                result.append(Array(tokens[offset..<end]))
+            }
+            offset = end
+        }
+        return result
+    }
+
+    /// Aggregates per-track block predictions under the asset integrity and `>= 0.8` unanimity rules.
+    public static func aggregate(
+        assetAvailable: Bool,
+        assetSha256: String,
+        trackBlockPredictions: [[(label: String, probability: Double)]]
+    ) -> String {
+        guard assetAvailable, assetSha256 == pinnedModelSHA256 else { return "und" }
+        var confident: Set<String> = []
+        for track in trackBlockPredictions {
+            for pred in track where pred.probability >= confidenceThreshold {
+                confident.insert(pred.label)
+                if confident.count > 1 { return "und" }
+            }
+        }
+        return confident.count == 1 ? confident.first! : "und"
     }
 }
