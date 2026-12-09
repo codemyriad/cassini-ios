@@ -328,7 +328,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             } else {
                 await identifySpeakers(context, modelsRequired: !transcribes)
             }
-            if let outcome { return outcome }
+            if let outcome {
+                if case .cancelled = outcome { await finalizeOneVoiceQuotes(context) }
+                return outcome
+            }
         } else if plan.failedBeforeDecode {
             _ = try? await notes.mutate(context.noteID) { $0.speakerAnalysisFailure = .speakers }
         }
@@ -427,7 +430,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
         let voiced = Note.oneVoice(words.segments, voice)
         let segments = normalizeQuotes ? CohereFinal.normalizeQuotes(voiced) : voiced
-        if resumed, provenance.load(context.noteID)?.describes(segments) == true { return true }
+        if resumed, let existing = provenance.load(context.noteID),
+           existing.describes(segments) || existing.describes(CohereFinal.normalizeQuotes(voiced)) { return true }
         let language = (context.recognizer == .whistle || context.recognizer == .cohereNano)
             ? TranscriptLanguage.ofRun(reported: words.reportedLanguage) : context.wordsLanguage
         let transcriber = context.transcriber ?? transcriber
@@ -717,6 +721,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
 
     /// Puts `analysis` into the note with its matches, then records it.
     private func applyAnalysis(_ analysis: SpeakerAnalysis, _ context: Context) async -> JobOutcome? {
+        var analysis = analysis
+        analysis.normalizeQuotes = context.attributed != nil
         do {
             try await host.applySpeakers(analysis, to: context.noteID, generation: context.settings.voicesGeneration)
         } catch {
@@ -730,24 +736,33 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     /// `SpeakerAttribution.record` for Sortformer), with the counts of its matches (`x-speakerIdentification`) when the
     /// voiceprint model ran.
     private func recordSpeakers(_ analysis: SpeakerAnalysis, _ context: Context) async {
-        guard let note = await notes.note(context.noteID), !analysis.turns.isEmpty else { return }
+        guard let note = await notes.note(context.noteID) else { return }
         var record: ProvenanceRecord
         if let direct = provenance.record(of: note.transcript, in: context.noteID) {
             record = direct
         } else if let preAttributed = context.attributed,
                   var original = provenance.record(of: preAttributed, in: context.noteID) {
             // Transfer provenance only when the change from the run's saved words is demonstrably D47 quote
-            // normalization after speaker attribution/merges; arbitrary user edits must never acquire recognition provenance.
-            let expected = CohereFinal.normalizeQuotes(
-                analysis.transcript ?? SpeakerAttribution.assign(preAttributed, turns: analysis.turns)
-            )
+            // normalization after speaker attribution/merges (or one-voice normalization when turns are empty);
+            // arbitrary user edits must never acquire recognition provenance.
+            let expected: [TranscriptSegment]
+            if analysis.turns.isEmpty || !SpeakerAttribution.canAttribute(analysis.turns) {
+                let oneVoice = preAttributed.map { var s = $0; s.speakerID = nil; return s }
+                expected = CohereFinal.normalizeQuotes(oneVoice)
+            } else {
+                expected = CohereFinal.normalizeQuotes(
+                    analysis.transcript ?? SpeakerAttribution.assign(preAttributed, turns: analysis.turns)
+                )
+            }
             let noteFingerprint = ProvenanceRecord.fingerprint(of: note.transcript)
             guard noteFingerprint == ProvenanceRecord.fingerprint(of: expected) else { return }
             original.words = noteFingerprint
+            try? provenance.save(original, for: context.noteID)
             record = original
         } else {
             return
         }
+        guard !analysis.turns.isEmpty else { return }
         let speakers = Set(note.transcript.compactMap(\.speakerID)).count
         guard speakers > 0 else { return }
         let diarization = TranscriptProvenance.SpeakerDiarization.sortformer(
@@ -776,10 +791,9 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                          speakersWithPrints: analysis.prints.count, autoApplied: automatic, suggested: suggested)
     }
 
-    /// Every word stays one voice; the job still succeeds.
-    @discardableResult
-    private func speakersFailed(_ context: Context) async -> JobOutcome? {
-        context.events(.speakersUnavailable)
+    /// Normalizes straight quotes on a one-voice transcript when the speaker step does not complete,
+    /// without touching user-edited transcripts or overwriting edited version history.
+    private func finalizeOneVoiceQuotes(_ context: Context, markSpeakersFailed: Bool = false) async {
         let preAttributed = context.attributed
         let expectedFingerprint = preAttributed.map { ProvenanceRecord.fingerprint(of: $0) }
         let normalizedFingerprint = preAttributed.map { segments in
@@ -799,7 +813,9 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                     note.versions?[idx].segments = normalized
                 }
             }
-            note.speakerAnalysisFailure = .speakers
+            if markSpeakersFailed {
+                note.speakerAnalysisFailure = .speakers
+            }
         }
         if let updated, let preAttributed, let expectedFingerprint, let normalizedFingerprint,
            normalizedFingerprint != expectedFingerprint,
@@ -808,6 +824,13 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             record.words = normalizedFingerprint
             try? provenance.save(record, for: context.noteID)
         }
+    }
+
+    /// Every word stays one voice; the job still succeeds.
+    @discardableResult
+    private func speakersFailed(_ context: Context) async -> JobOutcome? {
+        context.events(.speakersUnavailable)
+        await finalizeOneVoiceQuotes(context, markSpeakersFailed: true)
         return nil
     }
 

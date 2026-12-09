@@ -173,19 +173,20 @@ extension Note {
                                               localVoices: Set<UUID> = [], carriedLinks: [UUID: VoiceMatchState] = [:],
                                               autoName: Bool, stamp: VersionStamp, attributed: [TranscriptSegment]? = nil,
                                               excluded extra: [String: Set<UUID>] = [:], labels: [String: String] = [:],
-                                              colourIndices: [String: Int] = [:], explicitNames: Set<String> = []) {
+                                              colourIndices: [String: Int] = [:], explicitNames: Set<String> = [],
+                                              normalizeQuotes: Bool = false) {
         let rawAttributed = attributed ?? SpeakerAttribution.assign(transcript, turns: turns)
+        let attributed = normalizeQuotes ? CohereFinal.normalizeQuotes(rawAttributed) : rawAttributed
         var order: [String] = []
-        for segment in rawAttributed { if let id = segment.speakerID, !order.contains(where: { Data($0.utf8) == Data(id.utf8) }) { order.append(id) } }
+        for segment in attributed { if let id = segment.speakerID, !order.contains(where: { Data($0.utf8) == Data(id.utf8) }) { order.append(id) } }
         guard SpeakerAttribution.canAttribute(turns), !order.isEmpty else {
-            if let sealed = attributableInPlace {
+            if normalizeQuotes, let sealed = attributableInPlace {
                 transcript = CohereFinal.normalizeQuotes(transcript)
                 versions?[sealed].segments = transcript
             }
             speakerAnalysisFailure = .empty
             return
         }
-        let attributed = CohereFinal.normalizeQuotes(rawAttributed)
         let excluded = carriedExclusions(for: turns).merging(extra) { $0.union($1) }
         backfillSpeakerColours()
         let shown = speakers ?? []

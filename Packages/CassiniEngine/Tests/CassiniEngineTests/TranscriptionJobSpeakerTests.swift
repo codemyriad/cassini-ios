@@ -233,5 +233,71 @@ extension TranscriptionJobTests {
             #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil,
                     "original recognition provenance must remain intact")
         }
+
+        @Test func quotedTranscriptNormalizesAndKeepsProvenanceAcrossSpeakerOutcomesAndLeavesSpeakersOnlyUntouched() async throws {
+            let quotedScript = [
+                TranscriptSegment(text: "\"hello world\"", start: 0, end: 1, words: [
+                    TimedWord(text: "\"hello", start: 0, end: 0.5),
+                    TimedWord(text: "world\"", start: 0.5, end: 1.0),
+                ]),
+            ]
+
+            // 1. Speaker analysis succeeds: quotes normalize and provenance stays attached with diarization.
+            do {
+                let h = try await Harness(duration: 2, script: quotedScript,
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                let rec = try #require(h.provenanceFiles.record(of: note.transcript, in: h.noteID))
+                #expect(rec.speakerDiarization != nil)
+            }
+
+            // 2. Speaker analysis returns empty turns: quotes normalize and provenance still describes the note.
+            do {
+                let h = try await Harness(duration: 2, script: quotedScript,
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [], prints: [])))
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                #expect(h.provenanceFiles.record(of: note.transcript, in: h.noteID) != nil,
+                        "empty turns must re-point provenance to the quote-normalized transcript")
+            }
+
+            // 3. Speaker analysis fails: quotes normalize and provenance still describes the note.
+            do {
+                let h = try await Harness(duration: 2, script: quotedScript, analyzer: FailingAnalyzer())
+                #expect(await h.run().0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.speakerAnalysisFailure == .speakers)
+                #expect(note.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+                #expect(h.provenanceFiles.record(of: note.transcript, in: h.noteID) != nil)
+            }
+
+            // 4. Identify speakers (.speakersOnly) on an existing note with 5'10" leaves text and provenance untouched.
+            do {
+                let h = try await Harness(duration: 2,
+                                          analyzer: FakeAnalyzer(analysis: SpeakerAnalysis(turns: [SpeakerTurn(speakerID: "a", start: 0, end: 2)], prints: [])))
+                let existing = [
+                    TranscriptSegment(text: "5'10\" tall", start: 0, end: 1, words: [
+                        TimedWord(text: "5'10\"", start: 0, end: 0.5),
+                        TimedWord(text: "tall", start: 0.5, end: 1.0),
+                    ]),
+                ]
+                _ = try await h.notes.mutate(h.noteID) { $0.transcript = existing }
+                let priorProvenance = ProvenanceRecord(
+                    provenance: .appleRun(language: "en", inferenceMs: 10, resumedFromMs: nil, model: "test", device: "test"),
+                    transcript: existing
+                )
+                try h.provenanceFiles.save(priorProvenance, for: h.noteID)
+
+                #expect(await h.run(kind: .speakersOnly).0 == .done)
+                let note = try #require(await h.note())
+                #expect(note.transcript.map(\.text) == ["5'10\" tall"], ".speakersOnly must never rewrite straight quotes")
+                #expect(note.transcript[0].words.map(\.text) == ["5'10\"", "tall"])
+                let rec = try #require(h.provenanceFiles.record(of: note.transcript, in: h.noteID))
+                #expect(rec.words == priorProvenance.words)
+            }
+        }
     }
 }

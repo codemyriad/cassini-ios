@@ -254,7 +254,10 @@ extension TranscriptionJobTests {
             if lock.withLock({ failsApplying }) { throw CocoaError(.fileWriteUnknown) }
             // As the app does: the streamed words with their speakers, else the words get the analysis's turns.
             _ = try await notes.mutate(noteID) { note in
-                note.transcript = analysis.transcript ?? SpeakerAttribution.assign(note.transcript, turns: analysis.turns)
+                let raw = analysis.turns.isEmpty && analysis.transcript == nil
+                    ? note.transcript
+                    : (analysis.transcript ?? SpeakerAttribution.assign(note.transcript, turns: analysis.turns))
+                note.transcript = analysis.normalizeQuotes ? CohereFinal.normalizeQuotes(raw) : raw
             }
             lock.withLock {
                 _applied.append((noteID, generation))

@@ -327,7 +327,8 @@ import Testing
             SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 1.5),
             SpeakerTurn(speakerID: "spk_b", start: 1.8, end: 3.0),
         ]
-        note.applySpeakerAnalysis(turns: turns, matches: [:], voiceNames: [:], autoName: false, stamp: stamp)
+        note.applySpeakerAnalysis(turns: turns, matches: [:], voiceNames: [:], autoName: false, stamp: stamp,
+                                  normalizeQuotes: true)
 
         #expect(note.transcript.count == 3)
         // Speaker A's two segments pair across the merged run into curly quotes.
@@ -335,6 +336,34 @@ import Testing
         #expect(note.transcript[1].text == "world\u{201D}")
         // Speaker B has two straight quotes: first opens, second closes (no orphan dropped).
         #expect(note.transcript[2].words.map(\.text) == ["\u{201C}", "\u{201D}alone"])
+
+        // Default applySpeakerAnalysis (normalizeQuotes: false) is text-neutral so Identify speakers never rewrites 5'10" or straight quotes.
+        var existing = Note(title: "Existing", audioFilename: "capture.caf")
+        existing.transcript = [
+            TranscriptSegment(text: "5'10\" tall", start: 0.0, end: 1.0, words: [
+                TimedWord(text: "5'10\"", start: 0.0, end: 0.5),
+                TimedWord(text: "tall", start: 0.5, end: 1.0),
+            ]),
+        ]
+        existing.applySpeakerAnalysis(turns: [SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 1.5)],
+                                      matches: [:], voiceNames: [:], autoName: false, stamp: stamp)
+        #expect(existing.transcript[0].text == "5'10\" tall")
+        #expect(existing.transcript[0].words[0].text == "5'10\"")
+
+        // A speaker whose only word was an orphan straight quote is removed from both transcript and analyzed speakers.
+        var quoteOnlySpeaker = Note(title: "QuoteOnly", audioFilename: "capture.caf")
+        quoteOnlySpeaker.transcript = Note.oneVoice([
+            TranscriptSegment(text: "hello", start: 0.0, end: 0.5, words: [TimedWord(text: "hello", start: 0.0, end: 0.5)]),
+            TranscriptSegment(text: "\"", start: 1.0, end: 1.2, words: [TimedWord(text: "\"", start: 1.0, end: 1.2)]),
+        ], voice)
+        quoteOnlySpeaker.speakers = [voice]
+        quoteOnlySpeaker.saveCurrentVersion(.transcription, id: stamp.before, date: stamp.date)
+        quoteOnlySpeaker.applySpeakerAnalysis(
+            turns: [SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 0.8), SpeakerTurn(speakerID: "spk_b", start: 0.9, end: 1.5)],
+            matches: [:], voiceNames: [:], autoName: false, stamp: stamp, normalizeQuotes: true
+        )
+        #expect(quoteOnlySpeaker.transcript.map(\.text) == ["hello"])
+        #expect(quoteOnlySpeaker.speakers?.map(\.id) == ["spk_a"])
 
         // Standalone single-speaker orphan quote item is dropped cleanly while preserving word ID and lowConfidenceSpeaker metadata.
         let keptID = UUID()
