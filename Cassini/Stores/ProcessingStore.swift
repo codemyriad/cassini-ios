@@ -116,13 +116,12 @@ import CassiniNotebook
     /// Returns `nil` when a job or standalone install is active.
     func withIdleModelExclusion<T>(_ work: () async throws -> T) async throws -> T? {
         guard !models.isInstalling, !models.isRemoving, state.running == nil else { return nil }
-        let runWithModels: () async throws -> T? = { [models] in
-            try await models.withRemovalExclusion(work)
-        }
         if let coordinator {
-            return try await coordinator.withIdleModelExclusion(runWithModels).flatMap { $0 }
+            return try await coordinator.withIdleModelExclusion {
+                try await models.withRemovalExclusion(work)
+            }.flatMap { $0 }
         }
-        return try await runWithModels()
+        return try await models.withRemovalExclusion(work)
     }
 
     /// Start over: the saved progress goes and the note is queued from the beginning.
