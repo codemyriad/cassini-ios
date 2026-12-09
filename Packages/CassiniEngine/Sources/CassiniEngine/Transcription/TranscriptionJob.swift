@@ -429,9 +429,17 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                                 _ context: Context) async -> Bool {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
         let voiced = Note.oneVoice(words.segments, voice)
-        let segments = normalizeQuotes ? CohereFinal.normalizeQuotes(voiced) : voiced
+        let normalized = CohereFinal.normalizeQuotes(voiced)
         if resumed, let existing = provenance.load(context.noteID),
-           existing.describes(segments) || existing.describes(CohereFinal.normalizeQuotes(voiced)) { return true }
+           existing.describes(voiced) || existing.describes(normalized) {
+            if normalizeQuotes, existing.describes(voiced) {
+                var finalizeContext = context
+                finalizeContext.attributed = words.segments
+                await finalizeOneVoiceQuotes(finalizeContext)
+            }
+            return true
+        }
+        let segments = normalizeQuotes ? normalized : voiced
         let language = (context.recognizer == .whistle || context.recognizer == .cohereNano)
             ? TranscriptLanguage.ofRun(reported: words.reportedLanguage) : context.wordsLanguage
         let transcriber = context.transcriber ?? transcriber
@@ -722,7 +730,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     /// Puts `analysis` into the note with its matches, then records it.
     private func applyAnalysis(_ analysis: SpeakerAnalysis, _ context: Context) async -> JobOutcome? {
         var analysis = analysis
-        analysis.normalizeQuotes = context.attributed != nil
+        if let preAttributed = context.attributed {
+            analysis.normalizeQuotes = true
+            analysis.expectedRawFingerprint = ProvenanceRecord.fingerprint(of: preAttributed)
+        }
         do {
             try await host.applySpeakers(analysis, to: context.noteID, generation: context.settings.voicesGeneration)
         } catch {

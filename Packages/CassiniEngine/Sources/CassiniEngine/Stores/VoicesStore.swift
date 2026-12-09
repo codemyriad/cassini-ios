@@ -143,12 +143,13 @@ import CassiniNotebook
         let names = analysis.names
         let labels = names?.labels ?? [:]
         let normalizeQuotes = analysis.normalizeQuotes
+        let expectedRawFingerprint = analysis.expectedRawFingerprint
         let saved = await library.commit(id) { [matching] note in
             guard note.trashedAt == nil else { return }
             matching.apply(to: &note, turns: turns, autoName: autoName, stamp: stamp,
                            attributed: attributed.flatMap { Self.attributed($0, onto: note) }, excluded: excluded,
                            labels: labels, colourIndices: names?.colourIndices ?? [:], explicitNames: names?.explicitNames ?? [],
-                           normalizeQuotes: normalizeQuotes)
+                           normalizeQuotes: normalizeQuotes, expectedRawFingerprint: expectedRawFingerprint)
         }
         guard saved != nil else { throw CocoaError(.fileWriteUnknown) }
         await refresh()

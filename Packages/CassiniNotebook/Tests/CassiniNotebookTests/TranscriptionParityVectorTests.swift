@@ -206,8 +206,8 @@ import Testing
         }
 
         // Window-overlap parity vectors run against `SeamMerge.merge` (matching Android #294).
-        // Both iOS and Android intentionally keep `SeamMerge.splice` on 28 s phone Parakeet windows to
-        // protect against real-device 220–300 ms single-word decode shifts (see `docs/differences.md`).
+        // On 28 s phone Parakeet windows, iOS keeps `SeamMerge.splice` with `requireTemporalOverlap: false`
+        // to protect against real-device 220–300 ms shifts and preserve "do not stop" (see `docs/differences.md`, D-1366).
         let overlapCases = try #require(root["windowOverlapCases"] as? [[String: Any]])
         #expect(overlapCases.count == 3)
         for entry in overlapCases {

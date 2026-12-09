@@ -47,10 +47,10 @@ public struct AnalysisMatches: Hashable, Sendable {
     public func apply(to note: inout Note, turns: [SpeakerTurn], autoName: Bool, stamp: VersionStamp,
                       attributed: [TranscriptSegment]? = nil, excluded: [String: Set<UUID>] = [:],
                       labels: [String: String] = [:], colourIndices: [String: Int] = [:], explicitNames: Set<String> = [],
-                      normalizeQuotes: Bool = false) {
+                      normalizeQuotes: Bool = false, expectedRawFingerprint: String? = nil) {
         note.applySpeakerAnalysis(turns: turns, matches: matches, voiceNames: voiceNames, localVoices: localVoices,
                                   carriedLinks: carriedLinks, autoName: autoName, stamp: stamp, attributed: attributed,
                                   excluded: excluded, labels: labels, colourIndices: colourIndices, explicitNames: explicitNames,
-                                  normalizeQuotes: normalizeQuotes)
+                                  normalizeQuotes: normalizeQuotes, expectedRawFingerprint: expectedRawFingerprint)
     }
 }

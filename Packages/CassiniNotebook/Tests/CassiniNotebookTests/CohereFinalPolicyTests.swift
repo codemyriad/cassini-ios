@@ -365,6 +365,47 @@ import Testing
         #expect(quoteOnlySpeaker.transcript.map(\.text) == ["hello"])
         #expect(quoteOnlySpeaker.speakers?.map(\.id) == ["spk_a"])
 
+        // Real Note.applySpeakerAnalysis with expectedRawFingerprint preserves user-edited straight quotes (5'10" tall).
+        var editedNote = Note(title: "Edited", audioFilename: "capture.caf")
+        let originalRecognized = Note.oneVoice([
+            TranscriptSegment(text: "\"hello world\"", start: 0.0, end: 1.0, words: [
+                TimedWord(text: "\"hello", start: 0.0, end: 0.5),
+                TimedWord(text: "world\"", start: 0.5, end: 1.0),
+            ]),
+        ], voice)
+        let originalFP = ProvenanceRecord.fingerprint(of: originalRecognized)
+        editedNote.transcript = Note.oneVoice([
+            TranscriptSegment(text: "5'10\" tall", start: 0.0, end: 1.0, words: [
+                TimedWord(text: "5'10\"", start: 0.0, end: 0.5),
+                TimedWord(text: "tall", start: 0.5, end: 1.0),
+            ]),
+        ], voice)
+        editedNote.speakers = [voice]
+        editedNote.saveCurrentVersion(.transcription, id: stamp.before, date: stamp.date)
+        editedNote.applySpeakerAnalysis(
+            turns: [SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 1.5)],
+            matches: [:], voiceNames: [:], autoName: false, stamp: stamp,
+            normalizeQuotes: true, expectedRawFingerprint: originalFP
+        )
+        #expect(editedNote.transcript[0].text == "5'10\" tall")
+        #expect(editedNote.transcript[0].words[0].text == "5'10\"")
+
+        // Real Note.applySpeakerAnalysis with matching expectedRawFingerprint normalizes quotes and matches expected fingerprint
+        // for both real turns and empty turns.
+        let expectedNormalizedFP = ProvenanceRecord.fingerprint(of: CohereFinal.normalizeQuotes(originalRecognized))
+        for turnSet in [[SpeakerTurn(speakerID: "spk_a", start: 0.0, end: 1.5)], []] {
+            var quotedNote = Note(title: "Quoted", audioFilename: "capture.caf")
+            quotedNote.transcript = originalRecognized
+            quotedNote.speakers = [voice]
+            quotedNote.saveCurrentVersion(.transcription, id: stamp.before, date: stamp.date)
+            quotedNote.applySpeakerAnalysis(
+                turns: turnSet, matches: [:], voiceNames: [:], autoName: false, stamp: stamp,
+                normalizeQuotes: true, expectedRawFingerprint: originalFP
+            )
+            #expect(quotedNote.transcript.map(\.text) == ["\u{201C}hello world\u{201D}"])
+            #expect(ProvenanceRecord.fingerprint(of: quotedNote.transcript) == expectedNormalizedFP)
+        }
+
         // Standalone single-speaker orphan quote item is dropped cleanly while preserving word ID and lowConfidenceSpeaker metadata.
         let keptID = UUID()
         let singleOrphan = CohereFinal.normalizeQuotes([

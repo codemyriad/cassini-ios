@@ -174,13 +174,15 @@ extension Note {
                                               autoName: Bool, stamp: VersionStamp, attributed: [TranscriptSegment]? = nil,
                                               excluded extra: [String: Set<UUID>] = [:], labels: [String: String] = [:],
                                               colourIndices: [String: Int] = [:], explicitNames: Set<String> = [],
-                                              normalizeQuotes: Bool = false) {
+                                              normalizeQuotes: Bool = false, expectedRawFingerprint: String? = nil) {
+        let shouldNormalize = normalizeQuotes && (expectedRawFingerprint == nil ||
+            ProvenanceRecord.fingerprint(of: transcript) == expectedRawFingerprint)
         let rawAttributed = attributed ?? SpeakerAttribution.assign(transcript, turns: turns)
-        let attributed = normalizeQuotes ? CohereFinal.normalizeQuotes(rawAttributed) : rawAttributed
+        let attributed = shouldNormalize ? CohereFinal.normalizeQuotes(rawAttributed) : rawAttributed
         var order: [String] = []
         for segment in attributed { if let id = segment.speakerID, !order.contains(where: { Data($0.utf8) == Data(id.utf8) }) { order.append(id) } }
         guard SpeakerAttribution.canAttribute(turns), !order.isEmpty else {
-            if normalizeQuotes, let sealed = attributableInPlace {
+            if shouldNormalize, let sealed = attributableInPlace {
                 transcript = CohereFinal.normalizeQuotes(transcript)
                 versions?[sealed].segments = transcript
             }
