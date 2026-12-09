@@ -90,6 +90,8 @@ struct SettingsView: View {
 
 private struct SettingsForm: View {
     @State private var backupExport = ArchiveExportModel()
+    @State private var pendingCohereRemoval = false
+    @State private var isRemovingCohere = false
     let model: SettingsModel
     let page: SettingsPage?
     @Environment(SettingsStore.self) private var settings
@@ -134,6 +136,24 @@ private struct SettingsForm: View {
         } message: { prompt in
             Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
                 of: "{size}", with: SizeCopy.text(prompt.installedBytes, locale: locale)))
+        }
+        .alert(
+            SettingsPhase2Copy.confirmRemoveModelTitle.replacingOccurrences(of: "{model}", with: CohereNanoCopy.name),
+            isPresented: $pendingCohereRemoval
+        ) {
+            Button(SettingsPhase2Copy.cancel, role: .cancel) { pendingCohereRemoval = false }
+            Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
+                pendingCohereRemoval = false
+                guard !isRemovingCohere else { return }
+                isRemovingCohere = true
+                Task {
+                    defer { isRemovingCohere = false }
+                    _ = try? await ports.removeCohereNano()
+                }
+            }
+        } message: {
+            Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
+                of: "{size}", with: SizeCopy.text(ModelCatalog.cohereNanoModel.size, locale: locale)))
         }
         // Pushing a detail page also disappears this form. Only leaving the Backup route cancels its work.
         .onDisappear { cancelExportIfClosed() }
@@ -237,7 +257,9 @@ private struct SettingsForm: View {
                 if let store = ports.speechModels, store.whistleAvailable {
                     SpeechChoicesView(store: store, rows: model.models,
                                       canRemoveParakeet: model.canRemove(.speech),
-                                      onRemoveParakeet: { model.requestRemoveModel(.speech) })
+                                      onRemoveParakeet: { model.requestRemoveModel(.speech) },
+                                      canRemoveCohere: ports.canRemoveCohereNano && !isRemovingCohere,
+                                      onRemoveCohere: { pendingCohereRemoval = true })
                 } else {
                     ForEach(model.models.filter { $0.part == .speech }) { row in
                         ModelRowView(row: row,
@@ -422,6 +444,8 @@ private struct SpeechChoicesView: View {
     let rows: [ModelRow]
     let canRemoveParakeet: Bool
     let onRemoveParakeet: () -> Void
+    let canRemoveCohere: Bool
+    let onRemoveCohere: () -> Void
     @Environment(\.locale) private var locale
     @Environment(Router.self) private var router
 
@@ -439,6 +463,108 @@ private struct SpeechChoicesView: View {
                     }
             } else {
                 choice(.parakeet, title: SettingsPhase2Copy.parakeet, subtitle: SettingsPhase2Copy.parakeetDescription)
+            }
+        }
+        if store.cohereCapable {
+            if canRemoveCohere {
+                cohereChoice
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                            .tint(Color.muted)
+                    }
+                    .contextMenu {
+                        Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                    }
+            } else {
+                cohereChoice
+            }
+            Text(CohereNanoCopy.tradeoffNote)
+                .font(.footnote)
+                .foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+                .accessibilityIdentifier("cohereNanoTradeoffNote")
+        }
+    }
+
+    private var cohereChoice: some View {
+        let installed = store.cohereInstallation == .verified
+        let action = SpeechModelRowAction.cohereNano(installation: store.cohereInstallation, runnable: store.cohereRunnable)
+        let status = cohereRowStatus
+        return HStack(alignment: .top, spacing: 12) {
+            Button {
+                switch action {
+                case .choose: store.choose(.cohereNano)
+                case .verify: store.refreshCohere()
+                case .download: store.downloadCohereNano()
+                case .none: break
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: store.displayRecognizer == .cohereNano ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(store.displayRecognizer == .cohereNano ? Color.accent : Color.muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(CohereNanoCopy.name).foregroundStyle(Color.ink)
+                        Text(CohereNanoCopy.descriptionShort).font(.subheadline).foregroundStyle(Color.muted)
+                        if installed {
+                            if let detail = ModelSize.precision(ModelCatalog.cohereNanoPrecision,
+                                                                bytes: ModelCatalog.cohereNanoBytes).label(locale: locale) {
+                                Text(detail).font(.caption).foregroundStyle(Color.muted)
+                                    .accessibilityIdentifier("installedCohereNanoSize")
+                            }
+                            Text(ModelRowStatus.ready.label).font(.caption).foregroundStyle(Color.muted)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(.plain).disabled(action == .none)
+                .accessibilityIdentifier("chooseCohereNano")
+                .accessibilityAddTraits(store.displayRecognizer == .cohereNano ? [.isSelected] : [])
+            if canRemoveCohere {
+                Menu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemoveCohere)
+                        .accessibilityIdentifier("removeModelAction-cohereNano")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.muted)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SettingsPhase2Copy.removeModel)
+                .accessibilityIdentifier("removeModelOptions-cohereNano")
+            }
+            if !installed {
+                VStack(spacing: 4) {
+                    if action == .download {
+                        Button(SettingsPhase2Copy.download) { store.downloadCohereNano() }
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .accessibilityIdentifier("downloadCohereNano")
+                    } else if case .downloading = store.cohereInstallState {
+                        Button(Wave6Copy.commonCancel) { store.cancelCohereNanoDownload() }
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                            .accessibilityIdentifier("cancelCohereNano")
+                    }
+                    Text(SizeCopy.text(ModelCatalog.cohereNanoBytes, locale: locale)).font(.caption).foregroundStyle(Color.muted)
+                    if let status, status != .notDownloaded {
+                        Text(status.label).font(.caption).foregroundStyle(status.tone.color)
+                    }
+                }
+            }
+        }.padding(.vertical, 6)
+    }
+
+    private var cohereRowStatus: ModelRowStatus? {
+        switch store.cohereInstallState {
+        case .downloading(let percent): return .downloading(percent: percent)
+        case .verifying: return .checking
+        case .failed: return .failed
+        case .idle:
+            switch store.cohereInstallation {
+            case .verified: return .ready
+            case .checking: return .checking
+            case .installing: return .downloading(percent: 0)
+            case .unavailable: return .failed
+            case .missing: return .notDownloaded
             }
         }
     }

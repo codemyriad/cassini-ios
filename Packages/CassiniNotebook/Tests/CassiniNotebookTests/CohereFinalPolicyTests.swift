@@ -1,0 +1,276 @@
+import CassiniCore
+import CryptoKit
+import Foundation
+import Testing
+@testable import CassiniNotebook
+
+@Suite struct CohereFinalPolicyTests {
+    private struct UpstreamPin: Decodable {
+        let repository: String
+        let commit: String
+        let path: String
+        let files: [String: String]
+    }
+
+    private struct PolicyVectors: Decodable {
+        struct GroupCase: Decodable {
+            let name: String
+            let spans: [[Int]]
+            let presence: [[Int]]?
+            let offsetMs: Double?
+            let ownershipWindows: [[Double?]]?
+            let multiFile: Bool?
+            let lengths: [Int]
+        }
+
+        struct CandidateCase: Decodable {
+            let name: String
+            let words: [[AnyCodable]]
+            let accept: Bool
+        }
+
+        struct CandidateSection: Decodable {
+            let spans: [[Int]]
+            let offsetMs: Double
+            let cases: [CandidateCase]
+        }
+
+        struct LanguageCase: Decodable {
+            let tracks: [String]
+            let label: String
+        }
+
+        let profile: String
+        let groups: [GroupCase]
+        let candidate: CandidateSection
+        let language: [LanguageCase]
+    }
+
+    private enum AnyCodable: Decodable {
+        case int(Int64)
+        case string(String)
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let v = try? container.decode(Int64.self) {
+                self = .int(v)
+            } else {
+                self = .string(try container.decode(String.self))
+            }
+        }
+
+        var intValue: Int64 {
+            if case .int(let v) = self { return v }
+            preconditionFailure("Expected Int64")
+        }
+
+        var stringValue: String {
+            if case .string(let v) = self { return v }
+            preconditionFailure("Expected String")
+        }
+    }
+
+    private func fixtureURL(_ name: String) throws -> URL {
+        let url = Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "cohere-final-v1")
+        return try #require(url, "Missing fixture \(name) in cohere-final-v1")
+    }
+
+    private func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test func pinnedFixturesAndLanguageModelHashesMatchUpstream() throws {
+        let upstreamData = try Data(contentsOf: fixtureURL("UPSTREAM.json"))
+        let pin = try JSONDecoder().decode(UpstreamPin.self, from: upstreamData)
+        #expect(pin.repository == "codemyriad/cassini-gnome")
+        #expect(pin.commit == "c555771345984cd1cd4d2a4b66906658ea5324e9")
+        for (filename, expectedHash) in pin.files {
+            let data = try Data(contentsOf: fixtureURL(filename))
+            #expect(sha256Hex(data) == expectedHash, "Hash mismatch for \(filename)")
+        }
+
+        let lid = try #require(CohereLanguage.defaultClassifier(), "Bundled lid.176.ftz should load and pass SHA-256")
+        _ = lid
+    }
+
+    @Test func policyGroupVectorsMatchExactContract() throws {
+        let vectors = try JSONDecoder().decode(PolicyVectors.self, from: Data(contentsOf: fixtureURL("policy.json")))
+        #expect(vectors.profile == CohereFinalProfile.contextFinalV1.rawValue)
+
+        for testCase in vectors.groups {
+            let spans = testCase.spans.map { CohereFinal.Span(startSample: $0[0], endSample: $0[1]) }
+            let presence = testCase.presence?.map { $0[0]..<$0[1] }
+            let ownership = testCase.ownershipWindows?.map { row in
+                CohereFinal.OwnershipWindow(startMs: row[0]!, endMs: row[1])
+            }
+            let track = CohereFinal.TrackMetadata(
+                ownershipWindows: ownership,
+                presence: presence,
+                physicalSpanCount: testCase.multiFile == true ? 2 : 0
+            )
+            let grouped = CohereFinal.groups(spans: spans, track: track, offsetMs: testCase.offsetMs ?? 0)
+            #expect(grouped.map(\.count) == testCase.lengths, "Group case failed: \(testCase.name)")
+        }
+    }
+
+    @Test func policyCandidateVectorsMatchExactContract() throws {
+        let vectors = try JSONDecoder().decode(PolicyVectors.self, from: Data(contentsOf: fixtureURL("policy.json")))
+        let parts = vectors.candidate.spans.map { CohereFinal.Span(startSample: $0[0], endSample: $0[1]) }
+        for testCase in vectors.candidate.cases {
+            let words = testCase.words.map { row in
+                Word("", row[0].intValue, row[1].intValue, row[2].stringValue)
+            }
+            let accepted = CohereFinal.accept(words: words, parts: parts, offsetMs: vectors.candidate.offsetMs)
+            #expect(accepted == testCase.accept, "Candidate case failed: \(testCase.name)")
+        }
+    }
+
+    @Test func candidateRejectsPeriodicRepetitionAndExcessiveDensity() {
+        let parts = [
+            CohereFinal.Span(startSample: 0, endSample: 16_000),
+            CohereFinal.Span(startSample: 24_000, endSample: 40_000),
+        ]
+        func ok(_ tokens: [String]) -> Bool {
+            let words = tokens.map { Word("", 0, 100, $0) }
+            return CohereFinal.accept(words: words, parts: parts, offsetMs: 0)
+        }
+
+        // Period 1: 7 ok, 8 rejected; case/punctuation significant
+        #expect(ok(Array(repeating: "no", count: 7)))
+        #expect(!ok(Array(repeating: "no", count: 8)))
+        #expect(ok(["no", "No", "no", "No", "no", "No", "no", "No"]) == false) // period 2 of length 8
+        #expect(ok(["no", "no", "no", "no", "no", "no", "no", "no."]))
+
+        // Period 2: 6 ok (3 reps), 8 rejected (4 reps)
+        #expect(ok(["a", "b", "a", "b", "a", "b"]))
+        #expect(!ok(["a", "b", "a", "b", "a", "b", "a", "b"]))
+
+        // Period 3: 11 ok, 12 rejected (max(8, 4*3) = 12)
+        let p3 = ["a", "b", "c", "a", "b", "c", "a", "b", "c", "a", "b"]
+        #expect(ok(p3))
+        #expect(!ok(p3 + ["c"]))
+
+        // Period 4: 15 ok, 16 rejected (max(8, 4*4) = 16)
+        let p4 = ["a", "b", "c", "d", "a", "b", "c", "d", "a", "b", "c", "d", "a", "b", "c"]
+        #expect(ok(p4))
+        #expect(!ok(p4 + ["d"]))
+
+        // Rate: 40,000 samples = 2.5s -> 8 words/s * 2.5s = 20 ok, 21 rejected
+        #expect(ok((0..<20).map(String.init)))
+        #expect(!ok((0..<21).map(String.init)))
+    }
+
+    @Test func physicalSpanOwnershipPreventsMerge() {
+        let parts = [
+            CohereFinal.Span(startSample: 0, endSample: 16_000),
+            CohereFinal.Span(startSample: 24_000, endSample: 40_000),
+        ]
+        let track = CohereFinal.TrackMetadata(physicalSpanCount: 1, hasPhysicalSpanOwnershipMasks: true)
+        #expect(CohereFinal.groups(spans: parts, track: track, offsetMs: 0) == [[parts[0]], [parts[1]]])
+    }
+
+    @Test func policyLanguageVectorsMatchInAnyTrackOrder() throws {
+        let vectors = try JSONDecoder().decode(PolicyVectors.self, from: Data(contentsOf: fixtureURL("policy.json")))
+        for testCase in vectors.language {
+            for reversed in [false, true] {
+                var evidence = CohereLanguage.Evidence()
+                let enumerated = Array(testCase.tracks.enumerated())
+                let ordered = reversed ? Array(enumerated.reversed()) : enumerated
+                for (track, text) in ordered {
+                    let words = text.split(whereSeparator: \.isWhitespace).map { Word("", 0, 100, String($0)) }
+                    evidence.add(track: track, words: words)
+                }
+                #expect(evidence.finish() == testCase.label, "Language case failed (reversed=\(reversed)): \(testCase.tracks)")
+            }
+        }
+    }
+
+    @Test func damagedOrMissingLanguageModelDegradesToUndWithoutDiscardingWords() throws {
+        #expect(throws: CohereLanguage.LoadError.hashMismatch) {
+            _ = try CohereLanguage.Classifier(data: Data("corrupt-weights".utf8))
+        }
+        var evidence = CohereLanguage.Evidence(classifier: { nil })
+        evidence.add(track: 0, texts: ["Buongiorno a tutti oggi parliamo della nostra prossima riunione"])
+        #expect(evidence.finish() == "und")
+    }
+
+    @Test func notePersistsRecognitionProfileWithoutMigratingLegacyNotes() throws {
+        var note = Note(title: "Test")
+        note.recordingDetails = RecordingDetails(
+            writingDown: .init(recognitionProfile: CohereFinalProfile.vadFinalV1.rawValue)
+        )
+        let data = try JSONEncoder().encode(note)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let details = try #require(json["recordingDetails"] as? [String: Any])
+        let writingDown = try #require(details["writingDown"] as? [String: Any])
+        #expect(writingDown["recognitionProfile"] as? String == "cohere-vad-final-v1")
+
+        let decoded = try JSONDecoder().decode(Note.self, from: data)
+        #expect(decoded.recordingDetails?.writingDown?.recognitionProfile == "cohere-vad-final-v1")
+
+        // Legacy note without recordingDetails decodes cleanly with nil (no migration).
+        var legacyJSON = json
+        legacyJSON.removeValue(forKey: "recordingDetails")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyJSON)
+        let legacyNote = try JSONDecoder().decode(Note.self, from: legacyData)
+        #expect(legacyNote.recordingDetails == nil)
+    }
+
+    @Test func diskRawCacheAppendsLinearlyReloadsAllEntriesToleratesTruncatedLineAndRespectsDeletedParent() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cohere-jsonl-\(UUID().uuidString)", isDirectory: true)
+        let noteDir = root.appendingPathComponent("note-1", isDirectory: true)
+        try FileManager.default.createDirectory(at: noteDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let cacheURL = noteDir
+            .appendingPathComponent("work", isDirectory: true)
+            .appendingPathComponent("cohere-raw-cache.jsonl")
+        let cache = CohereDiskRawCache(fileURL: cacheURL)
+
+        let count = 50
+        var keys: [CohereRawCacheKey] = []
+        var sizes: [Int] = []
+        for i in 0..<count {
+            let hash = String(format: "%064x", i + 1)
+            let key = CohereRawCacheKey(modelIdentity: "cohere@pin", pcmSha256: hash, sampleCount: 16_000 + i)
+            let value = CohereRecognizedWords(
+                text: "word\(i)",
+                words: [CohereRawWord(text: "word\(i)", startMs: 0, endMs: 100)]
+            )
+            cache.set(value, for: key)
+            keys.append(key)
+            let attrs = try FileManager.default.attributesOfItem(atPath: cacheURL.path)
+            sizes.append((attrs[.size] as? Int) ?? 0)
+        }
+
+        // Verify strictly linear O(1)-per-entry growth (each append adds one line, never rewrites/duplicates).
+        for i in 1..<sizes.count {
+            let delta = sizes[i] - sizes[i - 1]
+            #expect(delta > 0 && delta < 512, "Unexpected per-entry growth delta \(delta) at index \(i)")
+        }
+
+        // Reload all N entries into a fresh instance.
+        let reloaded = CohereDiskRawCache(fileURL: cacheURL)
+        for (i, key) in keys.enumerated() {
+            #expect(reloaded.get(key)?.text == "word\(i)")
+        }
+
+        // Simulate a crash mid-write leaving a truncated trailing line; all N prior entries must still reload cleanly.
+        let handle = try FileHandle(forWritingTo: cacheURL)
+        _ = try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"version\":1,\"key\":{\"modelIdentity\":\"trunc".utf8))
+        try handle.close()
+
+        let afterCrash = CohereDiskRawCache(fileURL: cacheURL)
+        for (i, key) in keys.enumerated() {
+            #expect(afterCrash.get(key)?.text == "word\(i)")
+        }
+
+        // Delete the parent note directory; an in-flight set() must NOT recreate <note>/work/.
+        try FileManager.default.removeItem(at: noteDir)
+        let extraKey = CohereRawCacheKey(modelIdentity: "cohere@pin", pcmSha256: String(repeating: "f", count: 64), sampleCount: 16_000)
+        cache.set(CohereRecognizedWords(text: "late", words: [CohereRawWord(text: "late", startMs: 0, endMs: 100)]), for: extraKey)
+        #expect(!FileManager.default.fileExists(atPath: noteDir.path))
+    }
+}

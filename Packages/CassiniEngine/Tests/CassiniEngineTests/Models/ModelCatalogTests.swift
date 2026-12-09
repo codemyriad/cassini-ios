@@ -60,6 +60,8 @@ import CassiniNotebook
             ModelCatalog.legacyParakeet.pin: "Parakeet Ultra, INT8",
             "moondream/parakeet-ultra INT8": "Parakeet Ultra, INT8",
             "moondream/parakeet-ultra": "Parakeet Ultra",
+            ModelCatalog.cohereNanoProvenanceModel: "Cohere Transcribe 2 Nano",
+            ModelCatalog.cohereNanoDistID: "Cohere Transcribe 2 Nano",
         ])
     }
 
@@ -105,7 +107,7 @@ import CassiniNotebook
         #expect(ModelCatalog.voiceprintModel.size == 29_596_978)
         #expect(ModelCatalog.voiceprint.directory == "models/campplus-voxceleb-16k/\(voiceprint)")
         #expect(ModelCatalog.voiceprintModel.name == "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx")
-        let all = ModelCatalog.consented + [ModelCatalog.vad]
+        let all = ModelCatalog.consented + [ModelCatalog.cohereNano, ModelCatalog.vad]
         #expect(Set(all.map(\.directory)).count == all.count)
         #expect(Set(ModelCatalog.all) == Set(all))
     }
@@ -170,10 +172,10 @@ import CassiniNotebook
         #expect(ModelCatalog.mebibytes(1) == 1)
     }
 
-    /// "Where the models come from" lists the manifest, the notices and the seven files, all on the model host.
+    /// "Where the models come from" lists the manifest, the notices and the eight files, all on the model host.
     @Test func everyDownloadIsOnTheModelHost() {
         let downloads = ModelCatalog.downloads
-        #expect(downloads.count == 9)
+        #expect(downloads.count == 10)
         #expect(downloads.prefix(2).map(\.url.absoluteString) == [ModelCatalog.manifestURL, ModelCatalog.noticeURL])
         #expect(downloads.allSatisfy { $0.url.scheme == "https" && $0.url.host() == "dist.gocassini.com" })
     }
@@ -224,8 +226,8 @@ import CassiniNotebook
             #expect(model.directory == listed.directory)
             return model
         }
-        // Every model that the app installs: the consented download and the speech detector.
-        #expect(byDirectory(models) == byDirectory(ModelCatalog.consented + [ModelCatalog.vad]))
+        // Every model that the app installs: the consented download, optional Cohere Nano, and the speech detector.
+        #expect(byDirectory(models) == byDirectory(ModelCatalog.consented + [ModelCatalog.cohereNano, ModelCatalog.vad]))
     }
 
     /// A stable sort by directory, as Kotlin's `sortedBy`.

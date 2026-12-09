@@ -47,8 +47,10 @@ public struct CheckpointState: Hashable, Sendable {
     /// The streaming speakers of a Parakeet run (Android's `diarizer`, `speakerPrefix`, `speakerFailure`,
     /// `clipSamples` and `voiceClips` members); nil when the run does not tell speakers apart as it goes.
     public var speakers: SpeakerCheckpoint?
-    /// Detected language of Whistle words; nil in legacy checkpoints.
+    /// Detected language of Whistle or Cohere words; nil in legacy checkpoints.
     public var reportedLanguage: String?
+    /// Approved Cohere final transcription profile (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    public var recognitionProfile: String?
     /// Whistle DSP state at the same commit boundary as the segments.
     public var whistle: WhistleCheckpoint?
     /// Origin of this checkpoint (`.precompute` for recording-time precomputation; nil/omitted defaults to `.batch`).
@@ -71,6 +73,7 @@ public struct CheckpointState: Hashable, Sendable {
         self.resumedFromMs = resumedFromMs; self.wordsComplete = wordsComplete; self.recognition = recognition
         self.speakers = speakers
         self.reportedLanguage = nil
+        self.recognitionProfile = nil
         self.whistle = nil
         self.origin = origin
         self.recognitionSampleCount = recognitionSampleCount
@@ -252,7 +255,7 @@ public struct RecognitionCheckpoint: Codable, Hashable, Sendable {
 extension CheckpointState: Codable {
     private enum CodingKeys: String, CodingKey {
         case version, source, signature, model, segments, doneMs, totalMs, elapsedMs, inferenceMs, resumedFromMs
-        case wordsComplete, recognition, speakers, reportedLanguage, whistle
+        case wordsComplete, recognition, speakers, reportedLanguage, recognitionProfile, whistle
         case origin, recognitionSampleCount, committedPrefix
     }
 
@@ -273,6 +276,7 @@ extension CheckpointState: Codable {
         recognition = try c.decodeIfPresent(RecognitionCheckpoint.self, forKey: .recognition)
         speakers = try c.decodeIfPresent(SpeakerCheckpoint.self, forKey: .speakers)
         reportedLanguage = try c.decodeIfPresent(String.self, forKey: .reportedLanguage)
+        recognitionProfile = try c.decodeIfPresent(String.self, forKey: .recognitionProfile)
         whistle = try c.decodeIfPresent(WhistleCheckpoint.self, forKey: .whistle)
         origin = try c.decodeIfPresent(CheckpointOrigin.self, forKey: .origin)
         recognitionSampleCount = try c.decodeIfPresent(Int64.self, forKey: .recognitionSampleCount)
@@ -295,6 +299,7 @@ extension CheckpointState: Codable {
         try c.encodeIfPresent(recognition, forKey: .recognition)
         try c.encodeIfPresent(speakers, forKey: .speakers)
         try c.encodeIfPresent(reportedLanguage, forKey: .reportedLanguage)
+        try c.encodeIfPresent(recognitionProfile, forKey: .recognitionProfile)
         try c.encodeIfPresent(whistle, forKey: .whistle)
         try c.encodeIfPresent(origin, forKey: .origin)
         try c.encodeIfPresent(recognitionSampleCount, forKey: .recognitionSampleCount)

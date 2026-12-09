@@ -7,6 +7,7 @@ public enum SpeechRecognizer: String, Hashable, Sendable {
     case parakeet
     case appleSpeech
     case whistle
+    case cohereNano
 
     /// The checkpoint's `model` for a run in `language`: Parakeet's pinned revision (Android's `model` member), or the
     /// Apple module with the language, whose words depend on it.
@@ -15,6 +16,7 @@ public enum SpeechRecognizer: String, Hashable, Sendable {
         case .parakeet: ModelCatalog.parakeetRevision
         case .appleSpeech: CheckpointState.appleModel(language: language)
         case .whistle: "whistle b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb; needle 93e88ede867e4311c39151285e74df513e4b835b; fir97-hpf100-silero6.3-ort1.27.1-gate-v1"
+        case .cohereNano: ModelCatalog.cohereNanoRevision
         }
     }
 
@@ -22,6 +24,7 @@ public enum SpeechRecognizer: String, Hashable, Sendable {
     public static func fromCheckpoint(model: String) -> SpeechRecognizer? {
         if model.hasPrefix("whistle ") { return .whistle }
         if model == ModelCatalog.parakeetRevision { return .parakeet }
+        if model == ModelCatalog.cohereNanoRevision { return .cohereNano }
         if model.hasPrefix(CheckpointState.appleModel(language: "")) { return .appleSpeech }
         return nil
     }
@@ -43,6 +46,13 @@ public enum SpeechCapability {
 
     /// Whether a device with `physicalMemory` bytes can hold Ultra.
     public static func parakeetCapable(physicalMemory: UInt64) -> Bool { physicalMemory >= minimumPhysicalMemory }
+
+    /// D75.1 3 GB RAM floor for Cohere Transcribe 2 Nano Q4_K_M: admits 3 GB devices (which report ~2.7–2.9 GiB,
+    /// matching WhistleCapability.bundled) and excludes 2 GB devices.
+    public static let cohereMinimumPhysicalMemory: UInt64 = 2 << 30
+
+    /// Whether a device with `physicalMemory` bytes meets the D75.1 3 GB RAM floor for Cohere Transcribe 2 Nano.
+    public static func cohereCapable(physicalMemory: UInt64) -> Bool { physicalMemory >= cohereMinimumPhysicalMemory }
 
     /// The limit while jobs did not yet name their recognizer: 5 GiB. It is kept only to say which recognizer such a
     /// job was given, and so made its saved progress with.
@@ -102,6 +112,18 @@ public enum ParakeetMemory {
 
     /// Whether `availableBytes` is enough for the next step; nil (the system does not tell, as on a Mac or the
     /// simulator) always is.
+    public static func allows(availableBytes: Int64?, loaded: Bool) -> Bool {
+        guard let availableBytes, availableBytes > 0 else { return true }
+        return availableBytes >= (loaded ? beforeWindowBytes : beforeLoadBytes)
+    }
+}
+
+/// The memory check of a Cohere Transcribe 2 Nano Q4_K_M run (peak RSS ~620–651 MiB on 4 threads):
+/// `os_proc_available_memory()` before the model loads and before each window.
+public enum CohereMemory {
+    public static let beforeLoadBytes: Int64 = 750 << 20
+    public static let beforeWindowBytes: Int64 = 256 << 20
+
     public static func allows(availableBytes: Int64?, loaded: Bool) -> Bool {
         guard let availableBytes, availableBytes > 0 else { return true }
         return availableBytes >= (loaded ? beforeWindowBytes : beforeLoadBytes)

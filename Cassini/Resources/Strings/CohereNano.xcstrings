@@ -1,0 +1,174 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "models.cohereNano.description.short": {
+      "comment": "Generated from cassini-ux 9288b4a53cd25e29f5bca3aaad64c884ad5445c6, models.cohereNano.description.short.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact, lower memory, tighter word timing. 14 languages (adds Arabic, Greek, Japanese, Korean, Vietnamese and Chinese)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatto, meno memoria, sincronizzazione delle parole più precisa. 14 lingue (aggiunge arabo, greco, giapponese, coreano, vietnamita e cinese)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact, moins de mémoire, synchronisation des mots plus précise. 14 langues (ajoute l’arabe, le grec, le japonais, le coréen, le vietnamien et le chinois)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacto, menos memoria y mejor tiempo de palabra. 14 idiomas (añade árabe, griego, japonés, coreano, vietnamita y chino)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacto, menos memória e marcação de palavras mais precisa. 14 idiomas (adiciona árabe, grego, japonês, coreano, vietnamita e chinês)."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacto, menos memória e temporização de palavras mais precisa. 14 línguas (adiciona árabe, grego, japonês, coreano, vietnamita e chinês)."
+          }
+        }
+      }
+    },
+    "models.cohereNano.name": {
+      "comment": "Generated from cassini-ux 9288b4a53cd25e29f5bca3aaad64c884ad5445c6, models.cohereNano.name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cohere Transcribe 2 Nano"
+          }
+        }
+      }
+    },
+    "models.cohereNano.nowDefault": {
+      "comment": "Generated from cassini-ux 9288b4a53cd25e29f5bca3aaad64c884ad5445c6, models.cohereNano.nowDefault.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New meetings now use Cohere Transcribe 2 Nano."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le nuove riunioni ora usano Cohere Transcribe 2 Nano."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les nouvelles réunions utilisent désormais Cohere Transcribe 2 Nano."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las reuniones nuevas ahora usan Cohere Transcribe 2 Nano."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As novas reuniões agora usam o Cohere Transcribe 2 Nano."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As novas reuniões passam a usar o Cohere Transcribe 2 Nano."
+          }
+        }
+      }
+    },
+    "models.cohereNano.tradeoffNote": {
+      "comment": "Generated from cassini-ux 9288b4a53cd25e29f5bca3aaad64c884ad5445c6, models.cohereNano.tradeoffNote.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compared with Parakeet Ultra: smaller download, less RAM, tighter word timing and 6 non-European languages, but 9 European languages instead of 25."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rispetto a Parakeet Ultra: download più piccolo, meno RAM, sincronizzazione delle parole più precisa e 6 lingue extraeuropee, ma 9 lingue europee invece di 25."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par rapport à Parakeet Ultra : téléchargement plus léger, moins de RAM, synchronisation des mots plus précise et 6 langues non européennes, mais 9 langues européennes au lieu de 25."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frente a Parakeet Ultra: descarga más pequeña, menos RAM, tiempo de palabra más preciso y 6 idiomas no europeos, pero 9 idiomas europeos en lugar de 25."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em comparação com o Parakeet Ultra: download menor, menos RAM, marcação de palavras mais precisa e 6 idiomas não europeus, mas 9 idiomas europeus em vez de 25."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em comparação com o Parakeet Ultra: transferência mais pequena, menos RAM, temporização de palavras mais precisa e 6 línguas não europeias, mas 9 línguas europeias em vez de 25."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

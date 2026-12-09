@@ -197,6 +197,20 @@ public enum ModelCatalog {
     /// What a Parakeet transcript's provenance names as its model: `<id>@<source_sha256>` (D16 §5).
     public static var parakeetProvenanceModel: String { parakeet.pin }
 
+    /// Cohere Transcribe 2 Nano Q4_K_M on the model host (`cohere-transcribe-2-nano-q4km-v1`, D-1338 / D-1340):
+    /// optional model offered alongside Whistle and Parakeet Ultra; never auto-promotes and is excluded from
+    /// bulk `consented` installs.
+    public static let cohereNanoDistID = "cohere-transcribe-2-nano-q4km-v1"
+    public static let cohereNanoRevision = "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81"
+    public static let cohereNanoPrecision = "Q4_K_M"
+    public static let cohereNanoDisplayName = "Cohere Transcribe 2 Nano"
+    public static let cohereNanoModel = dist("cohere-transcribe-2.0-nano-Q4_K_M.gguf", 334_728_224,
+                                             cohereNanoRevision,
+                                             297_453_684,
+                                             "6cd765b832c189f93eedbc28c309ec7e38c057d359ca43e955660237a2848ef7")
+    public static let cohereNano = ModelDescriptor(cohereNanoDistID, cohereNanoRevision, [cohereNanoModel])
+    public static var cohereNanoProvenanceModel: String { cohereNano.pin }
+
     /// The name Document info shows for the speech model of this build, by the model string of a transcript's
     /// provenance: the pin iOS writes (D16 §5), and Android's `<id> <precision>` and `<id>`, named as Android's
     /// `NoteMapping.modelName` names them ("Parakeet Ultra, INT8"). The original dist pin keeps its display name;
@@ -206,6 +220,8 @@ public enum ModelCatalog {
         legacyParakeet.pin: "\(parakeetDisplayName), \(parakeetPrecision)",
         "\(parakeetModelID) \(parakeetPrecision)": "\(parakeetDisplayName), \(parakeetPrecision)",
         parakeetModelID: parakeetDisplayName,
+        cohereNano.pin: cohereNanoDisplayName,
+        cohereNanoDistID: cohereNanoDisplayName,
     ]
 
     /// Silero VAD v6.3 for chunked decoding (`silero-vad-6.3`), installed on its own: Parakeet is ready without it.
@@ -240,7 +256,7 @@ public enum ModelCatalog {
     public static let consented: [ModelDescriptor] = [parakeet, diarization, voiceprint]
 
     /// Every model of the catalog.
-    public static let all: [ModelDescriptor] = [parakeet, vad, diarization, voiceprint]
+    public static let all: [ModelDescriptor] = [parakeet, cohereNano, vad, diarization, voiceprint]
 
     /// The hosts a model download may reach (`RedirectPolicy`): the model host alone. An entry `*.example.com` would
     /// match every subdomain of example.com but not example.com itself; any other entry matches exactly. The manifest,
@@ -272,6 +288,7 @@ public enum ModelCatalog {
 
     /// Bytes fetched over the network for each part, which is what the consent screen quotes.
     public static let parakeetBytes = parakeet.downloadBytes
+    public static let cohereNanoBytes = cohereNano.downloadBytes
     public static let speakerBytes = diarization.downloadBytes
     public static let voiceprintBytes = voiceprint.downloadBytes
     public static let totalBytes = parakeetBytes + speakerBytes + voiceprintBytes

@@ -77,6 +77,8 @@ public enum ModelRows {
         switch part {
         case .speech where recognizer == .parakeet:
             .precision(ModelCatalog.parakeetPrecision, bytes: ModelDownloadPlan.fullDownloadBytes(.speech))
+        case .speech where recognizer == .cohereNano:
+            .precision(ModelCatalog.cohereNanoPrecision, bytes: ModelCatalog.cohereNanoBytes)
         case .speech where recognizer == .whistle: .included
         case .speech: platform.appleSpeech ? .managedBySystem : .noModel
         case .speakers: .bytes(ModelDownloadPlan.fullDownloadBytes(.speakers))
@@ -110,6 +112,15 @@ public enum SpeechModelRowAction: Sendable, Equatable {
         case .verified: runnable ? .choose : .none
         case .unavailable: .verify
         case .missing: status?.opensModelDownload == true ? .download : .none
+        case .checking, .installing: .none
+        }
+    }
+
+    public static func cohereNano(installation: ParakeetInstallation, runnable: Bool) -> Self {
+        switch installation {
+        case .verified: runnable ? .choose : .none
+        case .unavailable: .verify
+        case .missing: runnable ? .download : .none
         case .checking, .installing: .none
         }
     }

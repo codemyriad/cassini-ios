@@ -825,7 +825,7 @@ check_strings() {
 # and retain the existing all-products build for arbitrary filters, multiple targets and other toolchains.
 swift_test_product() {
     case "${1:-}" in
-        CassiniCoreTests|CassiniNotebookTests|CassiniEngineTests|CassiniInferenceTests|CassiniAudioTests|CassiniSherpaTests|CassiniWhistleTests) ;;
+        CassiniCoreTests|CassiniNotebookTests|CassiniEngineTests|CassiniInferenceTests|CassiniAudioTests|CassiniSherpaTests|CassiniWhistleTests|CassiniCohereTests) ;;
         *) return 0 ;;
     esac
     local help
@@ -1438,6 +1438,7 @@ swift_targets_for() {
         Packages/CassiniAudio/Sources/*|Sources/COpusBridge/*) echo "CassiniAudioTests" ;;
         Packages/CassiniSherpa/Sources/*) echo "CassiniSherpaTests" ;;
         Packages/CassiniWhistle/Sources/*) echo "CassiniWhistleTests" ;;
+        Packages/CassiniCohere/Sources/*|Sources/CCohereBridge/*) echo "CassiniCohereTests" ;;
         Packages/*/Tests/*) echo "$1" | cut -d/ -f4 ;;
     esac
 }

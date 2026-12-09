@@ -76,6 +76,24 @@ import CassiniNotebook
         return isRemovablePart(part)
     }
 
+    var canRemoveCohereNano: Bool {
+        guard !processing.models.isInstalling, !processing.models.isRemoving, processing.state.running == nil else {
+            return false
+        }
+        guard let speechModels else { return false }
+        return speechModels.cohereCapable && speechModels.cohereInstallation == .verified
+    }
+
+    func removeCohereNano() async throws -> Bool {
+        guard canRemoveCohereNano, let store = speechModels else { return false }
+        return try await processing.withIdleModelExclusion {
+            guard store.cohereCapable && store.cohereInstallation == .verified else { return false }
+            let fellBackToWhistle = try await store.removeCohereNano(verifier: verifier)
+            await processing.models.refresh()
+            return fellBackToWhistle
+        } ?? false
+    }
+
     private func isRemovablePart(_ part: ModelPart) -> Bool {
         switch part {
         case .speech:

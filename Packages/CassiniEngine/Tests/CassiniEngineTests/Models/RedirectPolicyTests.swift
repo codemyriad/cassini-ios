@@ -38,7 +38,7 @@ import CassiniNotebook
     @Test func everyCatalogueUrlStartsOnAnAllowedHttpsHost() {
         let urls = ModelCatalog.all.flatMap(\.artifacts).compactMap(\.download).map(\.url)
             + [ModelCatalog.manifestURL, ModelCatalog.noticeURL]
-        #expect(urls.count == 9)
+        #expect(urls.count == 10)
         for url in urls { #expect(policy.allows(URL(string: url)!), "\(url)") }
     }
 

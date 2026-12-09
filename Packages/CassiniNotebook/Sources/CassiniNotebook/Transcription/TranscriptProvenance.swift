@@ -149,6 +149,8 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
     public var inferenceMs: Int64
     /// How the recording was cut for the recognizer (`x-segmentation`).
     public var segmentation: String?
+    /// Approved recognition profile name (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    public var recognitionProfile: String?
     /// Where the last run resumed from a checkpoint; 0 for an uninterrupted job.
     public var resumedFromMs: Int64
     /// Set when the speakers were told apart.
@@ -158,11 +160,12 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
 
     public init(backend: String? = nil, engine: String = appleSpeech, model: String? = nil, device: String? = nil,
                 source: String? = nil, version: String? = nil, language: String, inferenceMs: Int64,
-                segmentation: String? = nil, resumedFromMs: Int64, speakerDiarization: SpeakerDiarization? = nil,
+                segmentation: String? = nil, recognitionProfile: String? = nil, resumedFromMs: Int64,
+                speakerDiarization: SpeakerDiarization? = nil,
                 speakerIdentification: SpeakerIdentification? = nil) {
         self.backend = backend; self.engine = engine; self.model = model; self.device = device; self.source = source
         self.version = version; self.language = language; self.inferenceMs = inferenceMs
-        self.segmentation = segmentation; self.resumedFromMs = resumedFromMs
+        self.segmentation = segmentation; self.recognitionProfile = recognitionProfile; self.resumedFromMs = resumedFromMs
         self.speakerDiarization = speakerDiarization; self.speakerIdentification = speakerIdentification
     }
 
@@ -197,6 +200,25 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
                              resumedFromMs: resumedFromMs)
     }
 
+    /// The processing step's `backend` and `engine` of a Cohere Transcribe 2 Nano run (`transcribe.cpp` 0.6.0).
+    public static let transcribeCppBackend = "transcribe.cpp"
+    public static let cohereNanoEngine = "Cohere Transcribe 2 Nano"
+    /// The pinned `transcribe.cpp` release (`fcdf11ce`, MIT).
+    public static let transcribeCppVersion = "0.6.0"
+
+    /// The record of a Cohere Transcribe 2 Nano run (`cohere-transcribe-2-nano-q4km-v1@<source_sha256>`).
+    public static func cohereNanoRun(model: String, revision: String, segmentation: String, inferenceMs: Int64,
+                                     resumedFromMs: Int64, device: RunDevice,
+                                     language: String = TranscriptLanguage.ofRun(reported: nil),
+                                     recognitionProfile: String? = nil) -> TranscriptProvenance {
+        TranscriptProvenance(backend: transcribeCppBackend, engine: cohereNanoEngine, model: model,
+                             device: device.description, source: recordingSource,
+                             version: "transcribe.cpp \(transcribeCppVersion); model revision \(revision)",
+                             language: language, inferenceMs: inferenceMs,
+                             segmentation: segmentation, recognitionProfile: recognitionProfile,
+                             resumedFromMs: resumedFromMs)
+    }
+
     /// The record as an export writes it.
     public func record() -> JSONObject {
         var record = JSONObject()
@@ -209,6 +231,7 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
         record["language"] = .string(language)
         record["x-inferenceMs"] = .int(inferenceMs)
         if let segmentation { record["x-segmentation"] = .string(segmentation) }
+        if let recognitionProfile { record["x-recognitionProfile"] = .string(recognitionProfile) }
         record["x-resumedFromMs"] = .int(resumedFromMs)
         if let speakerDiarization {
             record["x-speakerDiarization"] = .object(speakerDiarization.record())

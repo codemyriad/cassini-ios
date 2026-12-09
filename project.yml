@@ -39,6 +39,8 @@ targets:
         product: CassiniInference
       - package: Cassini
         product: CassiniWhistle
+      - package: Cassini
+        product: CassiniCohere
       # The sherpa-onnx runtime: the release xcframeworks, or the local build with CASSINI_SHERPA_LOCAL=1 (Package.swift).
       - package: Cassini
         product: CassiniSherpa
@@ -62,6 +64,11 @@ targets:
         script: |
           set -eu
           /usr/bin/python3 "$SRCROOT/scripts/bundle-whistle.py" --cache "${CASSINI_WHISTLE_CACHE:-$SRCROOT/.tools/whistle}"
+      - name: Bundle the pinned private Cohere (transcribe.cpp) runtime
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          /usr/bin/python3 "$SRCROOT/scripts/bundle-cohere.py" --cache "${CASSINI_COHERE_CACHE:-$SRCROOT/.tools/cohere}"
       # SherpaOnnxC and onnxruntime are static xcframeworks, linked into the app binary. Xcode still embeds a stub
       # framework for each, which the app never loads and whose Info.plist minimum OS need not match its binary:
       # App Store Connect rejected build 3 for that (90208). Drop them before the app is signed.
@@ -124,6 +131,8 @@ targets:
         product: CassiniSherpa
       - package: Cassini
         product: CassiniWhistle
+      - package: Cassini
+        product: CassiniCohere
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

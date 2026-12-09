@@ -25,6 +25,8 @@ python3 "$root/scripts/generate-library-strings.py" --check
 python3 "$root/scripts/generate-wave5-strings.py" --check
 python3 "$root/scripts/generate-wave6-strings.py" --check
 python3 "$root/scripts/test-wave6-strings.py"
+python3 "$root/scripts/generate-cohere-strings.py" --check
+python3 "$root/scripts/test-cohere-strings.py"
 python3 "$root/scripts/generate-export-strings.py" --check
 python3 "$root/scripts/generate-settings-strings.py" --check
 work="$(mktemp -d)"
