@@ -455,13 +455,13 @@ public enum CohereFinal {
                     out.append(" ")
                 }
             } else {
-                out.append(contentsOf: originalText[originalText.startIndex..<spans[i].lowerBound])
+                out.append(contentsOf: originalText[originalText.startIndex..<spans[0].lowerBound])
             }
             out.append(contentsOf: replacement)
             lastKeptIndex = i
         }
-        if let last = lastKeptIndex {
-            out.append(contentsOf: originalText[spans[last].upperBound..<originalText.endIndex])
+        if lastKeptIndex != nil {
+            out.append(contentsOf: originalText[spans[originalWords.count - 1].upperBound..<originalText.endIndex])
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }

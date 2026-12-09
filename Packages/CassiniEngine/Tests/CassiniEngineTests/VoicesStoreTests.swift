@@ -387,6 +387,7 @@ import CassiniNotebook
         defer { h.tearDown() }
         let repository = try NoteRepository(root: h.root)
         var source = Note(title: "Earlier")
+        source.speakers = [NoteSpeaker(id: "a", name: "Alex")]
         source.transcript = [.init(text: "Reference", start: 0, end: 10, speaker: "Alex", speakerID: "a")]
         var target = Note(title: "Quoted")
         target.transcript = [.init(text: "\"hello world\"", start: 0, end: 10, words: [
