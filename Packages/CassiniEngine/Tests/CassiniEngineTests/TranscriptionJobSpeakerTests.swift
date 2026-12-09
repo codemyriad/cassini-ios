@@ -278,6 +278,56 @@ extension TranscriptionJobTests {
             #expect(h.provenanceFiles.record(of: originalSegments, in: h.noteID) != nil)
         }
 
+        @Test func recoveryAfterSpeakerNormalizedQuotesCrossingTurnBoundaryPreservesTranscriptAndEdits() async throws {
+            // Quotes cross a speaker turn boundary ("hello on speaker A, world" on speaker B):
+            // speaker-specific D47 normalization yields "hello" / "world" (both orphan quotes dropped),
+            // whose fingerprint differs from both raw ("hello / world") and one-voice (“hello / world”).
+            let crossSpeakerScript = [
+                TranscriptSegment(text: "\"hello", start: 0, end: 35, words: [
+                    TimedWord(text: "\"hello", start: 0, end: 35),
+                ]),
+                TranscriptSegment(text: "world\"", start: 35, end: 70, words: [
+                    TimedWord(text: "world\"", start: 35, end: 70),
+                ]),
+            ]
+            let twoSpeakerTurns = SpeakerAnalysis(
+                turns: [
+                    SpeakerTurn(speakerID: "a", start: 0, end: 35),
+                    SpeakerTurn(speakerID: "b", start: 35, end: 70),
+                ],
+                prints: []
+            )
+            let h = try await Harness(script: crossSpeakerScript, analyzer: FakeAnalyzer(analysis: twoSpeakerTurns))
+            #expect(await h.run().0 == .done)
+
+            let afterFirstRun = try #require(await h.note())
+            #expect(afterFirstRun.transcript.map(\.text) == ["hello", "world"])
+            let versionCountAfterFirstRun = afterFirstRun.versions?.count ?? 0
+            #expect(h.provenanceFiles.record(of: afterFirstRun.transcript, in: h.noteID) != nil)
+
+            // Simulate crash right after recordSpeakers saved provenance, before checkpoint deletion:
+            // re-persist the completed words checkpoint, then let the user edit the note before Resume.
+            let savedCheckpoint = try #require(h.checkpoints.saved.last)
+            try h.files.save(savedCheckpoint, for: h.noteID)
+            let edited = [
+                TranscriptSegment(text: "User edited recovery", start: 0, end: 70,
+                                  speaker: afterFirstRun.transcript.first?.speaker,
+                                  speakerID: afterFirstRun.transcript.first?.speakerID,
+                                  words: [TimedWord(text: "User edited recovery", start: 0, end: 70)]),
+            ]
+            _ = try await h.notes.mutate(h.noteID) { $0.transcript = edited }
+
+            let (resumed, _) = await h.run()
+            #expect(resumed == .done)
+            let finalNote = try #require(await h.note())
+            #expect(finalNote.transcript.map(\.text) == ["User edited recovery"],
+                    "recovery resume must not overwrite the already-saved/edited transcript")
+            #expect((finalNote.versions?.count ?? 0) == versionCountAfterFirstRun,
+                    "recovery resume must not create another transcription version")
+            #expect(h.provenanceFiles.record(of: finalNote.transcript, in: h.noteID) == nil,
+                    "user edit must not acquire recognition provenance")
+        }
+
         @Test func quotedTranscriptNormalizesAndKeepsProvenanceAcrossSpeakerOutcomesAndLeavesSpeakersOnlyUntouched() async throws {
             let quotedScript = [
                 TranscriptSegment(text: "\"hello world\"", start: 0, end: 70, words: [

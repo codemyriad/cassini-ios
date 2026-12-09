@@ -430,14 +430,17 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
         let voiced = Note.oneVoice(words.segments, voice)
         let normalized = CohereFinal.normalizeQuotes(voiced)
-        if resumed, let existing = provenance.load(context.noteID),
-           existing.describes(voiced) || existing.describes(normalized) {
-            if normalizeQuotes, existing.describes(voiced) {
-                var finalizeContext = context
-                finalizeContext.attributed = words.segments
-                await finalizeOneVoiceQuotes(finalizeContext)
+        if resumed {
+            let alreadySavedRaw = provenance.record(of: voiced, in: context.noteID) != nil
+            let alreadySavedNormalized = provenance.record(of: normalized, in: context.noteID) != nil
+            if alreadySavedRaw || alreadySavedNormalized {
+                if normalizeQuotes, alreadySavedRaw, provenance.load(context.noteID)?.describes(voiced) == true {
+                    var finalizeContext = context
+                    finalizeContext.attributed = words.segments
+                    await finalizeOneVoiceQuotes(finalizeContext)
+                }
+                return true
             }
-            return true
         }
         let segments = normalizeQuotes ? normalized : voiced
         let language = (context.recognizer == .whistle || context.recognizer == .cohereNano)
