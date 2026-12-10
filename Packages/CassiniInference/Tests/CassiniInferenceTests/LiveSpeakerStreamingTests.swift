@@ -546,6 +546,133 @@ import Testing
         #expect(saved.speakers?.contains(where: { $0.name == "Alex" }) == true)
     }
 
+    @Test func shedSortformerPreservesBatchFallbackAcrossPressureRecoveryAndSubsequentCheckpoints() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let modelsRoot = dir.appendingPathComponent("models", isDirectory: true)
+        try Self.installSparseModel(ModelCatalog.parakeet, in: modelsRoot)
+        let verifier = ModelVerifier()
+        verifier.markVerified(ModelCatalog.parakeet, in: modelsRoot)
+        let parakeetModels = ParakeetTranscriber.Models(root: modelsRoot, verifier: verifier)
+
+        let store = try NoteStore(root: dir.appendingPathComponent("notes", isDirectory: true))
+        let checkpoints = CheckpointFiles(notes: store)
+        let drafts = DraftNamesStore(notes: store)
+        let note = Note(title: "ShedRecoverStop", audioFilename: "capture.caf")
+        try await store.save(note)
+        let cafURL = store.audioURL(for: note)
+
+        // Pass 1: 35 s recording where memory drops below 400 MiB right as ASR finishes decoding window 1.
+        let pcm35 = Self.make48kPCM16LE(seconds: 35)
+        try Self.writeCAF(to: cafURL, pcm: pcm35, finalized: false)
+
+        final class AtomicMemory: Sendable {
+            private let lock = Mutex<(bytes: Int64, shouldDrop: Bool)>((2 << 30, true))
+            var value: Int64 { lock.withLock(\.bytes) }
+            func set(_ v: Int64) { lock.withLock { $0.bytes = v } }
+            func dropOnce(to v: Int64) {
+                lock.withLock { state in
+                    guard state.shouldDrop else { return }
+                    state.shouldDrop = false
+                    state.bytes = v
+                }
+            }
+        }
+        let availMem = AtomicMemory()
+        final class OneShotDroppingDecoder: SpeechDecoding {
+            let mem: AtomicMemory
+            let inner = TwoSpeakerDecoder()
+            init(mem: AtomicMemory) { self.mem = mem }
+            func decode(_ samples: [Float]) throws -> RecognizedTokens {
+                let res = try inner.decode(samples)
+                mem.dropOnce(to: 300 << 20)
+                return res
+            }
+        }
+
+        let engines = RecordingSpeakerEngines()
+        let alex = Self.makeSavedVoice(name: "Alex", axis: 0)
+        let runtime = SpeechRuntime(
+            makeDecoder: { _ in OneShotDroppingDecoder(mem: availMem) },
+            makeDetector: { _ in StubSpeechDetector() }
+        )
+
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: checkpoints,
+            budget: NativeBudget(),
+            mode: { .transcribeWhileRecording },
+            engine: {
+                .parakeet(.init(
+                    models: parakeetModels,
+                    runtime: runtime,
+                    speakerEngines: { engines },
+                    identifySpeakers: { true },
+                    printsReady: { true },
+                    drafts: drafts,
+                    liveVoices: { [alex] },
+                    automaticallyNameVoices: { true }
+                ))
+            },
+            pressure: PrecomputePressure(
+                isAppActive: { true },
+                thermalState: { .nominal },
+                availableMemory: { availMem.value },
+                isLowPowerModeEnabled: { false },
+                physicalMemory: { 6 << 30 }
+            ),
+            safetyMarginFrames: 4_800
+        )
+
+        await pre.runOnce(noteID: note.id, captureURL: cafURL)
+
+        let cp1 = try #require(try checkpoints.load(note.id))
+        #expect(cp1.recognition != nil)
+        #expect(cp1.speakers == nil, "Pass 1 shed Sortformer and must save speakers == nil")
+        #expect(engines.diarizerOpens.withLock { $0 } == 0)
+
+        // Pressure recovers (2 GiB available) and recording continues to 65 s with the exact same 35 s prefix.
+        availMem.set(2 << 30)
+        let pcm65 = pcm35 + Self.make48kPCM16LE(seconds: 30)
+        try Self.writeCAF(to: cafURL, pcm: pcm65, finalized: true)
+
+        // Pass 2: resumes ASR from cp1 and writes a newer checkpoint covering the tail.
+        await pre.runOnce(noteID: note.id, captureURL: cafURL)
+
+        let cp2 = try #require(try checkpoints.load(note.id))
+        #expect(cp2.doneMs > cp1.doneMs, "Pass 2 must resume and advance ASR past cp1")
+        #expect(cp2.speakers == nil, "Recovered pass must preserve speakers == nil rather than creating tail-only diarization")
+        #expect(engines.diarizerOpens.withLock { $0 } == 0, "Must not open a fresh tail-only Sortformer after shedding")
+        #expect(engines.printCalls.withLock { $0 } == 0)
+
+        // Stop: TranscriptionJob must reuse ASR and deterministically run whole-file batch diarization.
+        let stopEngines = RecordingSpeakerEngines()
+        let analyzer = StubAnalyzer(engines: stopEngines)
+        let stopRuntime = SpeechRuntime(makeDecoder: { _ in TwoSpeakerDecoder() }, makeDetector: { _ in StubSpeechDetector() })
+        let job = TranscriptionJob(
+            notes: store,
+            transcriber: ParakeetTranscriber(models: parakeetModels, runtime: stopRuntime),
+            analyzer: analyzer,
+            checkpoints: checkpoints,
+            provenance: ProvenanceFiles(notes: store),
+            host: StubJobHost(notes: store, savedVoices: [alex], autoName: true),
+            clock: FixedClock(now: Date(timeIntervalSince1970: 1_700_000_000)),
+            budget: NativeBudget(),
+            drafts: drafts
+        )
+        let outcome = await job.run(
+            Job(noteID: note.id, seq: 1, kind: .transcribe, language: "",
+                enqueuedAt: Date(timeIntervalSince1970: 1_700_000_000), recognizer: SpeechRecognizer.parakeet.rawValue),
+            stop: StopSignal(),
+            events: { _ in }
+        )
+        #expect(outcome == .done)
+        #expect(analyzer.wholeFileCalls.withLock { $0 } == 1, "Stop must run whole-file batch diarization after shed -> recover -> checkpoint")
+        let saved = try #require(await store.note(note.id))
+        #expect(saved.speakers?.contains(where: { $0.name == "Alex" }) == true)
+    }
+
     // MARK: - 4. 3.25 GiB Floor & Backgrounded Capture Skip Live Diarization & Live CAM++
 
     @Test func threeGBFloorAndBackgroundedCaptureSkipLiveDiarizationAndCAMPP() async throws {

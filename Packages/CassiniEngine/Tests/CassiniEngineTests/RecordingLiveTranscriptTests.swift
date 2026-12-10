@@ -179,4 +179,102 @@ import CassiniNotebook
         #expect(board.transcript.turns[0].tint == .stone)
         #expect(!board.transcript.turns[0].auto)
     }
+
+    @Test func draftNamesObservationSetupAndTeardownNeverBlockMainActorUnderStoreContention() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let drafts = DraftNamesStore(root: dir, directory: { dir.appendingPathComponent($0.uuidString, isDirectory: true) })
+        let noteA = UUID()
+        let noteB = UUID()
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(noteA.uuidString, isDirectory: true), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(noteB.uuidString, isDirectory: true), withIntermediateDirectories: true)
+
+        let spk1 = "run_1"
+        let alexID = UUID()
+        let words = [
+            DraftWord(speaker: spk1, startMs: 0, endMs: 400, text: "Hello"),
+            DraftWord(speaker: spk1, startMs: 450, endMs: 900, text: "world")
+        ]
+
+        // 1. Setup contention: hold DraftNamesStore's filesystem lock on a background thread while `begin(noteID:)`
+        //    starts observing `noteA`. If subscription setup ran on `@MainActor`, this would deadlock before `setupRelease`.
+        let setupLockAcquired = DispatchSemaphore(value: 0)
+        let setupRelease = DispatchSemaphore(value: 0)
+        let setupMutateDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            drafts.mutate(noteA) { current in
+                setupLockAcquired.signal()
+                setupRelease.wait()
+                return current
+                    .observingWords(words)
+                    .applyLive([spk1: LiveMatch(alexID, 0.9, .auto)], names: [alexID: "Alex"])
+            }
+            setupMutateDone.signal()
+        }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                setupLockAcquired.wait()
+                cont.resume()
+            }
+        }
+
+        let board = RecordingLiveTranscript(drafts: drafts)
+        board.begin(noteID: noteA)
+        board.update(noteID: noteA, words: words)
+        #expect(board.noteID == noteA)
+        #expect(board.words == words)
+
+        // Release the store lock; the off-main-actor observer must deliver "Alex" asynchronously.
+        setupRelease.signal()
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                setupMutateDone.wait()
+                cont.resume()
+            }
+        }
+        while board.draftNames.automatic[spk1] != "Alex" {
+            await Task.yield()
+        }
+        await board.settle()
+        try #require(board.transcript.turns.count == 1)
+        #expect(board.transcript.turns[0].name == .named("Alex"))
+        #expect(board.transcript.turns[0].auto)
+
+        // 2. Teardown contention: hold DraftNamesStore's filesystem lock again while switching recordings and clearing.
+        //    If `AsyncStream.onTermination` ran on `@MainActor`, `begin(noteID: noteB)` or `clear()` would deadlock.
+        let teardownLockAcquired = DispatchSemaphore(value: 0)
+        let teardownRelease = DispatchSemaphore(value: 0)
+        let teardownMutateDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            drafts.mutate(noteA) { current in
+                teardownLockAcquired.signal()
+                teardownRelease.wait()
+                return current
+            }
+            teardownMutateDone.signal()
+        }
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                teardownLockAcquired.wait()
+                cont.resume()
+            }
+        }
+
+        board.begin(noteID: noteB)
+        #expect(board.noteID == noteB)
+        #expect(board.isEmpty)
+
+        board.clear()
+        #expect(board.noteID == nil)
+
+        teardownRelease.signal()
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                teardownMutateDone.wait()
+                cont.resume()
+            }
+        }
+    }
 }

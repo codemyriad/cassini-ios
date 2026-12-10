@@ -659,8 +659,13 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         }
 
         // Optional streaming Sortformer + clips.pcm (matching TranscriptionJob's streaming speaker plan).
+        // When resuming an ASR checkpoint whose speakers were absent or shed (`speakers == nil` or `failed`),
+        // keep `windowSpeakers = nil` so subsequent checkpoints preserve `speakers: nil` and Stop deterministically
+        // runs whole-file batch diarization instead of reusing a tail-only diarizer state.
+        let canStreamSpeakers = resumedCheckpoint == nil
+            || (resumedCheckpoint?.speakers != nil && resumedCheckpoint?.speakers?.failed == false)
         var windowSpeakers: WindowSpeakers?
-        if config.identifySpeakers(), let engines = await config.speakerEngines?() {
+        if canStreamSpeakers, config.identifySpeakers(), let engines = await config.speakerEngines?() {
             let printsReady = await config.printsReady()
             if cancel.isSet || pressure.shouldYield(
                 minMemoryBytes: ParakeetMemory.beforeLoadBytes,
@@ -810,6 +815,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 framesRead = 0
                 prefixHasher = LiveCAFReader.IncrementalPrefixHasher()
                 converter?.reset()
+                windowSpeakers?.close()
+                windowSpeakers = nil
                 transcript = try? IncrementalTranscript(recognize: recognize)
             }
         } else {

@@ -32,8 +32,7 @@ public final class RecordingLiveTranscript {
     /// Binds this board to `noteID`, clearing any state left over from a different recording.
     public func begin(noteID: UUID) {
         guard self.noteID != noteID else { return }
-        namesTask?.cancel()
-        namesTask = nil
+        stopObservingDraftNames()
         buildTask?.cancel()
         buildTask = nil
         generation &+= 1
@@ -86,8 +85,7 @@ public final class RecordingLiveTranscript {
 
     /// Clears all live transcript state and cancels any pending off-main-actor build.
     public func clear() {
-        namesTask?.cancel()
-        namesTask = nil
+        stopObservingDraftNames()
         buildTask?.cancel()
         buildTask = nil
         generation &+= 1
@@ -107,13 +105,30 @@ public final class RecordingLiveTranscript {
     }
 
     private func startObservingDraftNames(for noteID: UUID) {
+        stopObservingDraftNames()
         guard let drafts else { return }
-        namesTask?.cancel()
-        namesTask = Task { [weak self] in
+        // Run subscription setup (`drafts.changes`, which acquires the store's filesystem lock and decodes
+        // `names.json`) and stream iteration off `@MainActor`, forwarding snapshots asynchronously.
+        namesTask = Task.detached(priority: .utility) { [weak self] in
             for await names in drafts.changes(noteID) {
-                guard !Task.isCancelled, let self, self.noteID == noteID else { break }
-                self.update(noteID: noteID, names: names)
+                guard !Task.isCancelled else { break }
+                let stillActive = await MainActor.run { [weak self] () -> Bool in
+                    guard let self, self.noteID == noteID else { return false }
+                    self.update(noteID: noteID, names: names)
+                    return true
+                }
+                guard stillActive else { break }
             }
+        }
+    }
+
+    private func stopObservingDraftNames() {
+        guard let task = namesTask else { return }
+        namesTask = nil
+        // Cancel off `@MainActor` so `AsyncStream`'s `onTermination` handler (which acquires the store's
+        // filesystem lock) never blocks the UI thread during recording switches or teardown.
+        Task.detached(priority: .utility) {
+            task.cancel()
         }
     }
 
