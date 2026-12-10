@@ -111,4 +111,72 @@ import CassiniNotebook
         #expect(screen.liveTranscript.isEmpty)
         #expect(screen.liveTranscript.transcript.isEmpty)
     }
+
+    @Test func liveTranscriptRendersProvisionalSpeakersAndRetroactivelyRelabelsOnLiveMatch() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let drafts = DraftNamesStore(root: dir, directory: { dir.appendingPathComponent($0.uuidString, isDirectory: true) })
+        let noteID = UUID()
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent(noteID.uuidString, isDirectory: true), withIntermediateDirectories: true)
+
+        let board = RecordingLiveTranscript(drafts: drafts)
+        board.begin(noteID: noteID)
+
+        let spk1 = "run_1"
+        let spk2 = "run_2"
+        let words = [
+            DraftWord(speaker: spk1, startMs: 0, endMs: 400, text: "Hello"),
+            DraftWord(speaker: spk1, startMs: 450, endMs: 900, text: "everyone"),
+            DraftWord(speaker: spk2, startMs: 1_200, endMs: 1_600, text: "Hi"),
+            DraftWord(speaker: spk2, startMs: 1_650, endMs: 2_100, text: "there"),
+            DraftWord(speaker: spk1, startMs: 2_500, endMs: 2_900, text: "Ready?")
+        ]
+        drafts.mutate(noteID) { $0.observingWords(words) }
+        board.update(noteID: noteID, words: words)
+        await board.settle()
+
+        // Provisional state: Speaker 1 & Speaker 2 in stone tint, auto == false.
+        let beforeTurns = board.transcript.turns
+        try #require(beforeTurns.count == 3)
+        #expect(beforeTurns[0].name == .placeholder(1, label: "Speaker 1"))
+        #expect(beforeTurns[0].tint == .stone)
+        #expect(!beforeTurns[0].auto)
+        #expect(beforeTurns[1].name == .placeholder(2, label: "Speaker 2"))
+        #expect(beforeTurns[1].tint == .stone)
+        #expect(!beforeTurns[1].auto)
+        #expect(beforeTurns[2].name == .placeholder(1, label: "Speaker 1"))
+        let stableTurnIDs = beforeTurns.map(\.id)
+
+        // Opportunistic CAM++ live match promotes Speaker 1 -> "Alex" retroactively.
+        let alexID = UUID()
+        let promoted = drafts.mutate(noteID) {
+            $0.applyLive([spk1: LiveMatch(alexID, 0.85, .auto)], names: [alexID: "Alex"])
+        }
+        board.update(noteID: noteID, names: promoted)
+        await board.settle()
+
+        let afterTurns = board.transcript.turns
+        try #require(afterTurns.count == 3)
+        #expect(afterTurns.map(\.id) == stableTurnIDs, "Retroactive relabeling must keep stable turn IDs with no scroll jump")
+        #expect(afterTurns[0].name == .named("Alex"))
+        #expect(afterTurns[0].tint != .stone)
+        #expect(afterTurns[0].auto)
+        #expect(afterTurns[2].name == .named("Alex"))
+        #expect(afterTurns[2].tint == afterTurns[0].tint)
+        #expect(afterTurns[2].auto)
+        // Speaker 2 stays provisional stone.
+        #expect(afterTurns[1].name == .placeholder(2, label: "Speaker 2"))
+        #expect(afterTurns[1].tint == .stone)
+        #expect(!afterTurns[1].auto)
+
+        // Forgetting the voice reverts the live auto label back to provisional Speaker 1 (stone).
+        let forgotten = drafts.mutate(noteID) { $0.forgetting(alexID) }
+        board.update(noteID: noteID, names: forgotten)
+        await board.settle()
+        #expect(board.transcript.turns[0].name == .placeholder(1, label: "Speaker 1"))
+        #expect(board.transcript.turns[0].tint == .stone)
+        #expect(!board.transcript.turns[0].auto)
+    }
 }

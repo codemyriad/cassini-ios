@@ -69,6 +69,26 @@ public struct PrecomputePressure: Sendable {
     ) -> Bool {
         yieldReason(minMemoryBytes: minMemoryBytes, minPhysicalMemoryBytes: minPhysicalMemoryBytes) != nil
     }
+
+    /// Whether opportunistic live CAM++ voiceprint matching is permitted (`D-1367` / `D-1370`):
+    /// foreground, thermal `< .serious`, not Low Power Mode, `>= 3.25 GiB` RAM, no foreground saved job,
+    /// and `os_proc_available_memory() >= SpeakerMemory.beforePrintsBytes` (`200 MiB`).
+    public func allowsLiveVoiceprints() -> Bool {
+        yieldReason(
+            minMemoryBytes: SpeakerMemory.beforePrintsBytes,
+            minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+        ) == nil
+    }
+
+    /// Whether live streaming Sortformer diarization is permitted (`D-1367` / `D-1370`):
+    /// foreground, thermal `< .serious`, not Low Power Mode, `>= 3.25 GiB` RAM, no foreground saved job,
+    /// and `os_proc_available_memory() >= SpeakerMemory.beforeDiarizerBytes` (`400 MiB`).
+    public func allowsLiveDiarization() -> Bool {
+        yieldReason(
+            minMemoryBytes: SpeakerMemory.beforeDiarizerBytes,
+            minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
+        ) == nil
+    }
 }
 
 /// Thread-safe, epoch-stamped wake signal for pausing/resuming the follower loop without fixed sleeps.
@@ -194,19 +214,28 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         public var speakerEngines: (@Sendable () async -> (any SpeakerEngines)?)?
         public var identifySpeakers: @Sendable () -> Bool
         public var printsReady: @Sendable () async -> Bool
+        public var drafts: DraftNamesStore?
+        public var liveVoices: (@Sendable () -> [SavedVoice])?
+        public var automaticallyNameVoices: @Sendable () -> Bool
 
         public init(
             models: ParakeetTranscriber.Models,
             runtime: SpeechRuntime,
             speakerEngines: (@Sendable () async -> (any SpeakerEngines)?)? = nil,
             identifySpeakers: @escaping @Sendable () -> Bool = { true },
-            printsReady: @escaping @Sendable () async -> Bool = { true }
+            printsReady: @escaping @Sendable () async -> Bool = { true },
+            drafts: DraftNamesStore? = nil,
+            liveVoices: (@Sendable () -> [SavedVoice])? = nil,
+            automaticallyNameVoices: @escaping @Sendable () -> Bool = { false }
         ) {
             self.models = models
             self.runtime = runtime
             self.speakerEngines = speakerEngines
             self.identifySpeakers = identifySpeakers
             self.printsReady = printsReady
+            self.drafts = drafts
+            self.liveVoices = liveVoices
+            self.automaticallyNameVoices = automaticallyNameVoices
         }
     }
 
@@ -655,11 +684,24 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             } else {
                 clips = nil
             }
+            let liveMatching: LiveMatching?
+            if printsReady, clips != nil, let drafts = config.drafts {
+                liveMatching = LiveMatching(
+                    noteID: noteID,
+                    drafts: drafts,
+                    voices: config.liveVoices ?? { [] },
+                    autoName: config.automaticallyNameVoices
+                )
+            } else {
+                liveMatching = nil
+            }
             windowSpeakers = try? WindowSpeakers(
                 engines: engines,
                 clips: clips,
                 restored: resumedCheckpoint?.speakers,
-                availableMemory: pressure.availableMemory
+                availableMemory: pressure.availableMemory,
+                live: liveMatching,
+                canMatchLive: { [pressure] in !cancel.isSet && pressure.allowsLiveVoiceprints() }
             )
         }
         defer { windowSpeakers?.close() }
@@ -700,7 +742,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 throw CancellationError()
             }
             return try windowSpeakers?.window(audio, startMs: startMs, words: words) {
-                if cancel.isSet { throw CancellationError() }
+                if cancel.isSet || !pressure.allowsLiveVoiceprints() { throw CancellationError() }
             } ?? words
         }
 
@@ -752,6 +794,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 reportedMs = recognition.doneMs
                 let restoredWords = resumed.draftWords
                 if !restoredWords.isEmpty {
+                    config.drafts?.mutate(noteID) { $0.observingWords(restoredWords) }
                     onLiveWords?(noteID, restoredWords)
                 }
                 if !trailing.isEmpty {
@@ -801,6 +844,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     let st = transcript.checkpoint()
                     let liveWords = st.words.map { DraftWord(speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) }
                     if !liveWords.isEmpty {
+                        config.drafts?.mutate(noteID) { $0.observingWords(liveWords) }
                         onLiveWords?(noteID, liveWords)
                     }
                     let recognition = RecognitionCheckpoint(st)
@@ -837,7 +881,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                             resumedFromMs: 0,
                             wordsComplete: false,
                             recognition: recognition,
-                            speakers: windowSpeakers?.checkpoint(),
+                            speakers: windowSpeakers.flatMap { $0.failed ? nil : $0.checkpoint() },
                             origin: .precompute,
                             recognitionSampleCount: recognition.position,
                             committedPrefix: CommittedPrefix(

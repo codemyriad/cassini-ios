@@ -24,6 +24,7 @@ public final class WindowSpeakers: @unchecked Sendable {
     private let availableMemory: @Sendable () -> Int64?
     private let onFailure: @Sendable () -> Void
     private let live: LiveMatching?
+    private let canMatchLive: @Sendable () -> Bool
     private let lock = NSLock()
     private var diarizer: (any StreamingDiarizer)?
     private var restored: DiarizerState?
@@ -34,9 +35,11 @@ public final class WindowSpeakers: @unchecked Sendable {
     public init(engines: any SpeakerEngines, clips: (any ClipStore)?, restored: SpeakerCheckpoint? = nil,
                 prefix: String = WindowSpeakers.freshPrefix(),
                 availableMemory: @escaping @Sendable () -> Int64? = { nil }, live: LiveMatching? = nil,
+                canMatchLive: @escaping @Sendable () -> Bool = { true },
                 onFailure: @escaping @Sendable () -> Void = {}) throws(VoiceClipCache.Invalid) {
         self.engines = engines
         self.live = live
+        self.canMatchLive = canMatchLive
         self.clips = clips
         self.prefix = restored?.prefix ?? prefix
         self.availableMemory = availableMemory
@@ -115,6 +118,7 @@ public final class WindowSpeakers: @unchecked Sendable {
     /// sees it at its next check.
     private func matchLive(_ active: () throws -> Void) {
         guard let live, let clips, let cache,
+              canMatchLive(),
               SpeakerMemory.allows(availableBytes: availableMemory(), SpeakerMemory.beforePrintsBytes) else { return }
         try? live.round(windows: cache.windows, clips: clips, engines: engines, active: active)
     }
