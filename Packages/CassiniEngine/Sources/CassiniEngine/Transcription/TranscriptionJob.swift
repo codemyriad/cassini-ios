@@ -218,6 +218,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                     || (error as? CheckpointLoadError)?.isPrecompute == true
                 if isPrecompute {
                     try? checkpoints.discard(job.noteID)
+                    drafts?.release(job.noteID)
                     checkpoint = nil
                 } else {
                     return .failed(.checkpointMismatch)
@@ -573,8 +574,11 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         guard speakers else { return .plan(.none) }
         guard transcribes, context.recognizer == .parakeet else { return .plan(.afterWords) }
         let complete = checkpoint?.wordsComplete == true
-        // Words decoded before without streamed speakers get theirs from the whole file.
-        if checkpoint != nil, checkpoint?.speakers == nil { return .plan(.afterWords) }
+        // Words decoded before without streamed speakers (or where live Sortformer was shed during recording)
+        // get theirs from the whole file at Stop.
+        if checkpoint != nil, checkpoint?.speakers == nil || (checkpoint?.isPrecompute == true && checkpoint?.speakers?.failed == true) {
+            return .plan(.afterWords)
+        }
         if !complete, await analyzer.modelStatus() != .ready {
             guard context.settings.allowSpeakerDownload else { return .plan(.failed) }
             let events = context.events

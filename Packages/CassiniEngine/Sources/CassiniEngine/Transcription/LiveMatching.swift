@@ -17,13 +17,18 @@ public final class LiveMatching: @unchecked Sendable {
     private let noteID: UUID
     private let drafts: DraftNamesStore
     private let voices: @Sendable () -> [SavedVoice]
-    private let autoName: Bool
+    private let autoName: @Sendable () -> Bool
     private var prints: [String: SpeakerPrint] = [:]
     private var attempts: [String: Double] = [:]
 
     /// `voices` are the saved voices as they are now, none once Forget everyone moved the generation on since the job
     /// began.
     public init(noteID: UUID, drafts: DraftNamesStore, voices: @escaping @Sendable () -> [SavedVoice], autoName: Bool) {
+        self.noteID = noteID; self.drafts = drafts; self.voices = voices; self.autoName = { autoName }
+    }
+
+    public init(noteID: UUID, drafts: DraftNamesStore, voices: @escaping @Sendable () -> [SavedVoice],
+                autoName: @escaping @Sendable () -> Bool) {
         self.noteID = noteID; self.drafts = drafts; self.voices = voices; self.autoName = autoName
     }
 
@@ -52,7 +57,8 @@ public final class LiveMatching: @unchecked Sendable {
         }
         let matches = VoiceMatcher.match(prints: open.keys.sorted().compactMap { open[$0] }, voices: people,
                                          excluded: names.excluded(open.keys))
-        let live = matches.mapValues { LiveMatch($0.voiceID, $0.score, $0.automatic && autoName ? .auto : .suggested) }
+        let shouldAutoName = autoName()
+        let live = matches.mapValues { LiveMatch($0.voiceID, $0.score, $0.automatic && shouldAutoName ? .auto : .suggested) }
         let voiceNames = Dictionary(people.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         drafts.mutate(noteID) { $0.applyLive(live, names: voiceNames) }
     }

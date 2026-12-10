@@ -12,6 +12,8 @@ public final class SettingsStore {
     @ObservationIgnored nonisolated private let recognition = Mutex(true)
     @ObservationIgnored nonisolated private let modeLock = Mutex(TranscriptionMode.defaultMode)
     @ObservationIgnored nonisolated private let speakersLock = Mutex(true)
+    @ObservationIgnored nonisolated private let autoNameLock = Mutex(false)
+    @ObservationIgnored nonisolated private let voicesGenerationLock = Mutex(0)
 
     @ObservationIgnored private weak var draftNames: DraftNamesStore?
     @ObservationIgnored private var recognitionCleanup: Task<Void, Never>?
@@ -41,6 +43,10 @@ public final class SettingsStore {
     public nonisolated var currentTranscriptionMode: TranscriptionMode { modeLock.withLock { $0 } }
     /// Off-main-actor snapshot of `identifySpeakers` for recording-time precomputation.
     public nonisolated var currentIdentifySpeakers: Bool { speakersLock.withLock { $0 } }
+    /// Off-main-actor snapshot of `automaticallyNameVoices` for recording-time live voiceprint matching.
+    public nonisolated var currentAutomaticallyNameVoices: Bool { autoNameLock.withLock { $0 } }
+    /// Off-main-actor snapshot of `voicesGeneration` for recording-time live voiceprint matching.
+    public nonisolated var currentVoicesGeneration: Int { voicesGenerationLock.withLock { $0 } }
 
     public private(set) var cloudBackup: Bool
     public private(set) var includeSavedVoicesInBackups: Bool
@@ -88,7 +94,10 @@ public final class SettingsStore {
         }
     }
     public var automaticallyNameVoices: Bool {
-        didSet { defaults.set(automaticallyNameVoices, forKey: SettingsKeys.automaticallyNameVoices) }
+        didSet {
+            autoNameLock.withLock { $0 = automaticallyNameVoices }
+            defaults.set(automaticallyNameVoices, forKey: SettingsKeys.automaticallyNameVoices)
+        }
     }
     public var modelsConsentAt: Date? { didSet { write(modelsConsentAt, SettingsKeys.modelsConsentAt) } }
     public var modelsDeclinedAt: Date? { didSet { write(modelsDeclinedAt, SettingsKeys.modelsDeclinedAt) } }
@@ -100,7 +109,12 @@ public final class SettingsStore {
     }
     public private(set) var finalizationMs: Int64? { didSet { write(finalizationMs, SettingsKeys.finalizationMs) } }
     public private(set) var trashLastPurgeAt: Date? { didSet { write(trashLastPurgeAt, SettingsKeys.trashLastPurgeAt) } }
-    public private(set) var voicesGeneration: Int { didSet { defaults.set(voicesGeneration, forKey: SettingsKeys.voicesGeneration) } }
+    public private(set) var voicesGeneration: Int {
+        didSet {
+            voicesGenerationLock.withLock { $0 = voicesGeneration }
+            defaults.set(voicesGeneration, forKey: SettingsKeys.voicesGeneration)
+        }
+    }
     /// Non-UI `TranscriptionMode` policy seam (`recordOnly`, `afterStop`, `transcribeWhileRecording`); defaults to `.transcribeWhileRecording` (`D111`).
     public var transcriptionMode: TranscriptionMode {
         didSet {
@@ -139,6 +153,8 @@ public final class SettingsStore {
         recognition.withLock { $0 = recogniseSavedVoices }
         modeLock.withLock { $0 = transcriptionMode }
         speakersLock.withLock { $0 = identifySpeakers }
+        autoNameLock.withLock { $0 = automaticallyNameVoices }
+        voicesGenerationLock.withLock { $0 = voicesGeneration }
     }
 
     /// Whether the speech model may be downloaded.

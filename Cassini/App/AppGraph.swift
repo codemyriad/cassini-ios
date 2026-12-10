@@ -64,7 +64,9 @@ import CassiniWhistle
         })
         let activeFlag = appActiveFlag
         let settingsStore = settings
-        let liveTranscript = RecordingLiveTranscript()
+        let drafts = library.noteStore.map { DraftNamesStore(notes: $0) }
+        let liveTranscript = RecordingLiveTranscript(drafts: drafts)
+        let liveVoices = voices.liveVoices
         let precomputer: (any RecordingPrecomputing)? = library.noteStore.map { notes in
             let checkpoints = CheckpointFiles(notes: notes)
             let modelsRoot = environment.models
@@ -84,7 +86,14 @@ import CassiniWhistle
                             runtime: SherpaRuntime.speech,
                             speakerEngines: { await analyzer.streamingEngines() },
                             identifySpeakers: { settingsStore.currentIdentifySpeakers },
-                            printsReady: { await analyzer.printsReady() }
+                            printsReady: { await analyzer.printsReady() },
+                            drafts: drafts,
+                            liveVoices: {
+                                settingsStore.allowsSavedVoiceRecognition
+                                    ? liveVoices.voices(generation: settingsStore.currentVoicesGeneration)
+                                    : []
+                            },
+                            automaticallyNameVoices: { settingsStore.currentAutomaticallyNameVoices }
                         ))
                     case .whistle:
                         guard let speechModels else { return .none }
@@ -108,7 +117,7 @@ import CassiniWhistle
         }
         self.precomputer = precomputer
         processing = Self.processing(environment: environment, library: library, voices: voices, settings: settings,
-                                     notices: noticeCenter, precomputer: precomputer)
+                                     notices: noticeCenter, drafts: drafts, precomputer: precomputer)
         recording = RecordingStore(.init(environment: environment, library: library, processing: processing,
                                          playback: playback, settings: settings, notices: noticeCenter, router: router,
                                          ready: { [startup] in _ = await startup.ready() }, precompute: precomputer,
@@ -204,10 +213,10 @@ import CassiniWhistle
     /// The transcription queue and the job it runs, over the library's notes. Without a library there is no queue.
     private static func processing(environment: AppEnvironment, library: LibraryStore, voices: VoicesStore,
                                    settings: SettingsStore, notices: NoticeCenter,
+                                   drafts: DraftNamesStore?,
                                    precomputer: (any RecordingPrecomputing)? = nil) -> ProcessingStore {
         let progress = JobProgress(battery: UIDeviceBattery(), uptimeMs: environment.transcriptionUptimeMs, onFinalization: { [settings] in settings.recordFinalization($0) })
         let checkpoints: any CheckpointStoring = library.noteStore.map { CheckpointFiles(notes: $0) } ?? NoLibraryWork()
-        let drafts = library.noteStore.map { DraftNamesStore(notes: $0) }
         voices.drafts = drafts
         settings.bindDraftNames(drafts)
         let preemptPrecompute: (@MainActor @Sendable () async -> Void)?
