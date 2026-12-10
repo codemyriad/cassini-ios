@@ -91,6 +91,55 @@ import Testing
         #expect(NoteTranscripts.sealed(note).turns.first?.start == 1.001)
     }
 
+    @Test func twoWordAcknowledgementAcrossTwoHostFragmentsStaysInlineAndSeekable() throws {
+        let items: [(String, Int, Int, String)] = [
+            ("ada", 287, 367, "it"),
+            ("ada", 617, 927, "and,"),
+            ("ben", 1019, 1289, "Ja,"),
+            ("ada", 1087, 1337, "uh,"),
+            ("ada", 1417, 1637, "because"),
+            ("ben", 1519, 1979, "oké."),
+            ("ada", 1637, 1747, "of"),
+            ("ada", 1997, 2457, "conflicts."),
+        ]
+        let note = TranscriptFixtures.note(
+            items.map { .init($0.0, $0.1, $0.2, $0.3) },
+            speakers: ["ada", "ben"].map { NoteSpeaker(id: $0, name: $0.capitalized) }
+        )
+        let sealed = NoteTranscripts.sealed(note)
+        let draft = NoteTranscripts.draft(
+            items.map { DraftWord(speaker: $0.0, startMs: Int64($0.1), endMs: Int64($0.2), text: $0.3) },
+            tentativeFromMs: 5_000,
+            labels: ["ada": "Ada", "ben": "Ben"]
+        )
+        for rendered in [sealed, draft] {
+            #expect(rendered.turns.count == 1)
+            let turn = try #require(rendered.turns.first)
+            #expect(turn.speakerID == "ada")
+            #expect(turn.over.isEmpty)
+            #expect(turn.text == "it and, (Ben: Ja, oké.) uh, because of conflicts.")
+            #expect(turn.words.map(\.sourceIndex) == [0, 1, 2, 5, 3, 4, 6, 7])
+            let chip = try #require(turn.interjections.first)
+            #expect(turn.interjections.count == 1)
+            #expect(chip.speakerID == "ben")
+            #expect(chip.wordRange == 2..<4)
+            #expect(String(Array(turn.text)[chip.textRange]) == "(Ben: Ja, oké.)")
+            #expect(String(Array(turn.text)[chip.nameRange]) == "Ben")
+            #expect(turn.word(atOffset: chip.nameRange.lowerBound) == chip.wordRange.lowerBound)
+            #expect(rendered.wordStart(.init(turnID: turn.id, index: 2)) == 1.019)
+            #expect(rendered.wordStart(.init(turnID: turn.id, index: 3)) == 1.519)
+            for (expectedIndex, item) in items.enumerated() {
+                let ref = try #require(rendered.activeWord(at: Double(item.1) / 1000))
+                let activeTurn = try #require(rendered.turn(ref.turnID))
+                #expect(activeTurn.words[ref.index].sourceIndex == expectedIndex)
+            }
+        }
+        let hit = try #require(TranscriptSearch.matches(sealed.turns, query: "Ja, oké.").first)
+        let turn = try #require(sealed.turns.first)
+        #expect(turn.word(atOffset: hit.range.lowerBound) == 2)
+        #expect(!SearchFields(note).matches(try #require(SearchQuery("Ben"))))
+    }
+
     private struct Input: Decodable {
         var items: [Word]
         struct Word: Decodable {
