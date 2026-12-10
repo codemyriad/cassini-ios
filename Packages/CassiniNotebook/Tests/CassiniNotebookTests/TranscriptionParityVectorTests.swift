@@ -12,7 +12,7 @@ import Testing
 /// - `vad-and-silence-vectors.json` (Stage 2.3 `WhistleSpeechGate`; D56 silent-track exclusion is an open delta in `docs/differences.md`)
 /// - `whistle-policy-vectors.json` (Stage 3a/4 placement, clamping, presence & ownership via `CohereFinal.placeWords` / `FrameMask`; production Whistle segment-end clamp is also tested end-to-end in `HeadStartPrecomputeTests`)
 /// - `parakeet-policy-vectors.json` (Stage 3b D16 token assembly & `SeamMerge.merge` overlap dedup; phone 28 s `SeamMerge.splice` delta documented in `docs/differences.md`)
-/// - `cohere-policy-vectors.json` (Stage 3c profile selection, repetition/rate rejection, physical-span ownership)
+/// - `cohere-policy-vectors.json` (Stage 3c canonical `cohere-vad-final-v1` profile selection & unchanged VAD spans, D120)
 /// - `formatting-and-language-vectors.json` (Stage 5 `lid.176.ftz`, Stage 6 D47 quotes & turn grouping)
 @Suite struct TranscriptionParityVectorTests {
     private static func parityRoot() throws -> URL {
@@ -38,7 +38,7 @@ import Testing
         let root = try Self.parityRoot()
         let sums = try String(contentsOf: root.appendingPathComponent("SHA256SUMS"), encoding: .utf8)
         let lines = sums.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
-        #expect(lines.count == 8)
+        #expect(lines.count == 5)
         for line in lines {
             let parts = line.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
             #expect(parts.count == 2)
@@ -252,6 +252,7 @@ import Testing
         #expect(root["schema"] as? String == "cassini.transcription-parity.cohere.v1")
 
         let profileCases = try #require(root["profileSelectionCases"] as? [[String: Any]])
+        #expect(profileCases.count == 4)
         for entry in profileCases {
             let id = try #require(entry["id"] as? String)
             let raw = entry["rawProfile"] as? String
@@ -260,36 +261,27 @@ import Testing
             #expect(resolved.rawValue == expected, "Profile selection mismatch on \(id)")
         }
 
-        let repCases = try #require(root["repetitionAndRateCases"] as? [[String: Any]])
-        for entry in repCases {
+        let spanCases = try #require(root["spanCases"] as? [[String: Any]])
+        #expect(spanCases.count == 7)
+        for entry in spanCases {
             let id = try #require(entry["id"] as? String)
-            let parts = try #require(entry["parts"] as? [[String: Any]]).map { p in
-                CohereFinal.Span(startSample: p["startSample"] as! Int, endSample: p["endSample"] as! Int)
+            let spans = try #require(entry["spans"] as? [[String: Any]]).map { item -> CohereFinal.Span in
+                CohereFinal.Span(
+                    startSample: try #require(item["startSample"] as? Int),
+                    endSample: try #require(item["endSample"] as? Int),
+                    reason: try #require(item["reason"] as? String)
+                )
             }
-            let offsetMs = try #require((entry["offsetMs"] as? NSNumber)?.doubleValue)
-            let words = try #require(entry["words"] as? [[String: Any]]).map { w in
-                Word("", (w["startMs"] as! NSNumber).int64Value, (w["endMs"] as! NSNumber).int64Value, w["text"] as! String)
+            let expected = try #require(entry["expected"] as? [[[String: Any]]]).map { group -> [CohereFinal.Span] in
+                try group.map { item -> CohereFinal.Span in
+                    CohereFinal.Span(
+                        startSample: try #require(item["startSample"] as? Int),
+                        endSample: try #require(item["endSample"] as? Int),
+                        reason: try #require(item["reason"] as? String)
+                    )
+                }
             }
-            let expectedAccept = try #require(entry["expectedAccept"] as? Bool)
-            #expect(CohereFinal.accept(words: words, parts: parts, offsetMs: offsetMs) == expectedAccept, "Cohere accept mismatch on \(id)")
-        }
-
-        let extraGroups = try #require(root["extraGroupCases"] as? [[String: Any]])
-        for entry in extraGroups {
-            let id = try #require(entry["id"] as? String)
-            let spans = try #require(entry["spans"] as? [[Int]]).map { CohereFinal.Span(startSample: $0[0], endSample: $0[1]) }
-            let trackRaw = try #require(entry["track"] as? [String: Any])
-            let physicalSpans = trackRaw["spans"] as? [[String: Any]] ?? []
-            let hasPhysicalOwnership = physicalSpans.contains { $0["ownershipWindows"] != nil }
-            let offsetMs = try #require((entry["offsetMs"] as? NSNumber)?.doubleValue)
-            let expectedLengths = try #require(entry["expectedLengths"] as? [Int])
-
-            let metadata = CohereFinal.TrackMetadata(
-                physicalSpanCount: physicalSpans.count,
-                hasPhysicalSpanOwnershipMasks: hasPhysicalOwnership
-            )
-            let groups = CohereFinal.groups(spans: spans, track: metadata, offsetMs: offsetMs)
-            #expect(groups.map(\.count) == expectedLengths, "Cohere extraGroup mismatch on \(id)")
+            #expect(CohereFinal.groups(spans: spans) == expected, "Cohere span preservation mismatch on \(id)")
         }
     }
 
@@ -392,11 +384,29 @@ import Testing
             let expectedLabel = try #require(entry["expectedLabel"] as? String)
             #expect(evidence.finish() == expectedLabel, "LID aggregation mismatch on \(id)")
         }
+
+        // End-to-end offline lid.176.ftz track-order invariance (moved from retired cohere-final-v1/policy.json in D-1390)
+        let endToEndCases = try #require(root["lidEndToEndCases"] as? [[String: Any]])
+        #expect(endToEndCases.count == 4)
+        for entry in endToEndCases {
+            let tracks = try #require(entry["tracks"] as? [String])
+            let expectedLabel = try #require(entry["expectedLabel"] as? String)
+            for reversed in [false, true] {
+                var evidence = CohereLanguage.Evidence()
+                let enumerated = Array(tracks.enumerated())
+                let ordered = reversed ? Array(enumerated.reversed()) : enumerated
+                for (track, text) in ordered {
+                    let words = text.split(whereSeparator: \.isWhitespace).map { Word("", 0, 100, String($0)) }
+                    evidence.add(track: track, words: words)
+                }
+                #expect(evidence.finish() == expectedLabel, "LID end-to-end mismatch (reversed=\(reversed)): \(tracks)")
+            }
+        }
     }
 
     // MARK: - Long-input linearity (BUG-CLASSES #1, #17 — no wall-clock assertion)
 
-    @Test func quoteNormalizationAndCohereAcceptHandleLongTranscriptLinearly() {
+    @Test func quoteNormalizationHandlesLongTranscriptLinearly() {
         // 100k words across alternating speaker runs with paired and orphan straight quotes.
         let count = 100_000
         var words: [Word] = []

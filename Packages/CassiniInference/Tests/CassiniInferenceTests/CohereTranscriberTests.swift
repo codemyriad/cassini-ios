@@ -136,7 +136,6 @@ import CassiniWhistle
         let transcriber = CohereTranscriber(
             models: .init(root: dir, verifier: verifier),
             runtime: runtime,
-            profile: { .vadFinalV1 },
             availableMemory: { 2 << 30 },
             physicalCores: { 8 }
         )
@@ -206,27 +205,12 @@ import CassiniWhistle
         }
     }
 
-    @Test func pipelineSupportsDefaultAndContextProfilesWithAcceptedAndRejectedJoins() throws {
+    @Test func pipelinePreservesOriginalVADSpansUnderCanonicalProfile() throws {
         let (pcm, makeVAD) = makeTwoSpanPCM()
         let track = CohereFinalPipeline.TrackInput(id: "t1", speaker: "source", pcm16k: pcm)
 
         let decoder: ([Float]) -> CohereRecognizedWords = { slice in
-            // Joined slice is longer than either individual span (> 40,000 samples).
-            if slice.count > 40_000 {
-                return CohereRecognizedWords(
-                    text: "Buongiorno a tutti. Oggi parliamo della nostra prossima riunione.",
-                    words: [
-                        CohereRawWord(text: "Buongiorno", startMs: 100, endMs: 400),
-                        CohereRawWord(text: "a", startMs: 420, endMs: 480),
-                        CohereRawWord(text: "tutti.", startMs: 500, endMs: 800),
-                        CohereRawWord(text: "Oggi", startMs: 1750, endMs: 1950),
-                        CohereRawWord(text: "parliamo", startMs: 2000, endMs: 2250),
-                        CohereRawWord(text: "della", startMs: 2280, endMs: 2420),
-                        CohereRawWord(text: "nostra", startMs: 2450, endMs: 2650),
-                    ]
-                )
-            }
-            // Individual spans distinguished by amplitude (0.25 vs 0.50).
+            // Individual spans distinguished by amplitude (0.25 vs 0.50); spans are never joined (D120).
             let peak = slice.reduce(Float(0)) { max($0, abs($1)) }
             if peak < 0.35 {
                 return CohereRecognizedWords(
@@ -250,75 +234,25 @@ import CassiniWhistle
             }
         }
 
-        // Default profile: cohere-vad-final-v1 (no join, 2 segments, offline Italian label)
-        let defaultOut = try CohereFinalPipeline.run(
+        // Canonical profile: cohere-vad-final-v1 (no join, 2 unchanged VAD segments, offline Italian label)
+        let out = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .vadFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: decoder
         )
-        #expect(defaultOut.profile == .vadFinalV1)
-        #expect(defaultOut.emittedSegments.count == 2)
-        #expect(defaultOut.emittedSegments.allSatisfy { $0.reason != CohereFinal.joinedReason })
-        #expect(defaultOut.language == "it")
-
-        // Context profile: cohere-final-v1 (accepted join -> 1 segment with reason cohereContextV1)
-        let contextOut = try CohereFinalPipeline.run(
-            tracks: [track],
-            profile: .contextFinalV1,
-            modelIdentity: CohereTranscriber.modelIdentity,
-            makeVAD: makeVAD,
-            decode: decoder
-        )
-        #expect(contextOut.profile == .contextFinalV1)
-        #expect(contextOut.emittedSegments.count == 1)
-        #expect(contextOut.emittedSegments[0].reason == CohereFinal.joinedReason)
-        #expect(contextOut.rejectedJoinCount == 0)
-        #expect(contextOut.decoderCalls == 1)
-        #expect(contextOut.language == "it")
-
-        // Rejected join: joined candidate puts a word midpoint inside the newly covered gap -> rejected!
-        // Replacement must emit ONLY the two original spans; rejected English hallucination must NEVER appear or affect language!
-        let rejectingDecoder: ([Float]) -> CohereRecognizedWords = { slice in
-            if slice.count > 40_000 {
-                // Midpoint ~1350ms falls right inside the silence gap between span 1 end and span 2 start!
-                return CohereRecognizedWords(
-                    text: "Today we are going to hallucinate inside the silence gap",
-                    words: [
-                        CohereRawWord(text: "Today", startMs: 1300, endMs: 1400),
-                        CohereRawWord(text: "hallucination", startMs: 1400, endMs: 1480),
-                    ]
-                )
-            }
-            return decoder(slice)
-        }
-
-        let rejectedOut = try CohereFinalPipeline.run(
-            tracks: [track],
-            profile: .contextFinalV1,
-            modelIdentity: CohereTranscriber.modelIdentity,
-            makeVAD: makeVAD,
-            decode: rejectingDecoder
-        )
-        #expect(rejectedOut.rejectedJoinCount == 1)
-        #expect(rejectedOut.words == defaultOut.words)
-        #expect(rejectedOut.language == "it")
-        #expect(!rejectedOut.words.contains(where: { $0.text == "Today" || $0.text == "hallucination" }))
+        #expect(out.profile == .vadFinalV1)
+        #expect(out.emittedSegments.count == 2)
+        #expect(out.decoderCalls == 2)
+        #expect(out.language == "it")
+        #expect(out.words.map(\.text) == ["Buongiorno", "a", "tutti.", "Oggi", "parliamo", "della", "nostra"])
     }
 
     @Test func cacheEquivalenceAcrossEmptyPartialWarmStaleAndSuspendedResume() throws {
         let (pcm, makeVAD) = makeTwoSpanPCM()
         let track = CohereFinalPipeline.TrackInput(id: "t1", speaker: "source", pcm16k: pcm)
 
-        // Force a join rejection so BOTH joined and component span cache paths are exercised!
         let decoder: ([Float]) -> CohereRecognizedWords = { slice in
-            if slice.count > 40_000 {
-                return CohereRecognizedWords(
-                    text: "no no no no no no no no",
-                    words: (0..<8).map { i in CohereRawWord(text: "no", startMs: Int64(i * 40), endMs: Int64(i * 40 + 30)) }
-                )
-            }
             let peak = slice.reduce(Float(0)) { max($0, abs($1)) }
             if peak < 0.35 {
                 return CohereRecognizedWords(
@@ -345,20 +279,17 @@ import CassiniWhistle
         // 1. Cold (authoritative)
         let cold = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: decoder,
             rawCache: nil
         )
-        #expect(cold.rejectedJoinCount == 1)
-        #expect(cold.decoderCalls == 3) // 1 rejected join + 2 component spans
+        #expect(cold.decoderCalls == 2)
 
         // 2. Empty cache -> warms cache
         let warmCache = CohereRawCache()
         let empty = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: decoder,
@@ -367,17 +298,16 @@ import CassiniWhistle
         #expect(empty.words == cold.words)
         #expect(empty.language == cold.language)
 
-        // 3. Warm cache (0 decoder calls, 3 cache hits)
+        // 3. Warm cache (0 decoder calls, 2 cache hits)
         let warm = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: { _ in Issue.record("Warm cache should not call decoder"); return CohereRecognizedWords(text: "", words: []) },
             rawCache: warmCache
         )
         #expect(warm.decoderCalls == 0)
-        #expect(warm.cacheHits == 3)
+        #expect(warm.cacheHits == 2)
         #expect(warm.words == cold.words)
         #expect(warm.language == cold.language)
 
@@ -387,12 +317,11 @@ import CassiniWhistle
         #expect(throws: CancellationError.self) {
             _ = try CohereFinalPipeline.run(
                 tracks: [track],
-                profile: .contextFinalV1,
                 modelIdentity: CohereTranscriber.modelIdentity,
                 makeVAD: makeVAD,
                 decode: { slice in
                     callCount += 1
-                    if callCount == 3 { throw CancellationError() } // suspend after 2nd decode
+                    if callCount == 2 { throw CancellationError() } // suspend after 1st decode
                     return decoder(slice)
                 },
                 rawCache: partialCache
@@ -400,13 +329,12 @@ import CassiniWhistle
         }
         let resumed = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: decoder,
             rawCache: partialCache
         )
-        #expect(resumed.cacheHits == 2)
+        #expect(resumed.cacheHits == 1)
         #expect(resumed.decoderCalls == 1)
         #expect(resumed.words == cold.words)
         #expect(resumed.language == cold.language)
@@ -420,7 +348,6 @@ import CassiniWhistle
         ])
         let fromStale = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: makeVAD,
             decode: decoder,
@@ -463,7 +390,7 @@ import CassiniWhistle
         }
         #expect(vadFramesOnLowMem.withLock { $0 } == 0)
 
-        // 2. Normal memory: every decoded slice must be strictly bounded (<= 24s / 384,000 samples), never the full 35s.
+        // 2. Normal memory: every decoded slice must be strictly bounded by SpeechGate's 15 s limit (<= 240,000 + pre-roll samples), never the full 35s.
         let maxDecodedSlice = Mutex(0)
         let sliceCount = Mutex(0)
         let runtime = CohereSpeechRuntime(
@@ -488,13 +415,12 @@ import CassiniWhistle
         let transcriber = CohereTranscriber(
             models: .init(root: dir, verifier: verifier),
             runtime: runtime,
-            profile: { .contextFinalV1 },
             availableMemory: { 2 << 30 },
             physicalCores: { 4 }
         )
         let result = try await transcriber.transcribe(lowReq) { _ in }
         #expect(sliceCount.withLock { $0 } >= 2)
-        #expect(maxDecodedSlice.withLock { $0 } <= CohereFinal.capSamples)
+        #expect(maxDecodedSlice.withLock { $0 } <= 16 * CohereFinal.rate)
         #expect(result.reportedLanguage == "it")
     }
 
@@ -546,7 +472,6 @@ import CassiniWhistle
             return CohereTranscriber(
                 models: .init(root: modelsDir, verifier: verifier),
                 runtime: runtime,
-                profile: { .vadFinalV1 },
                 availableMemory: { 2 << 30 },
                 physicalCores: { 4 }
             )
