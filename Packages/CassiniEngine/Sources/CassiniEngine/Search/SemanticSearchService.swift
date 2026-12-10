@@ -67,6 +67,11 @@ public actor SemanticSearchService {
     private var memoryCache: [String: CachedRecordingIndex] = [:]
     /// Latest known notes snapshot for background indexing / resumption.
     private var latestNotes: [Note] = []
+    /// Monotonic generation incremented on every `syncNotes` / `indexNow` update so an in-flight pass drains
+    /// newer library updates before clearing pending work.
+    private var notesGeneration: UInt64 = 0
+    /// Highest `notesGeneration` completely indexed (or skipped because model is unavailable).
+    private var completedGeneration: UInt64 = 0
     /// Active preemption leases (ASR / diarization). While > 0, embedding inference is suspended and unloaded.
     private var preemptionDepth = 0
     /// Running background indexing task, if any.
@@ -232,6 +237,7 @@ public actor SemanticSearchService {
 
     /// Updates the known library notes, evicts removed notes, and queues background dense indexing.
     public func syncNotes(_ notes: [Note]) {
+        notesGeneration &+= 1
         latestNotes = notes
         let liveIDs = Set(notes.filter { $0.trashedAt == nil }.map { $0.id.uuidString })
         for cachedID in Array(memoryCache.keys) where !liveIDs.contains(cachedID) {
@@ -244,6 +250,8 @@ public actor SemanticSearchService {
 
     /// Runs indexing to completion (or until suspended/preempted/cancelled) for `notes`. Useful for deterministic tests.
     public func indexNow(_ notes: [Note]) async {
+        notesGeneration &+= 1
+        let target = notesGeneration
         latestNotes = notes
         let liveIDs = Set(notes.filter { $0.trashedAt == nil }.map { $0.id.uuidString })
         for cachedID in Array(memoryCache.keys) where !liveIDs.contains(cachedID) {
@@ -251,12 +259,11 @@ public actor SemanticSearchService {
         }
         cache.prune(keeping: liveIDs)
         hasPendingWork = true
-        if let existing = indexingTask {
-            await existing.value
-        }
-        if hasPendingWork, !isSuspended {
-            startIndexingIfAllowed()
-            await indexingTask?.value
+        startIndexingIfAllowed()
+        while let task = indexingTask {
+            await task.value
+            if isSuspended || completedGeneration >= target { break }
+            if hasPendingWork { startIndexingIfAllowed() }
         }
     }
 
@@ -316,134 +323,157 @@ public actor SemanticSearchService {
 
     private func clearIndexingTask() {
         indexingTask = nil
+        if hasPendingWork, !isSuspended {
+            startIndexingIfAllowed()
+        }
     }
 
     private func runIndexingPass() async {
-        guard !isSuspended else {
-            await embedder.unload()
-            return
-        }
-        guard let modelRev = await embedder.modelRevision() else {
-            hasPendingWork = false
-            return
-        }
-
-        let snapshot = latestNotes
-        var allComplete = true
-
-        for note in snapshot {
-            if Task.isCancelled || isSuspended {
-                allComplete = false
+        while true {
+            guard !Task.isCancelled, !isSuspended else {
                 await embedder.unload()
                 return
             }
-            guard note.trashedAt == nil else { continue }
-            let rid = note.id.uuidString
-            let items = SemanticPassageChunker.wordItems(from: note)
-            guard !items.isEmpty else { continue }
 
-            let payloadSHA = SemanticSearchContract.payloadSHA256(for: items)
-            let key = SemanticSearchContract.embedKey(payloadSHA256: payloadSHA, modelRevision: modelRev)
+            let targetGeneration = notesGeneration
+            let snapshot = latestNotes
 
-            if loadCached(recordingID: rid, expectedEmbedKey: key) != nil {
-                continue
+            guard let modelRev = await embedder.modelRevision() else {
+                if notesGeneration == targetGeneration {
+                    completedGeneration = targetGeneration
+                    hasPendingWork = false
+                }
+                return
+            }
+            if Task.isCancelled || isSuspended {
+                await embedder.unload()
+                return
             }
 
-            // Compute token counts using the active provider's tokenizer.
-            var tokenCountCache: [String: Int] = [:]
-            var passages: [SemanticPassage] = []
-            // Pre-fetch token counts? Since chunker is synchronous, we resolve token counts cleanly per word/slice.
-            // To keep chunking exact with the provider's tokenizer, pre-warm via a helper or use synchronous token budget.
-            passages = await chunkWithProvider(recordingID: rid, items: items, tokenCountCache: &tokenCountCache)
-
-            var vectorSlots: [Int?] = []
-            vectorSlots.reserveCapacity(passages.count)
-            var packedVectors: [Int8] = []
-            var nextSlot = 0
-
-            for passage in passages {
+            for note in snapshot {
                 if Task.isCancelled || isSuspended {
-                    allComplete = false
                     await embedder.unload()
                     return
                 }
-                guard passage.denseEligible else {
-                    vectorSlots.append(nil)
+                guard note.trashedAt == nil else { continue }
+                let rid = note.id.uuidString
+                let items = SemanticPassageChunker.wordItems(from: note)
+                guard !items.isEmpty else { continue }
+
+                let payloadSHA = SemanticSearchContract.payloadSHA256(for: items)
+                let key = SemanticSearchContract.embedKey(payloadSHA256: payloadSHA, modelRevision: modelRev)
+
+                if loadCached(recordingID: rid, expectedEmbedKey: key) != nil {
                     continue
                 }
-                do {
-                    if let vector = try await embedder.embedPassage(passage.text),
-                       vector.count == SemanticSearchContract.mrlDimension {
-                        vectorSlots.append(nextSlot)
-                        packedVectors.append(contentsOf: vector)
-                        nextSlot += 1
-                    } else {
-                        vectorSlots.append(nil)
-                    }
-                } catch {
-                    allComplete = false
+
+                guard let passages = await chunkWithProvider(recordingID: rid, items: items) else {
                     await embedder.unload()
                     return
                 }
+
+                var vectorSlots: [Int?] = []
+                vectorSlots.reserveCapacity(passages.count)
+                var packedVectors: [Int8] = []
+                var nextSlot = 0
+
+                for passage in passages {
+                    if Task.isCancelled || isSuspended {
+                        await embedder.unload()
+                        return
+                    }
+                    guard passage.denseEligible else {
+                        vectorSlots.append(nil)
+                        continue
+                    }
+                    do {
+                        let vector = try await embedder.embedPassage(passage.text)
+                        if Task.isCancelled || isSuspended {
+                            await embedder.unload()
+                            return
+                        }
+                        if let vector, vector.count == SemanticSearchContract.mrlDimension {
+                            vectorSlots.append(nextSlot)
+                            packedVectors.append(contentsOf: vector)
+                            nextSlot += 1
+                        } else {
+                            vectorSlots.append(nil)
+                        }
+                    } catch {
+                        await embedder.unload()
+                        return
+                    }
+                }
+
+                let record = CachedRecordingIndex(
+                    recordingID: rid,
+                    embedKey: key,
+                    passages: passages,
+                    vectorSlots: vectorSlots,
+                    packedVectors: packedVectors
+                )
+
+                // Atomically publish ONLY if the recording still exists in `latestNotes` with the exact same EmbedKey.
+                let published = (try? cache.publish(record) {
+                    self.currentEmbedKey(for: rid, modelRevision: modelRev) == key
+                }) ?? false
+
+                if published {
+                    memoryCache[rid] = record
+                }
             }
 
-            let record = CachedRecordingIndex(
-                recordingID: rid,
-                embedKey: key,
-                passages: passages,
-                vectorSlots: vectorSlots,
-                packedVectors: packedVectors
-            )
-
-            // Atomically publish ONLY if the recording still exists in `latestNotes` with the exact same EmbedKey.
-            let published = (try? cache.publish(record) {
-                self.currentEmbedKey(for: rid, modelRevision: modelRev) == key
-            }) ?? false
-
-            if published {
-                memoryCache[rid] = record
+            if notesGeneration == targetGeneration {
+                completedGeneration = targetGeneration
+                hasPendingWork = false
+                return
             }
+            // Newer notes arrived during this pass; loop to drain the latest generation.
         }
-
-        hasPendingWork = !allComplete
     }
 
     private func chunkWithProvider(
         recordingID: String,
-        items: [SemanticWordItem],
-        tokenCountCache: inout [String: Int]
-    ) async -> [SemanticPassage] {
-        // First build candidate passages with a conservative word-count pass; if any passage exceeds the tokenizer's
-        // 512-token budget, re-chunk its words with exact token counts from the provider.
+        items: [SemanticWordItem]
+    ) async -> [SemanticPassage]? {
+        if Task.isCancelled || isSuspended { return nil }
+
+        // First build candidate passages with a conservative word-count pass (bounded by 200 words <= 512 tokens,
+        // so it never over-splits); if any emitted passage exceeds the tokenizer's 512-token budget, re-chunk with
+        // exact tokenizer counts on every candidate prefix and emitted passage.
         let initial = SemanticPassageChunker.chunk(recordingID: recordingID, items: items) { text in
             2 + 8 + text.split(separator: " ").count
         }
+        var tokenCountCache: [String: Int] = [:]
         var needsExactRefinement = false
         for passage in initial {
-            let count = await embedder.passageTokenCount(passage.text)
-            tokenCountCache[passage.text] = count
+            if Task.isCancelled || isSuspended { return nil }
+            let count: Int
+            if let cached = tokenCountCache[passage.text] {
+                count = cached
+            } else {
+                count = await embedder.passageTokenCount(passage.text)
+                if Task.isCancelled || isSuspended { return nil }
+                tokenCountCache[passage.text] = count
+            }
             if count > SemanticSearchContract.maxInputTokens {
                 needsExactRefinement = true
+                break
             }
         }
         guard needsExactRefinement else { return initial }
 
-        // Compute per-word token costs for exact re-chunking on overflowing passages.
-        var wordCosts: [String: Int] = [:]
-        for item in items {
-            let trimmed = SemanticSearchContract.trimASCIIWhitespace(item.text)
-            guard !trimmed.isEmpty, wordCosts[trimmed] == nil else { continue }
-            let singleCost = await embedder.passageTokenCount(trimmed)
-            wordCosts[trimmed] = max(1, singleCost - 10)
-        }
-        let prefixOverhead = await embedder.passageTokenCount("")
-        return SemanticPassageChunker.chunk(recordingID: recordingID, items: items) { text in
-            if let exact = tokenCountCache[text] { return exact }
-            var total = prefixOverhead
-            for part in text.split(separator: " ") {
-                total += wordCosts[String(part)] ?? 1
+        do {
+            return try await SemanticPassageChunker.chunk(recordingID: recordingID, items: items) { text in
+                if Task.isCancelled || isSuspended { throw CancellationError() }
+                if let cached = tokenCountCache[text] { return cached }
+                let count = await embedder.passageTokenCount(text)
+                if Task.isCancelled || isSuspended { throw CancellationError() }
+                tokenCountCache[text] = count
+                return count
             }
-            return total
+        } catch {
+            return nil
         }
     }
 

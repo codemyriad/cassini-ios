@@ -80,8 +80,9 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
     }
 
     private final class SessionBox: @unchecked Sendable {
-        var revision: String?
+        var tokenizerRevision: String?
         var tokenizer: SentencePieceTokenizer?
+        var embedderRevision: String?
         var embedder: OpaquePointer?
 
         func release() {
@@ -89,8 +90,9 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
                 cassini_embedder_destroy(embedder)
                 self.embedder = nil
             }
+            embedderRevision = nil
             tokenizer = nil
-            revision = nil
+            tokenizerRevision = nil
         }
 
         deinit {
@@ -99,15 +101,26 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
     }
 
     private let locator: EmbeddingModelLocator
+    private let loadTokenizer: @Sendable (URL) throws -> SentencePieceTokenizer
     private let thread = InferenceThread(name: "Cassini embedding")
     private let box = SessionBox()
 
     public init(modelsRoot: URL) {
         self.locator = EmbeddingModelLocator(modelsRoot: modelsRoot)
+        self.loadTokenizer = { try SentencePieceTokenizer(contentsOf: $0) }
     }
 
     public init(locator: EmbeddingModelLocator) {
         self.locator = locator
+        self.loadTokenizer = { try SentencePieceTokenizer(contentsOf: $0) }
+    }
+
+    init(
+        locator: EmbeddingModelLocator,
+        loadTokenizer: @escaping @Sendable (URL) throws -> SentencePieceTokenizer
+    ) {
+        self.locator = locator
+        self.loadTokenizer = loadTokenizer
     }
 
     public func modelRevision() async -> String? {
@@ -119,9 +132,10 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
         guard let installed = locator.locate() else {
             return fallbackTokenCount(passage)
         }
-        let count = try? await thread.run { [box] in
-            if box.revision != installed.revision || box.tokenizer == nil {
-                box.tokenizer = try SentencePieceTokenizer(contentsOf: installed.tokenizerURL)
+        let count = try? await thread.run { [box, loadTokenizer] in
+            if box.tokenizerRevision != installed.revision || box.tokenizer == nil {
+                box.tokenizer = try loadTokenizer(installed.tokenizerURL)
+                box.tokenizerRevision = installed.revision
             }
             return box.tokenizer?.passageTokenCount(passage) ?? Self.fallbackTokenCountStatic(passage)
         }
@@ -131,8 +145,8 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
     public func embedPassage(_ passage: String) async throws -> [Int8]? {
         guard cassini_embedder_runtime_available() != 0,
               let installed = locator.locate() else { return nil }
-        return try await thread.run { [box] in
-            try Self.ensureLoaded(box: box, installed: installed)
+        return try await thread.run { [box, loadTokenizer] in
+            try Self.ensureLoaded(box: box, installed: installed, loadTokenizer: loadTokenizer)
             guard let tokenizer = box.tokenizer, let embedder = box.embedder else { return nil }
             let ids = tokenizer.encodePassage(passage)
             guard ids.count <= SemanticSearchContract.maxInputTokens else { return nil }
@@ -143,8 +157,8 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
     public func embedQuery(_ query: String) async throws -> [Int8]? {
         guard cassini_embedder_runtime_available() != 0,
               let installed = locator.locate() else { return nil }
-        return try await thread.run { [box] in
-            try Self.ensureLoaded(box: box, installed: installed)
+        return try await thread.run { [box, loadTokenizer] in
+            try Self.ensureLoaded(box: box, installed: installed, loadTokenizer: loadTokenizer)
             guard let tokenizer = box.tokenizer, let embedder = box.embedder else { return nil }
             guard let ids = tokenizer.encodeQuery(query) else { return nil }
             return try Self.runAndQuantize(embedder: embedder, inputIDs: ids)
@@ -167,12 +181,30 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
         return 2 + 8 + words
     }
 
-    private static func ensureLoaded(box: SessionBox, installed: EmbeddingModelLocator.InstalledModel) throws {
-        if box.revision == installed.revision, box.embedder != nil, box.tokenizer != nil {
+    private static func ensureLoaded(
+        box: SessionBox,
+        installed: EmbeddingModelLocator.InstalledModel,
+        loadTokenizer: @Sendable (URL) throws -> SentencePieceTokenizer
+    ) throws {
+        if box.embedderRevision == installed.revision, box.embedder != nil,
+           box.tokenizerRevision == installed.revision, box.tokenizer != nil {
             return
         }
-        box.release()
-        let tokenizer = try SentencePieceTokenizer(contentsOf: installed.tokenizerURL)
+        if let embedder = box.embedder {
+            cassini_embedder_destroy(embedder)
+            box.embedder = nil
+        }
+        box.embedderRevision = nil
+
+        let tokenizer: SentencePieceTokenizer
+        if box.tokenizerRevision == installed.revision, let existing = box.tokenizer {
+            tokenizer = existing
+        } else {
+            tokenizer = try loadTokenizer(installed.tokenizerURL)
+            box.tokenizer = tokenizer
+            box.tokenizerRevision = installed.revision
+        }
+
         var errBuf = [CChar](repeating: 0, count: 512)
         guard let embedder = installed.modelPath.withCString({ path in
             cassini_embedder_create(path, &errBuf, errBuf.count)
@@ -182,8 +214,7 @@ public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
             }
             throw ProviderError.sessionCreationFailed(message)
         }
-        box.revision = installed.revision
-        box.tokenizer = tokenizer
+        box.embedderRevision = installed.revision
         box.embedder = embedder
     }
 

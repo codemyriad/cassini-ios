@@ -68,6 +68,29 @@ import CassiniWhistle
         let activeFlag = appActiveFlag
         let settingsStore = settings
         let liveTranscript = RecordingLiveTranscript()
+        let warningFlag = memoryWarningFlag
+        let semanticSearch: SemanticSearchService? = (try? SemanticSearchCache(libraryRoot: environment.root)).map { cache in
+            SemanticSearchService(
+                cache: cache,
+                embedder: OnnxEmbeddingProvider(modelsRoot: environment.models),
+                pressure: SemanticIndexPressure(
+                    thermalState: { ProcessInfo.processInfo.thermalState },
+                    availableMemory: TranscriptionJob.availableMemory,
+                    physicalMemory: { ProcessInfo.processInfo.physicalMemory },
+                    isMemoryWarningActive: { warningFlag.isActive }
+                )
+            )
+        }
+        self.semanticSearch = semanticSearch
+        let beginAudioWork: (@Sendable () async -> Void)?
+        let endAudioWork: (@Sendable () async -> Void)?
+        if let semanticSearch {
+            beginAudioWork = { await semanticSearch.beginPreemption() }
+            endAudioWork = { await semanticSearch.endPreemption() }
+        } else {
+            beginAudioWork = nil
+            endAudioWork = nil
+        }
         let precomputer: (any RecordingPrecomputing)? = library.noteStore.map { notes in
             let checkpoints = CheckpointFiles(notes: notes)
             let modelsRoot = environment.models
@@ -106,24 +129,12 @@ import CassiniWhistle
                     Task { @MainActor in
                         liveTranscript.setPausedForPressure(reason != nil, for: noteID)
                     }
-                }
+                },
+                onBeginAudioWork: beginAudioWork,
+                onEndAudioWork: endAudioWork
             )
         }
         self.precomputer = precomputer
-        let warningFlag = memoryWarningFlag
-        let semanticSearch: SemanticSearchService? = (try? SemanticSearchCache(libraryRoot: environment.root)).map { cache in
-            SemanticSearchService(
-                cache: cache,
-                embedder: OnnxEmbeddingProvider(modelsRoot: environment.models),
-                pressure: SemanticIndexPressure(
-                    thermalState: { ProcessInfo.processInfo.thermalState },
-                    availableMemory: TranscriptionJob.availableMemory,
-                    physicalMemory: { ProcessInfo.processInfo.physicalMemory },
-                    isMemoryWarningActive: { warningFlag.isActive }
-                )
-            )
-        }
-        self.semanticSearch = semanticSearch
         processing = Self.processing(environment: environment, library: library, voices: voices, settings: settings,
                                      notices: noticeCenter, precomputer: precomputer, semanticSearch: semanticSearch)
         recording = RecordingStore(.init(environment: environment, library: library, processing: processing,
@@ -132,7 +143,8 @@ import CassiniWhistle
                                          liveTranscript: liveTranscript))
         voiceEnrollment = VoiceEnrollmentAdapter(makeCapture: { AVCaptureAdapter() }, analyzer: environment.analyzer,
             settings: settings, playback: playback, recording: recording,
-            root: environment.exports.appendingPathComponent("VoiceEnrollment"))
+            root: environment.exports.appendingPathComponent("VoiceEnrollment"),
+            onBeginAudioWork: beginAudioWork, onEndAudioWork: endAudioWork)
         let importFiles = CoordinatedFileImporter(storage: environment.storage)
         let importService = library.noteStore.map {
             ImportService(notes: $0, files: importFiles, audio: environment.audio,
@@ -235,13 +247,19 @@ import CassiniWhistle
         voices.drafts = drafts
         settings.bindDraftNames(drafts)
         let preemptPrecompute: (@MainActor @Sendable () async -> Void)?
-        if precomputer != nil || semanticSearch != nil {
-            preemptPrecompute = {
-                if let pre = precomputer { await pre.preempt() }
-                if let sem = semanticSearch { await sem.preempt() }
-            }
+        if let precomputer {
+            preemptPrecompute = { await precomputer.preempt() }
         } else {
             preemptPrecompute = nil
+        }
+        let beginAudioWork: (@Sendable () async -> Void)?
+        let endAudioWork: (@Sendable () async -> Void)?
+        if let semanticSearch {
+            beginAudioWork = { await semanticSearch.beginPreemption() }
+            endAudioWork = { await semanticSearch.endPreemption() }
+        } else {
+            beginAudioWork = nil
+            endAudioWork = nil
         }
         let coordinator = library.noteStore.map { notes in
             let job = TranscriptionJob(notes: notes, transcriber: environment.transcriber, analyzer: environment.analyzer,
@@ -269,7 +287,9 @@ import CassiniWhistle
                 },
                 fallbackRecognizer: { job, _ in await SpeechFallback.recognizer(for: job, transcriber: environment.transcriber) },
                 eventUptimeMs: environment.launch.marksLaunchFinished ? environment.transcriptionUptimeMs : nil,
-                onPreemptPrecompute: preemptPrecompute)
+                onPreemptPrecompute: preemptPrecompute,
+                onBeginAudioWork: beginAudioWork,
+                onEndAudioWork: endAudioWork)
             return TranscriptionCoordinator(parts, settings: settings)
         }
         let models = ModelInstalls(transcriber: environment.downloadTranscriber ?? environment.transcriber, analyzer: environment.analyzer,
