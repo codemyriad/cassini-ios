@@ -1,0 +1,363 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import CassiniEngine
+@testable import CassiniNotebook
+
+@Suite struct SemanticSearchServiceTests {
+    /// Deterministic in-memory embedding provider for testing Hybrid RRF, preemption, and pressure handling.
+    private final class MockEmbeddingProvider: TextEmbeddingProvider, Sendable {
+        struct State: Sendable {
+            var revision: String?
+            var vectorsByKeyword: [String: [Int8]]
+            var unloadCount = 0
+            var embedPassageCalls = 0
+            var embedQueryCalls = 0
+            var maxQueryChars: Int = 512
+        }
+
+        private let state: Mutex<State>
+
+        init(revision: String? = "89cef0454bc6e723f9f7fc53df0e2c881ba672fd00d8678c02d677f0b1ebee2c",
+             vectorsByKeyword: [String: [Int8]] = [:]) {
+            self.state = Mutex(State(revision: revision, vectorsByKeyword: vectorsByKeyword))
+        }
+
+        var unloadCount: Int { state.withLock { $0.unloadCount } }
+        var embedPassageCalls: Int { state.withLock { $0.embedPassageCalls } }
+        var embedQueryCalls: Int { state.withLock { $0.embedQueryCalls } }
+
+        func setRevision(_ rev: String?) { state.withLock { $0.revision = rev } }
+
+        func modelRevision() async -> String? {
+            state.withLock { $0.revision }
+        }
+
+        func passageTokenCount(_ passage: String) async -> Int {
+            2 + 8 + passage.split(separator: " ").count
+        }
+
+        func embedPassage(_ passage: String) async throws -> [Int8]? {
+            state.withLock { s in
+                guard s.revision != nil else { return nil }
+                s.embedPassageCalls += 1
+                return Self.vector(for: passage, table: s.vectorsByKeyword)
+            }
+        }
+
+        func embedQuery(_ query: String) async throws -> [Int8]? {
+            state.withLock { s in
+                guard s.revision != nil else { return nil }
+                guard query.count <= s.maxQueryChars else { return nil }
+                s.embedQueryCalls += 1
+                return Self.vector(for: query, table: s.vectorsByKeyword)
+            }
+        }
+
+        func unload() async {
+            state.withLock { $0.unloadCount += 1 }
+        }
+
+        private static func vector(for text: String, table: [String: [Int8]]) -> [Int8] {
+            let lower = text.lowercased()
+            for (keyword, vec) in table where lower.contains(keyword) {
+                return vec
+            }
+            // Orthogonal default vector
+            var fallback = [Int8](repeating: 0, count: SemanticSearchContract.mrlDimension)
+            fallback[255] = 127
+            return fallback
+        }
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cassini-semsearch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func basisVector(index: Int, value: Int8 = 127) -> [Int8] {
+        var v = [Int8](repeating: 0, count: SemanticSearchContract.mrlDimension)
+        v[index] = value
+        return v
+    }
+
+    private func makeNote(
+        title: String,
+        date: String? = "2026-12-09",
+        segments: [TranscriptSegment],
+        speakers: [NoteSpeaker] = [],
+        merges: [String: String]? = nil,
+        trashedAt: Date? = nil
+    ) -> Note {
+        var note = Note(title: title, createdAt: Date(timeIntervalSince1970: 1_700_000_000))
+        note.status = .ready
+        note.transcript = segments
+        note.speakers = speakers
+        note.trashedAt = trashedAt
+        if let date {
+            note.meetingTime = .local("\(date)T10:00:00")
+        } else {
+            note.meetingTime = .unknown
+        }
+        if let merges {
+            var version = TranscriptVersion(kind: .transcription, segments: segments, speakers: speakers, language: "en")
+            version.speakerMerges = merges
+            note.versions = [version]
+            note.selectedVersionID = version.id
+        }
+        return note
+    }
+
+    @Test func cacheAtomicPublishStaleKeyRejectionCorruptionDiscardAndEviction() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let cache = try SemanticSearchCache(directory: dir)
+        let values = try cache.directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+
+        let passage = SemanticPassage(
+            recordingID: "rec-1",
+            ordinal: 0,
+            speakerID: "spk_1",
+            turnIDs: [0],
+            positions: [0, 1],
+            text: "budget review",
+            startMs: 0,
+            endMs: 1000,
+            denseEligible: true
+        )
+        let record = CachedRecordingIndex(
+            recordingID: "rec-1",
+            embedKey: "key-v1",
+            passages: [passage],
+            vectorSlots: [0],
+            packedVectors: basisVector(index: 0)
+        )
+
+        // Publish skipped if recording disappeared or key changed mid-build.
+        #expect(try cache.publish(record, verifyCurrentKey: { false }) == false)
+        #expect(cache.load(recordingID: "rec-1", expectedEmbedKey: "key-v1") == nil)
+
+        // Publish succeeds when key matches.
+        #expect(try cache.publish(record, verifyCurrentKey: { true }) == true)
+        #expect(cache.load(recordingID: "rec-1", expectedEmbedKey: "key-v1") == record)
+
+        // Never serve a prior generation when expected EmbedKey changes.
+        #expect(cache.load(recordingID: "rec-1", expectedEmbedKey: "key-v2") == nil)
+
+        // Corrupt the file on disk: load must discard it and return nil.
+        let fileURL = cache.fileURL(for: "rec-1")
+        try Data("corrupted-bytes".utf8).write(to: fileURL)
+        #expect(cache.load(recordingID: "rec-1", expectedEmbedKey: "key-v1") == nil)
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+
+        // Re-publish and evict.
+        #expect(try cache.publish(record, verifyCurrentKey: { true }) == true)
+        cache.evict(recordingID: "rec-1")
+        #expect(!FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    @Test func hybridRRFFindsDenseOnlySemanticMatchAndRespectsLiveMetadata() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let financeVec = basisVector(index: 1)
+        let provider = MockEmbeddingProvider(vectorsByKeyword: [
+            "budget": financeVec,
+            "expenditure": financeVec,
+            "quarterly": financeVec,
+        ])
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(cache: cache, embedder: provider)
+
+        // Note A uses "expenditure" (no lexical match for "budget", but dense cosine == 1.0).
+        let noteA = makeNote(
+            title: "Finance",
+            date: "2026-12-08",
+            segments: [TranscriptSegment(text: "quarterly expenditure review", start: 0, end: 2, speakerID: "old")],
+            speakers: [NoteSpeaker(id: "S", name: "Sam"), NoteSpeaker(id: "old", name: "Old")],
+            merges: ["old": "S"]
+        )
+        // Note B uses "budget" (matches both lexical and dense -> ranks above dense-only).
+        let noteB = makeNote(
+            title: "Planning",
+            date: "2026-12-09",
+            segments: [TranscriptSegment(text: "budget forecast", start: 0, end: 2, speakerID: "S")],
+            speakers: [NoteSpeaker(id: "S", name: "Sam")]
+        )
+        // Note C is trashed -> must be excluded.
+        let noteC = makeNote(
+            title: "Deleted",
+            date: "2026-12-09",
+            segments: [TranscriptSegment(text: "budget secret", start: 0, end: 2, speakerID: "S")],
+            speakers: [NoteSpeaker(id: "S", name: "Sam")],
+            trashedAt: Date()
+        )
+
+        await service.indexNow([noteA, noteB, noteC])
+
+        // Hybrid query "budget" finds BOTH Note B (lexical + dense) and Note A (dense-only), excludes Note C.
+        let allHits = await service.searchPassages(query: "budget", notes: [noteA, noteB, noteC])
+        #expect(allHits.map(\.noteID) == [noteB.id, noteA.id])
+        #expect(allHits[0].lexicalRank == 1 && allHits[0].denseRank != nil)
+        #expect(allHits[1].lexicalRank == nil && allHits[1].denseRank != nil)
+
+        // Speaker filter resolves D24 merge ("old" -> "S") live without rebuilding cache.
+        let speakerHits = await service.searchPassages(
+            query: "budget",
+            speaker: SemanticSpeakerFilter(recordingID: noteA.id.uuidString, id: "S"),
+            notes: [noteA, noteB]
+        )
+        #expect(speakerHits.map(\.noteID) == [noteA.id])
+        #expect(speakerHits[0].resolvedSpeakerID == "S")
+
+        // Marking speaker S as background takes effect immediately on the next query without cache rebuild.
+        var noteABackground = noteA
+        noteABackground.speakers = [NoteSpeaker(id: "S", name: "Sam", background: true), NoteSpeaker(id: "old", name: "Old")]
+        let afterBackground = await service.searchPassages(
+            query: "budget",
+            speaker: SemanticSpeakerFilter(recordingID: noteA.id.uuidString, id: "S"),
+            notes: [noteABackground, noteB]
+        )
+        #expect(afterBackground.isEmpty)
+
+        // Date bounds filter inclusively and reject reversed bounds.
+        let dec8Only = await service.searchPassages(
+            query: "budget",
+            dateFrom: "2026-12-08",
+            dateTo: "2026-12-08",
+            notes: [noteA, noteB]
+        )
+        #expect(dec8Only.map(\.noteID) == [noteA.id])
+        let reversed = await service.searchPassages(
+            query: "budget",
+            dateFrom: "2026-12-10",
+            dateTo: "2026-12-08",
+            notes: [noteA, noteB]
+        )
+        #expect(reversed.isEmpty)
+    }
+
+    @Test func lexicalOnlyRemainsSearchableWhenModelUnavailableOrSuspended() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Model unavailable (revision == nil, e.g. before q4 dist publication).
+        let provider = MockEmbeddingProvider(revision: nil)
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(cache: cache, embedder: provider)
+
+        let note = makeNote(
+            title: "Standup",
+            segments: [TranscriptSegment(text: "delivery slips to Thursday", start: 0, end: 2, speakerID: "spk_1")],
+            speakers: [NoteSpeaker(id: "spk_1", name: "Ada")]
+        )
+
+        let hits = await service.searchPassages(query: "deliv", notes: [note])
+        #expect(hits.map(\.noteID) == [note.id])
+        #expect(hits[0].lexicalRank == 1)
+        #expect(hits[0].denseRank == nil)
+        #expect(provider.embedQueryCalls == 0)
+    }
+
+    @Test func preemptionAndThermalPressureSuspendAndReleaseSessionMemory() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let thermal = Mutex(ProcessInfo.ThermalState.nominal)
+        let provider = MockEmbeddingProvider()
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(
+            cache: cache,
+            embedder: provider,
+            pressure: SemanticIndexPressure(thermalState: { thermal.withLock { $0 } })
+        )
+
+        let note = makeNote(
+            title: "Architecture",
+            segments: [TranscriptSegment(text: "vector cosine ranking", start: 0, end: 2, speakerID: "spk_1")],
+            speakers: [NoteSpeaker(id: "spk_1", name: "Ada")]
+        )
+
+        // Preempting for ASR/diarization immediately unloads the embedding session.
+        await service.beginPreemption()
+        #expect(await service.isSuspended == true)
+        #expect(provider.unloadCount >= 1)
+
+        // While preempted, indexNow yields without calling embedPassage, and lexical search still works.
+        await service.indexNow([note])
+        #expect(provider.embedPassageCalls == 0)
+        let lexHits = await service.searchPassages(query: "cosine", notes: [note])
+        #expect(lexHits.map(\.noteID) == [note.id])
+        #expect(lexHits[0].denseRank == nil)
+
+        // Release preemption -> thermal serious still keeps indexing suspended.
+        thermal.withLock { $0 = .serious }
+        await service.endPreemption()
+        #expect(await service.isSuspended == true)
+        await service.indexNow([note])
+        #expect(provider.embedPassageCalls == 0)
+
+        // Thermal returns to nominal -> indexing proceeds and publishes dense vectors.
+        thermal.withLock { $0 = .nominal }
+        await service.pressureChanged()
+        await service.indexNow([note])
+        #expect(provider.embedPassageCalls == 1)
+        let hybridHits = await service.searchPassages(query: "cosine", notes: [note])
+        #expect(hybridHits.map(\.noteID) == [note.id])
+        #expect(hybridHits[0].lexicalRank == 1 && hybridHits[0].denseRank == 1)
+    }
+
+    @Test @MainActor func libraryScreenModelSurfacesSemanticDenseHitsOffMainActor() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let financeVec = basisVector(index: 3)
+        let provider = MockEmbeddingProvider(vectorsByKeyword: [
+            "budget": financeVec,
+            "expenditure": financeVec,
+        ])
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(cache: cache, embedder: provider)
+
+        let note = makeNote(
+            title: "Q4 Notes",
+            segments: [TranscriptSegment(text: "quarterly expenditure review", start: 0, end: 2, speakerID: "spk_1")],
+            speakers: [NoteSpeaker(id: "spk_1", name: "Ada")]
+        )
+        await service.indexNow([note])
+
+        struct ImmediateClock: AppClock {
+            let now = Date(timeIntervalSince1970: 1_700_000_000)
+            func sleep(for duration: Duration) async throws {}
+        }
+
+        let model = LibraryScreenModel(ports: .init(
+            notes: { [note] },
+            loading: { false },
+            unavailable: { false },
+            processing: { ProcessingState() },
+            phase: { _ in nil },
+            install: { nil },
+            recording: { .idle },
+            finishing: { nil },
+            transcribe: { _, _ in .queued(changed: false) },
+            startOver: { _ in .queued(changed: false) },
+            stop: { _ in },
+            dequeue: { _ in },
+            update: { _, _ in },
+            trash: { _ in },
+            speakerModelsReady: { false },
+            semanticSearch: service,
+            clock: ImmediateClock(),
+            calendar: Calendar(identifier: .gregorian)
+        ))
+
+        model.query = "budget"
+        await model.settle()
+        #expect(model.content.results?.map(\.id) == [note.id])
+    }
+}

@@ -23,7 +23,9 @@ import CassiniWhistle
     let processing: ProcessingStore
     let recording: RecordingStore
     let precomputer: (any RecordingPrecomputing)?
+    let semanticSearch: SemanticSearchService?
     private let appActiveFlag = AppActiveFlag()
+    private let memoryWarningFlag = MemoryWarningFlag()
     let imports: ImportStore
     let trash: TrashService
     let exports: ExportStore
@@ -36,6 +38,7 @@ import CassiniWhistle
     /// Wakes a pressure-paused recording-time precomputer immediately when thermal state or Low Power Mode clears.
     private let thermalObserver: NotificationObserver
     private let powerStateObserver: NotificationObserver
+    private let memoryWarningObserver: NotificationObserver
     /// Builds each Note screen's model.
     let noteScreens: NoteScreens
     /// Set once `start()` has returned to the app.
@@ -107,8 +110,22 @@ import CassiniWhistle
             )
         }
         self.precomputer = precomputer
+        let warningFlag = memoryWarningFlag
+        let semanticSearch: SemanticSearchService? = (try? SemanticSearchCache(libraryRoot: environment.root)).map { cache in
+            SemanticSearchService(
+                cache: cache,
+                embedder: OnnxEmbeddingProvider(modelsRoot: environment.models),
+                pressure: SemanticIndexPressure(
+                    thermalState: { ProcessInfo.processInfo.thermalState },
+                    availableMemory: TranscriptionJob.availableMemory,
+                    physicalMemory: { ProcessInfo.processInfo.physicalMemory },
+                    isMemoryWarningActive: { warningFlag.isActive }
+                )
+            )
+        }
+        self.semanticSearch = semanticSearch
         processing = Self.processing(environment: environment, library: library, voices: voices, settings: settings,
-                                     notices: noticeCenter, precomputer: precomputer)
+                                     notices: noticeCenter, precomputer: precomputer, semanticSearch: semanticSearch)
         recording = RecordingStore(.init(environment: environment, library: library, processing: processing,
                                          playback: playback, settings: settings, notices: noticeCenter, router: router,
                                          ready: { [startup] in _ = await startup.ready() }, precompute: precomputer,
@@ -138,19 +155,25 @@ import CassiniWhistle
         if environment.holdArchiveExport { exports.archiveFixture = ArchiveExportFixture(folder: environment.exports) }
         #endif
         libraryScreen = Self.libraryScreen(environment: environment, library: library, processing: processing,
-                                           recording: recording, trash: trash)
+                                           recording: recording, trash: trash, semanticSearch: semanticSearch)
         libraryScreen.connect(router: router, errors: errors)
         timeChangeObserver = NotificationObserver(center: environment.timeChanges,
                                                   name: UIApplication.significantTimeChangeNotification) { [weak libraryScreen] in
             libraryScreen?.clockChanged()
         }
         thermalObserver = NotificationObserver(center: .default,
-                                               name: ProcessInfo.thermalStateDidChangeNotification) { [precomputer] in
+                                               name: ProcessInfo.thermalStateDidChangeNotification) { [precomputer, semanticSearch] in
             precomputer?.wake()
+            if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
         }
         powerStateObserver = NotificationObserver(center: .default,
                                                   name: Notification.Name.NSProcessInfoPowerStateDidChange) { [precomputer] in
             precomputer?.wake()
+        }
+        memoryWarningObserver = NotificationObserver(center: .default,
+                                                     name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch] in
+            warningFlag.set(true)
+            if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
         }
         noteScreens = Self.noteScreens(library: library, voices: voices, processing: processing, playback: playback,
                                        recording: recording, exports: exports, trash: trash, router: router, errors: errors,
@@ -204,15 +227,19 @@ import CassiniWhistle
     /// The transcription queue and the job it runs, over the library's notes. Without a library there is no queue.
     private static func processing(environment: AppEnvironment, library: LibraryStore, voices: VoicesStore,
                                    settings: SettingsStore, notices: NoticeCenter,
-                                   precomputer: (any RecordingPrecomputing)? = nil) -> ProcessingStore {
+                                   precomputer: (any RecordingPrecomputing)? = nil,
+                                   semanticSearch: SemanticSearchService? = nil) -> ProcessingStore {
         let progress = JobProgress(battery: UIDeviceBattery(), uptimeMs: environment.transcriptionUptimeMs, onFinalization: { [settings] in settings.recordFinalization($0) })
         let checkpoints: any CheckpointStoring = library.noteStore.map { CheckpointFiles(notes: $0) } ?? NoLibraryWork()
         let drafts = library.noteStore.map { DraftNamesStore(notes: $0) }
         voices.drafts = drafts
         settings.bindDraftNames(drafts)
         let preemptPrecompute: (@MainActor @Sendable () async -> Void)?
-        if let pre = precomputer {
-            preemptPrecompute = { await pre.preempt() }
+        if precomputer != nil || semanticSearch != nil {
+            preemptPrecompute = {
+                if let pre = precomputer { await pre.preempt() }
+                if let sem = semanticSearch { await sem.preempt() }
+            }
         } else {
             preemptPrecompute = nil
         }
@@ -261,7 +288,8 @@ import CassiniWhistle
 
     /// The Library over the notes, the queue and the recorder.
     private static func libraryScreen(environment: AppEnvironment, library: LibraryStore, processing: ProcessingStore,
-                                      recording: RecordingStore, trash: TrashService) -> LibraryScreenModel {
+                                      recording: RecordingStore, trash: TrashService,
+                                      semanticSearch: SemanticSearchService? = nil) -> LibraryScreenModel {
         LibraryScreenModel(ports: .init(
             notes: { library.notes }, loading: { !library.isLoaded && library.loadFailure == nil },
             unavailable: { library.loadFailure != nil }, processing: { processing.state },
@@ -279,6 +307,7 @@ import CassiniWhistle
                 #endif
                 return library.cloudBackup
             },
+            semanticSearch: semanticSearch,
             clock: environment.clock, calendar: environment.calendar), defaults: environment.defaults)
     }
 
@@ -332,7 +361,9 @@ import CassiniWhistle
     @discardableResult
     func becameActive() -> Task<Void, Never> {
         appActiveFlag.set(true)
+        memoryWarningFlag.set(false)
         precomputer?.wake()
+        if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
         libraryScreen.clockChanged()
         return Task { [noticeCenter, processing, platform = environment.platform] in
             await noticeCenter.refresh()
@@ -344,6 +375,7 @@ import CassiniWhistle
     func enterBackground() {
         appActiveFlag.set(false)
         if let precomputer { Task { await precomputer.preempt() } }
+        if let semanticSearch { Task { await semanticSearch.preempt() } }
         let token = environment.background.begin(title: String(localized: "Saving your recordings", table: "Recording"), onExpire: {})
         playback.savePosition()
         Task { [playback, library, background = environment.background] in
@@ -396,6 +428,13 @@ import CassiniWhistle
 /// Thread-safe app foreground flag shared with `CAFPrefixPrecomputer` off the main actor.
 private final class AppActiveFlag: Sendable {
     private let flag = Mutex(true)
+    var isActive: Bool { flag.withLock { $0 } }
+    func set(_ value: Bool) { flag.withLock { $0 = value } }
+}
+
+/// Thread-safe memory-warning flag shared with `SemanticSearchService` off the main actor.
+private final class MemoryWarningFlag: Sendable {
+    private let flag = Mutex(false)
     var isActive: Bool { flag.withLock { $0 } }
     func set(_ value: Bool) { flag.withLock { $0 = value } }
 }

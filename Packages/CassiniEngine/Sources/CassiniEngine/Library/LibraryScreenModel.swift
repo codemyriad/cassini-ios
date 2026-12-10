@@ -40,6 +40,8 @@ public final class LibraryScreenModel {
         public var speakerModelsReady: @MainActor () async -> Bool
         /// Whether OS cloud backup is enabled for the library (`nil` until read, so no privacy claim flashes first).
         public var cloudBackup: @MainActor () -> Bool?
+        /// Optional local semantic search service backing `search_passages` and Hybrid RRF retrieval (D119).
+        public var semanticSearch: SemanticSearchService?
         public var clock: any AppClock
         public var calendar: Calendar
 
@@ -55,6 +57,7 @@ public final class LibraryScreenModel {
                     speakerModelsReady: @escaping @MainActor () async -> Bool,
                     setRecordingTitle: @escaping @MainActor (String) -> Void = { _ in },
                     cloudBackup: @escaping @MainActor () -> Bool? = { true },
+                    semanticSearch: SemanticSearchService? = nil,
                     clock: any AppClock, calendar: Calendar) {
             self.notes = notes; self.loading = loading; self.unavailable = unavailable; self.processing = processing
             self.phase = phase; self.install = install; self.recording = recording; self.finishing = finishing
@@ -62,6 +65,7 @@ public final class LibraryScreenModel {
             self.update = update; self.trash = trash; self.speakerModelsReady = speakerModelsReady
             self.setRecordingTitle = setRecordingTitle
             self.cloudBackup = cloudBackup
+            self.semanticSearch = semanticSearch
             self.clock = clock; self.calendar = calendar
         }
     }
@@ -391,6 +395,9 @@ private extension LibraryScreenModel {
         guard index.revision != indexedRevision else { return }
         indexedRevision = index.revision
         presentationRevision &+= 1
+        if let semanticSearch = ports.semanticSearch {
+            Task { await semanticSearch.syncNotes(notes) }
+        }
         if searchOpen, found?.revision != indexedRevision { search() }
     }
 
@@ -436,12 +443,27 @@ private extension LibraryScreenModel {
             running.task.cancel()
         }
         let snapshot = index, revision = index.revision
+        let semanticSearch = ports.semanticSearch
+        let calendar = ports.calendar
         let task = Task { [weak self] in
-            let work = Task.detached(priority: .userInitiated) {
+            let work = Task.detached(priority: .userInitiated) { () async -> ([LibraryIndex.Hit], LibraryIndex) in
                 var copy = snapshot
                 let parsed = SearchQuery(query)
-                let unsearchableSpeakerQuery = speaker != nil && !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && parsed == nil
-                return (unsearchableSpeakerQuery ? [] : copy.search(parsed, speaker: speaker), copy)
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let unsearchableSpeakerQuery = speaker != nil && !trimmed.isEmpty && parsed == nil
+                var hits = unsearchableSpeakerQuery ? [] : copy.search(parsed, speaker: speaker)
+                if let semanticSearch, !trimmed.isEmpty, speaker == nil {
+                    let notes = copy.entries.map(\.note)
+                    let matches = await semanticSearch.searchPassages(query: trimmed, notes: notes, calendar: calendar)
+                    var seen = Set(hits.map(\.entry.note.id))
+                    for match in matches {
+                        guard let noteID = match.noteID,
+                              seen.insert(noteID).inserted,
+                              let entry = copy.entry(noteID) else { continue }
+                        hits.append(LibraryIndex.Hit.semantic(entry: entry, passageText: match.text, query: parsed))
+                    }
+                }
+                return (hits, copy)
             }
             let (hits, searched) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard let self, !Task.isCancelled else { return }

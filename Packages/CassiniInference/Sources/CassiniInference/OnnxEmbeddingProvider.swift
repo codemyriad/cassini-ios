@@ -1,0 +1,220 @@
+import CEmbeddingORT
+import CassiniEngine
+import CassiniNotebook
+import Foundation
+import Synchronization
+
+/// Locates a verified installed `embeddinggemma-2-text-q4` revision under `modelsRoot/models/embeddinggemma-2-text-q4/<rev>/`.
+///
+/// Per `contract/MODELS.md`, mobile dist publication of `embeddinggemma-2-text-q4` is gated on Gate 1 parity and ORT
+/// `MatMulNBits` verification; until installed, `locate()` returns `nil` and search runs in local lexical-only mode.
+public struct EmbeddingModelLocator: Sendable {
+    public struct InstalledModel: Equatable, Sendable {
+        public let revision: String
+        public let modelPath: String
+        public let tokenizerURL: URL
+
+        public init(revision: String, modelPath: String, tokenizerURL: URL) {
+            self.revision = revision
+            self.modelPath = modelPath
+            self.tokenizerURL = tokenizerURL
+        }
+    }
+
+    public let modelsRoot: URL
+    public let distID: String
+
+    public init(modelsRoot: URL, distID: String = SemanticSearchContract.mobileModelDistID) {
+        self.modelsRoot = modelsRoot
+        self.distID = distID
+    }
+
+    public func locate() -> InstalledModel? {
+        let base = modelsRoot
+            .appendingPathComponent(ModelDescriptor.modelsDirectory, isDirectory: true)
+            .appendingPathComponent(distID, isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: base,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+
+        // Pick the lexicographically highest complete revision directory (64-char hex source_sha256).
+        let sorted = entries.sorted { SemanticSearchContract.utf8LessThan($1.lastPathComponent, $0.lastPathComponent) }
+        for dir in sorted {
+            let revision = dir.lastPathComponent
+            guard revision.count == 64,
+                  revision.allSatisfy({ $0.isHexDigit }) else { continue }
+            let tokenizer = dir.appendingPathComponent("tokenizer.model")
+            let notice = dir.appendingPathComponent(ModelDescriptor.noticeFile)
+            let candidateModels = [
+                dir.appendingPathComponent("model_q4.onnx"),
+                dir.appendingPathComponent("model.q4.onnx"),
+                dir.appendingPathComponent("model.onnx"),
+            ]
+            guard FileManager.default.fileExists(atPath: tokenizer.path),
+                  FileManager.default.fileExists(atPath: notice.path),
+                  let modelURL = candidateModels.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+                continue
+            }
+            return InstalledModel(revision: revision, modelPath: modelURL.path, tokenizerURL: tokenizer)
+        }
+        return nil
+    }
+}
+
+/// ONNX Runtime 1.27.1 batch-size-1 `EmbeddingGemma 2` (`q4`) provider running on a dedicated inference thread.
+public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
+    public enum ProviderError: Error, LocalizedError, Sendable {
+        case sessionCreationFailed(String)
+        case inferenceFailed(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .sessionCreationFailed(let msg): "Embedding session creation failed: \(msg)"
+            case .inferenceFailed(let msg): "Embedding inference failed: \(msg)"
+            }
+        }
+    }
+
+    private final class SessionBox: @unchecked Sendable {
+        var revision: String?
+        var tokenizer: SentencePieceTokenizer?
+        var embedder: OpaquePointer?
+
+        func release() {
+            if let embedder {
+                cassini_embedder_destroy(embedder)
+                self.embedder = nil
+            }
+            tokenizer = nil
+            revision = nil
+        }
+
+        deinit {
+            release()
+        }
+    }
+
+    private let locator: EmbeddingModelLocator
+    private let thread = InferenceThread(name: "Cassini embedding")
+    private let box = SessionBox()
+
+    public init(modelsRoot: URL) {
+        self.locator = EmbeddingModelLocator(modelsRoot: modelsRoot)
+    }
+
+    public init(locator: EmbeddingModelLocator) {
+        self.locator = locator
+    }
+
+    public func modelRevision() async -> String? {
+        guard cassini_embedder_runtime_available() != 0 else { return nil }
+        return locator.locate()?.revision
+    }
+
+    public func passageTokenCount(_ passage: String) async -> Int {
+        guard let installed = locator.locate() else {
+            return fallbackTokenCount(passage)
+        }
+        let count = try? await thread.run { [box] in
+            if box.revision != installed.revision || box.tokenizer == nil {
+                box.tokenizer = try SentencePieceTokenizer(contentsOf: installed.tokenizerURL)
+            }
+            return box.tokenizer?.passageTokenCount(passage) ?? Self.fallbackTokenCountStatic(passage)
+        }
+        return count ?? fallbackTokenCount(passage)
+    }
+
+    public func embedPassage(_ passage: String) async throws -> [Int8]? {
+        guard cassini_embedder_runtime_available() != 0,
+              let installed = locator.locate() else { return nil }
+        return try await thread.run { [box] in
+            try Self.ensureLoaded(box: box, installed: installed)
+            guard let tokenizer = box.tokenizer, let embedder = box.embedder else { return nil }
+            let ids = tokenizer.encodePassage(passage)
+            guard ids.count <= SemanticSearchContract.maxInputTokens else { return nil }
+            return try Self.runAndQuantize(embedder: embedder, inputIDs: ids)
+        }
+    }
+
+    public func embedQuery(_ query: String) async throws -> [Int8]? {
+        guard cassini_embedder_runtime_available() != 0,
+              let installed = locator.locate() else { return nil }
+        return try await thread.run { [box] in
+            try Self.ensureLoaded(box: box, installed: installed)
+            guard let tokenizer = box.tokenizer, let embedder = box.embedder else { return nil }
+            guard let ids = tokenizer.encodeQuery(query) else { return nil }
+            return try Self.runAndQuantize(embedder: embedder, inputIDs: ids)
+        }
+    }
+
+    public func unload() async {
+        _ = try? await thread.run { [box] in
+            box.release()
+        }
+    }
+
+    private func fallbackTokenCount(_ passage: String) -> Int {
+        Self.fallbackTokenCountStatic(passage)
+    }
+
+    private static func fallbackTokenCountStatic(_ passage: String) -> Int {
+        // Conservative estimate when SentencePiece tokenizer is not installed (BOS + EOS + prefix + words).
+        let words = passage.split(separator: " ").count
+        return 2 + 8 + words
+    }
+
+    private static func ensureLoaded(box: SessionBox, installed: EmbeddingModelLocator.InstalledModel) throws {
+        if box.revision == installed.revision, box.embedder != nil, box.tokenizer != nil {
+            return
+        }
+        box.release()
+        let tokenizer = try SentencePieceTokenizer(contentsOf: installed.tokenizerURL)
+        var errBuf = [CChar](repeating: 0, count: 512)
+        guard let embedder = installed.modelPath.withCString({ path in
+            cassini_embedder_create(path, &errBuf, errBuf.count)
+        }) else {
+            let message = errBuf.withUnsafeBufferPointer { buf in
+                String(cString: buf.baseAddress!)
+            }
+            throw ProviderError.sessionCreationFailed(message)
+        }
+        box.revision = installed.revision
+        box.tokenizer = tokenizer
+        box.embedder = embedder
+    }
+
+    private static func runAndQuantize(embedder: OpaquePointer, inputIDs: [Int64]) throws -> [Int8]? {
+        guard !inputIDs.isEmpty, inputIDs.count <= SemanticSearchContract.maxInputTokens else { return nil }
+        // Mask padding (pad=0) from inference per contract/SEMANTIC-SEARCH.md.
+        let attentionMask: [Int64] = inputIDs.map { $0 == SemanticSearchContract.padTokenID ? 0 : 1 }
+        var output = [Float](repeating: 0, count: SemanticSearchContract.fullDimension)
+        var errBuf = [CChar](repeating: 0, count: 512)
+
+        let ok: Int32 = inputIDs.withUnsafeBufferPointer { idsPtr in
+            attentionMask.withUnsafeBufferPointer { maskPtr in
+                output.withUnsafeMutableBufferPointer { outPtr in
+                    cassini_embedder_run(
+                        embedder,
+                        idsPtr.baseAddress!,
+                        maskPtr.baseAddress!,
+                        inputIDs.count,
+                        outPtr.baseAddress!,
+                        &errBuf,
+                        errBuf.count
+                    )
+                }
+            }
+        }
+        guard ok != 0 else {
+            let message = errBuf.withUnsafeBufferPointer { buf in
+                String(cString: buf.baseAddress!)
+            }
+            throw ProviderError.inferenceFailed(message)
+        }
+        return SemanticVectorMath.quantize(output)
+    }
+}
