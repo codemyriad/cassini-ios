@@ -44,6 +44,12 @@ public struct LibraryIndex: Sendable {
             markedTitle = Highlighted(marked: titleSnippet)
         }
 
+        /// Builds a hit from a semantic passage match (dense or hybrid RRF), highlighting lexical terms when present.
+        public static func semantic(entry: Entry, passageText: String, query: SearchQuery?) -> Hit {
+            let snippet = query.map { PassageLexicalScorer.snippet(for: passageText, query: $0) } ?? passageText
+            return Hit(entry: entry, snippet: snippet, titleSnippet: entry.note.title)
+        }
+
         /// The same hit for the note's entry now (it did not change since).
         func with(_ entry: Entry) -> Hit {
             Hit(entry: entry, snippet: snippet, titleSnippet: titleSnippet, markedSnippet: markedSnippet, markedTitle: markedTitle)
