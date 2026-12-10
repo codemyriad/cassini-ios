@@ -124,6 +124,25 @@ extension TurnModel {
         var beforeID: Int
     }
 
+    private static let maxEnclosedHostFragments = 1
+    private static let maxHostStartsInside = 2
+
+    /// Allow a brief multi-word acknowledgement to span at most one enclosed host fragment plus
+    /// the resuming host tail, while rejecting a speaker who weaves through the host across
+    /// multiple restarts.
+    private static func fitsHostFragments(_ host: Run, run: Run) -> Bool {
+        var startingInside = 0
+        var enclosedInside = 0
+        for block in host.blocks {
+            guard let bounds = audibleBounds(block) else { continue }
+            if bounds.start > run.startMs && bounds.start <= run.endMs {
+                startingInside += 1
+                if bounds.end <= run.endMs { enclosedInside += 1 }
+            }
+        }
+        return enclosedInside <= maxEnclosedHostFragments && startingInside <= maxHostStartsInside
+    }
+
     static func nestedRuns(_ runs: [Run]) -> [Int: Nest] {
         var candidates: [Int: Nest] = [:]
         for (runIndex, run) in runs.enumerated() {
@@ -136,11 +155,7 @@ extension TurnModel {
                       host.blocks.count >= 2, let first = host.spans.first, let last = host.spans.last,
                       first.start < run.startMs, last.end >= run.endMs, run.endMs <= host.endMs,
                       let seam = seamAround(host, start: run.startMs) else { continue }
-                let startsInside = host.blocks.filter { block in
-                    guard let bounds = audibleBounds(block) else { return false }
-                    return bounds.start > run.startMs && bounds.start <= run.endMs
-                }.count
-                guard startsInside <= 1, run.startMs - seam.beforeEnd <= 500,
+                guard fitsHostFragments(host, run: run), run.startMs - seam.beforeEnd <= 500,
                       seam.afterStart - run.endMs <= 500 else { continue }
                 let span = host.endMs - host.startMs
                 if seam.beforeEnd > bestBeforeEnd || (seam.beforeEnd == bestBeforeEnd && span > bestSpan) {

@@ -131,4 +131,50 @@ import Testing
         #expect(over[2] == ["ben", "ada"])
     }
 
+    @Test func briefTwoWordAcknowledgementSpanningTwoHostFragmentsFoldsInline() throws {
+        let words = [
+            word("A", 287, 367, "it"),
+            word("A", 617, 927, "and,"),
+            word("B", 1019, 1289, "Ja,"),
+            word("A", 1087, 1337, "uh,"),
+            word("A", 1417, 1637, "because"),
+            word("B", 1519, 1979, "oké."),
+            word("A", 1637, 1747, "of"),
+            word("A", 1997, 2457, "conflicts."),
+        ]
+        let rows = TurnModel.rows(of: words)
+        #expect(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(row.speaker == "A")
+        #expect(row.startMs == 287)
+        #expect(row.endMs == 2457)
+        #expect(row.over.isEmpty)
+        #expect(!row.continuation)
+        #expect(!row.crosstalk)
+        #expect(row.members == [
+            .init(kind: .words, wordIndices: [0, 1], text: "it and,"),
+            .init(kind: .interjection, speaker: "B", crosstalk: false, wordIndices: [2, 5], text: "Ja, oké."),
+            .init(kind: .words, wordIndices: [3, 4], text: "uh, because"),
+            .init(kind: .words, wordIndices: [6, 7], text: "of conflicts."),
+        ])
+        #expect(row.members.flatMap(\.wordIndices).sorted() == Array(words.indices))
+        #expect(row.members[1].wordIndices.map { words[$0].startMs } == [1019, 1519])
+    }
+
+    @Test(arguments: [2500.0, 2510.0])
+    func weavingTurnThroughHostSpeechStaysSeparate(_ resumeStartMs: Double) {
+        let words = [
+            word("a", 0, 1000, "a1"),
+            word("b", 1000, 1300, "b1"),
+            word("a", 1300, 1600, "a2"),
+            word("b", 1600, 1900, "b2"),
+            word("a", 1900, 2200, "a3"),
+            word("b", 2200, 2500, "b3"),
+            word("a", resumeStartMs, 4000, "a4"),
+        ]
+        let rows = TurnModel.rows(of: words, endsBoundedByAudio: true)
+        #expect(rows.map(\.speaker) == ["a", "b"])
+        #expect(rows.allSatisfy { row in row.members.allSatisfy { $0.kind == .words } })
+    }
+
 }
