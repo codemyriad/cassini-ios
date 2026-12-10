@@ -12,11 +12,10 @@ import CassiniWhistle
         var installation: ParakeetInstallation = .missing
         var cohereInstallation: ParakeetInstallation = .missing
         var preference: SpeechModelPreference = .automatic
-        var cohereFinalProfile: CohereFinalProfile = .default
     }
     private enum Key {
         static let preference = "speech.modelPreference"
-        static let cohereFinalProfile = "speech.cohereFinalProfile"
+        static let legacyCohereFinalProfile = "speech.cohereFinalProfile"
         static let suggestion = "speech.parakeetSuggestion"
         static let announced = "speech.parakeetDefaultAnnounced"
     }
@@ -53,7 +52,6 @@ import CassiniWhistle
     private(set) var promotionVisible = false
     private var afterWhistleVisible = false
     private(set) var preference: SpeechModelPreference
-    private(set) var cohereFinalProfile: CohereFinalProfile
 
     init(root: URL, defaults: UserDefaults, storage: any StorageProbe, whistle: WhistleCapability,
          parakeetLinked: Bool, platform: PlatformFacts, physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
@@ -83,14 +81,12 @@ import CassiniWhistle
             preference = .whistle // Preserve the earlier beta's explicit opt-in, not its off-by-default state.
         }
         suggestion = defaults.data(forKey: Key.suggestion).flatMap { try? JSONDecoder().decode(ParakeetSuggestionState.self, from: $0) } ?? .init()
-        cohereFinalProfile = CohereFinalProfile.parse(ProcessInfo.processInfo.environment["CASSINI_COHERE_FINAL_PROFILE"])
-            ?? CohereFinalProfile.parse(defaults.string(forKey: Key.cohereFinalProfile))
-            ?? .default
+        if defaults.object(forKey: Key.legacyCohereFinalProfile) != nil {
+            defaults.removeObject(forKey: Key.legacyCohereFinalProfile)
+        }
         let initial = preference
-        let initialProfile = cohereFinalProfile
         selection.withLock {
             $0.preference = initial
-            $0.cohereFinalProfile = initialProfile
         }
     }
 
@@ -184,18 +180,6 @@ import CassiniWhistle
         }
         publish(.missing)
         return wasInUse && whistleAvailable
-    }
-
-    nonisolated func selectedCohereFinalProfile() -> CohereFinalProfile {
-        selection.withLock { $0.cohereFinalProfile }
-    }
-
-    func chooseCohereFinalProfile(_ profile: CohereFinalProfile) {
-        guard cohereFinalProfile != profile else { return }
-        cohereFinalProfile = profile
-        defaults.set(profile.rawValue, forKey: Key.cohereFinalProfile)
-        selection.withLock { $0.cohereFinalProfile = profile }
-        onChange()
     }
 
     /// Removes the downloaded Cohere Transcribe 2 Nano files off-main, resets an explicit Cohere preference, and

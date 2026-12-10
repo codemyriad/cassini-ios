@@ -49,7 +49,7 @@ public struct CheckpointState: Hashable, Sendable {
     public var speakers: SpeakerCheckpoint?
     /// Detected language of Whistle or Cohere words; nil in legacy checkpoints.
     public var reportedLanguage: String?
-    /// Approved Cohere final transcription profile (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    /// Canonical Cohere final transcription profile (`cohere-vad-final-v1`) when applicable.
     public var recognitionProfile: String?
     /// Whistle DSP state at the same commit boundary as the segments.
     public var whistle: WhistleCheckpoint?

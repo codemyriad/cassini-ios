@@ -86,7 +86,7 @@ public struct TranscriptionResult: Hashable, Sendable {
     public var speakers: SpeakerCheckpoint?
     /// Offline final-text language label reported by the run (e.g. Cohere's `lid.176.ftz` label or `"und"`).
     public var reportedLanguage: String?
-    /// Approved recognition profile name (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    /// Canonical recognition profile name (`cohere-vad-final-v1`) when applicable.
     public var recognitionProfile: String?
     public init(segments: [TranscriptSegment], segmentation: String? = nil, inferenceMs: Int64? = nil,
                 speakers: SpeakerCheckpoint? = nil, reportedLanguage: String? = nil,

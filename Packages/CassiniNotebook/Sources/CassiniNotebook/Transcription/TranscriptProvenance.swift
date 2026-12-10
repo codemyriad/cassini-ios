@@ -149,7 +149,7 @@ public struct TranscriptProvenance: Codable, Hashable, Sendable {
     public var inferenceMs: Int64
     /// How the recording was cut for the recognizer (`x-segmentation`).
     public var segmentation: String?
-    /// Approved recognition profile name (`cohere-vad-final-v1`, `cohere-final-v1`) when applicable.
+    /// Canonical recognition profile name (`cohere-vad-final-v1`) when applicable; historical notes may retain legacy values.
     public var recognitionProfile: String?
     /// Where the last run resumed from a checkpoint; 0 for an uninterrupted job.
     public var resumedFromMs: Int64

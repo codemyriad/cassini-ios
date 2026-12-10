@@ -5,10 +5,10 @@ import CassiniNotebook
 import CassiniWhistle
 import Foundation
 
-/// Pure orchestration of the approved Cohere final transcription contract (`docs/cohere-final.md`, D-1351).
-/// Operates on canonical 16 kHz mono float32 PCM tracks with per-track Silero/SpeechGate segmentation,
-/// optional bounded context joining (`cohere-final-v1`), exact rejection/fallback/placement/ordering rules,
-/// raw PCM-keyed caching, and offline `lid.176.ftz` final-text language labeling.
+/// Pure orchestration of the canonical Cohere final transcription contract (`contract/TRANSCRIPTION-PARITY.md` §3.3, D120).
+/// Operates on canonical 16 kHz mono float32 PCM tracks with per-track Silero/SpeechGate segmentation
+/// (`cohere-vad-final-v1`), exact placement/ordering rules, raw PCM-keyed caching, and offline `lid.176.ftz`
+/// final-text language labeling.
 public enum CohereFinalPipeline {
     public struct TrackInput: Sendable {
         public var id: String
@@ -18,7 +18,6 @@ public enum CohereFinalPipeline {
         /// Optional pre-scanned `WhistleSpeechGate` spans produced while streaming PCM to disk in bounded blocks.
         public var precomputedSpans: [CohereFinal.Span]?
         public var offsetMs: Double
-        public var metadata: CohereFinal.TrackMetadata
         public var sessionPresence: [Range<Int64>]?
         public var audioEndMs: Int64?
 
@@ -26,7 +25,6 @@ public enum CohereFinalPipeline {
                     speaker: String = "",
                     pcm16k: [Float],
                     offsetMs: Double = 0,
-                    metadata: CohereFinal.TrackMetadata = .init(),
                     sessionPresence: [Range<Int64>]? = nil,
                     audioEndMs: Int64? = nil) {
             self.id = id
@@ -35,7 +33,6 @@ public enum CohereFinalPipeline {
             self.readSlice = { range in Array(pcm16k[range]) }
             self.precomputedSpans = nil
             self.offsetMs = offsetMs
-            self.metadata = metadata
             self.sessionPresence = sessionPresence
             self.audioEndMs = audioEndMs
         }
@@ -46,7 +43,6 @@ public enum CohereFinalPipeline {
                     readSlice: @escaping @Sendable (Range<Int>) throws -> [Float],
                     precomputedSpans: [CohereFinal.Span]? = nil,
                     offsetMs: Double = 0,
-                    metadata: CohereFinal.TrackMetadata = .init(),
                     sessionPresence: [Range<Int64>]? = nil,
                     audioEndMs: Int64? = nil) {
             self.id = id
@@ -55,7 +51,6 @@ public enum CohereFinalPipeline {
             self.readSlice = readSlice
             self.precomputedSpans = precomputedSpans
             self.offsetMs = offsetMs
-            self.metadata = metadata
             self.sessionPresence = sessionPresence
             self.audioEndMs = audioEndMs
         }
@@ -80,33 +75,29 @@ public enum CohereFinalPipeline {
         public var language: String
         public var profile: CohereFinalProfile
         public var emittedSegments: [PlannedSegment]
-        public var rejectedJoinCount: Int
         public var cacheHits: Int
         public var decoderCalls: Int
 
         public init(words: [Word],
                     language: String,
-                    profile: CohereFinalProfile,
+                    profile: CohereFinalProfile = .default,
                     emittedSegments: [PlannedSegment],
-                    rejectedJoinCount: Int = 0,
                     cacheHits: Int = 0,
                     decoderCalls: Int = 0) {
             self.words = words
             self.language = language
             self.profile = profile
             self.emittedSegments = emittedSegments
-            self.rejectedJoinCount = rejectedJoinCount
             self.cacheHits = cacheHits
             self.decoderCalls = decoderCalls
         }
     }
 
-    /// Runs the full deterministic Cohere final pipeline over one or more 16 kHz mono float32 tracks.
+    /// Runs the full deterministic Cohere final pipeline (`cohere-vad-final-v1`) over one or more 16 kHz mono float32 tracks.
     /// Cold output is authoritative; a `rawCache` hit replaces only the `decode` call and never alters placement,
-    /// presence filtering, join acceptance/rejection, fallback, or language labeling.
+    /// presence filtering, or language labeling.
     public static func run(
         tracks: [TrackInput],
-        profile: CohereFinalProfile,
         modelIdentity: String,
         makeVAD: () throws -> ([Float]) throws -> Float,
         decode: ([Float]) throws -> CohereRecognizedWords,
@@ -118,17 +109,16 @@ public enum CohereFinalPipeline {
         var evidence = CohereLanguage.Evidence(classifier: languageClassifier)
         var allEmitted: [(trackOrder: Int, word: Word)] = []
         var emittedSegments: [PlannedSegment] = []
-        var rejectedJoinCount = 0
         var cacheHits = 0
         var decoderCalls = 0
 
         struct TrackPlan {
             let order: Int
             let track: TrackInput
-            let groups: [[CohereFinal.Span]]
+            let spans: [CohereFinal.Span]
         }
 
-        // Step 1 & 2: Per-track SpeechGate spans (resetting VAD/HPF state on every track boundary) and grouping.
+        // Step 1: Per-track SpeechGate spans (resetting VAD/HPF state on every track boundary), kept unchanged (D120).
         var plans: [TrackPlan] = []
         plans.reserveCapacity(tracks.count)
         var totalSamplesToProcess = 0
@@ -158,19 +148,10 @@ public enum CohereFinalPipeline {
                 }
             }
 
-            let groups: [[CohereFinal.Span]]
-            switch profile {
-            case .vadFinalV1:
-                groups = spans.map { [$0] }
-            case .contextFinalV1:
-                groups = CohereFinal.groups(spans: spans, track: track.metadata, offsetMs: track.offsetMs)
+            for span in spans {
+                totalSamplesToProcess += max(0, span.endSample - span.startSample)
             }
-            for g in groups {
-                if let first = g.first, let last = g.last {
-                    totalSamplesToProcess += max(0, last.endSample - first.startSample)
-                }
-            }
-            plans.append(TrackPlan(order: order, track: track, groups: groups))
+            plans.append(TrackPlan(order: order, track: track, spans: spans))
         }
 
         func recognizeSpan(_ track: TrackInput, _ span: CohereFinal.Span) throws -> [Word] {
@@ -203,68 +184,28 @@ public enum CohereFinalPipeline {
             return CohereFinal.presentWords(placed, sessionPresence: track.sessionPresence)
         }
 
-        // Step 3 & 4: Decode each planned group once; validate joined candidates; fall back to original spans on reject.
+        // Step 2: Decode each SpeechGate span once (or reuse its validated raw cache entry).
         var processedSamples = 0
         for plan in plans {
-            for parts in plan.groups {
+            for span in plan.spans {
                 try checkCancellation()
-                guard let first = parts.first, let last = parts.last else { continue }
-                if parts.count == 1 {
-                    let span = first
-                    let words = try recognizeSpan(plan.track, span)
-                    for word in words {
-                        allEmitted.append((trackOrder: plan.order, word: word))
-                    }
-                    evidence.add(track: plan.order, words: words)
-                    emittedSegments.append(PlannedSegment(
-                        trackOrder: plan.order,
-                        startSample: span.startSample,
-                        endSample: span.endSample,
-                        reason: span.reason
-                    ))
-                } else {
-                    let joinedSpan = CohereFinal.Span(
-                        startSample: first.startSample,
-                        endSample: last.endSample,
-                        reason: CohereFinal.joinedReason
-                    )
-                    let candidateWords = try recognizeSpan(plan.track, joinedSpan)
-                    if CohereFinal.accept(words: candidateWords, parts: parts, offsetMs: plan.track.offsetMs) {
-                        for word in candidateWords {
-                            allEmitted.append((trackOrder: plan.order, word: word))
-                        }
-                        evidence.add(track: plan.order, words: candidateWords)
-                        emittedSegments.append(PlannedSegment(
-                            trackOrder: plan.order,
-                            startSample: joinedSpan.startSample,
-                            endSample: joinedSpan.endSample,
-                            reason: CohereFinal.joinedReason
-                        ))
-                    } else {
-                        // Never publish a rejected candidate alongside its replacement.
-                        rejectedJoinCount += 1
-                        for part in parts {
-                            try checkCancellation()
-                            let partWords = try recognizeSpan(plan.track, part)
-                            for word in partWords {
-                                allEmitted.append((trackOrder: plan.order, word: word))
-                            }
-                            evidence.add(track: plan.order, words: partWords)
-                            emittedSegments.append(PlannedSegment(
-                                trackOrder: plan.order,
-                                startSample: part.startSample,
-                                endSample: part.endSample,
-                                reason: part.reason
-                            ))
-                        }
-                    }
+                let words = try recognizeSpan(plan.track, span)
+                for word in words {
+                    allEmitted.append((trackOrder: plan.order, word: word))
                 }
-                processedSamples += max(0, last.endSample - first.startSample)
+                evidence.add(track: plan.order, words: words)
+                emittedSegments.append(PlannedSegment(
+                    trackOrder: plan.order,
+                    startSample: span.startSample,
+                    endSample: span.endSample,
+                    reason: span.reason
+                ))
+                processedSamples += max(0, span.endSample - span.startSample)
                 onProgress(processedSamples, max(processedSamples, totalSamplesToProcess))
             }
         }
 
-        // Step 5: Canonical session-time/track order and offline final-text language label.
+        // Step 3: Canonical session-time/track order and offline final-text language label.
         // D47 quote normalization runs in the shared write/attribution path after speaker attribution and merges.
         let ordered = CohereFinal.canonicalOrder(allEmitted)
         let language = evidence.finish()
@@ -272,17 +213,16 @@ public enum CohereFinalPipeline {
         return Output(
             words: ordered,
             language: language,
-            profile: profile,
+            profile: .default,
             emittedSegments: emittedSegments,
-            rejectedJoinCount: rejectedJoinCount,
             cacheHits: cacheHits,
             decoderCalls: decoderCalls
         )
     }
 }
 
-/// Cohere Transcribe 2 Nano Q4_K_M over `transcribe.cpp` 0.6.0 (`CohereSpeechRuntime`), matching GNOME's approved
-/// `cohere-vad-final-v1` (default) and `cohere-final-v1` (selectable context) profiles (`docs/cohere-final.md`, D-1351).
+/// Cohere Transcribe 2 Nano Q4_K_M over `transcribe.cpp` 0.6.0 (`CohereSpeechRuntime`), implementing the canonical
+/// `cohere-vad-final-v1` profile (`contract/TRANSCRIPTION-PARITY.md` §3.3, D120).
 ///
 /// Verifies the pinned GGUF weight SHA-256 (`ModelVerifier`) and pinned Silero VAD v6.3 SHA-256 (`WhistleVAD`),
 /// streams canonical 16 kHz mono float32 PCM (`WhistleAudioReader` + `WhistleResampler`) in bounded 1-second blocks
@@ -372,7 +312,6 @@ public struct CohereTranscriber: Transcribing {
 
     private let models: Models
     private let runtime: CohereSpeechRuntime
-    private let profile: @Sendable () -> CohereFinalProfile
     private let rawCacheFactory: RawCacheFactory
     private let vadFactory: VADProbabilityFactory
     private let languageClassifier: @Sendable () -> CohereLanguage.Classifier?
@@ -384,7 +323,6 @@ public struct CohereTranscriber: Transcribing {
 
     public init(models: Models,
                 runtime: CohereSpeechRuntime,
-                profile: @escaping @Sendable () -> CohereFinalProfile = { .default },
                 rawCache: (any CohereRawCaching)? = nil,
                 rawCacheFactory: RawCacheFactory? = nil,
                 vadFactory: @escaping VADProbabilityFactory = CohereTranscriber.defaultVADFactory,
@@ -401,7 +339,7 @@ public struct CohereTranscriber: Transcribing {
         } else {
             resolvedFactory = CohereTranscriber.defaultRawCache(forAudioURL:)
         }
-        self.init(models: models, runtime: runtime, profile: profile, rawCacheFactory: resolvedFactory,
+        self.init(models: models, runtime: runtime, rawCacheFactory: resolvedFactory,
                   vadFactory: vadFactory, languageClassifier: languageClassifier,
                   availableMemory: availableMemory, physicalCores: physicalCores, preferMetal: preferMetal,
                   thread: .speech, nanoTime: nanoTime)
@@ -409,7 +347,6 @@ public struct CohereTranscriber: Transcribing {
 
     init(models: Models,
          runtime: CohereSpeechRuntime,
-         profile: @escaping @Sendable () -> CohereFinalProfile = { .default },
          rawCacheFactory: @escaping RawCacheFactory = CohereTranscriber.defaultRawCache(forAudioURL:),
          vadFactory: @escaping VADProbabilityFactory = CohereTranscriber.defaultVADFactory,
          languageClassifier: @escaping @Sendable () -> CohereLanguage.Classifier? = CohereLanguage.defaultClassifier,
@@ -420,7 +357,6 @@ public struct CohereTranscriber: Transcribing {
          nanoTime: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
         self.models = models
         self.runtime = runtime
-        self.profile = profile
         self.rawCacheFactory = rawCacheFactory
         self.vadFactory = vadFactory
         self.languageClassifier = languageClassifier
@@ -434,7 +370,7 @@ public struct CohereTranscriber: Transcribing {
     public var recognizer: SpeechRecognizer { .cohereNano }
 
     public func segmentation() async -> String? {
-        "cohere-final:\(profile().rawValue);fir97-hpf100-silero6.3-gate"
+        "cohere-final:\(CohereFinalProfile.default.rawValue);fir97-hpf100-silero6.3-gate"
     }
 
     public func assetStatus(locale: Locale) async -> ModelPartStatus { models.speechReady ? .ready : .notDownloaded }
@@ -453,7 +389,7 @@ public struct CohereTranscriber: Transcribing {
         let files = CohereFiles(root: models.root)
         guard models.speechReady, files.present() else { throw TranscriptionError.failed(.model) }
         let models = models, runtime = runtime, availableMemory = availableMemory
-        let cores = physicalCores(), nanoTime = nanoTime, activeProfile = profile()
+        let cores = physicalCores(), nanoTime = nanoTime
         let rawCache = rawCacheFactory(request.url)
         let vadFactory = vadFactory, languageClassifier = languageClassifier
         let preferMetal = preferMetal
@@ -466,7 +402,6 @@ public struct CohereTranscriber: Transcribing {
                     files: files,
                     detectorURL: detectorURL,
                     runtime: runtime,
-                    profile: activeProfile,
                     rawCache: rawCache,
                     vadFactory: vadFactory,
                     languageClassifier: languageClassifier,
@@ -488,7 +423,6 @@ extension CohereTranscriber {
         let files: CohereFiles
         let detectorURL: URL?
         let runtime: CohereSpeechRuntime
-        let profile: CohereFinalProfile
         let rawCache: any CohereRawCaching
         let vadFactory: CohereTranscriber.VADProbabilityFactory
         let languageClassifier: @Sendable () -> CohereLanguage.Classifier?
@@ -564,7 +498,6 @@ extension CohereTranscriber {
             )
             let output = try CohereFinalPipeline.run(
                 tracks: [track],
-                profile: profile,
                 modelIdentity: CohereTranscriber.modelIdentity,
                 makeVAD: makeVAD,
                 decode: decodeSlice,
@@ -581,7 +514,7 @@ extension CohereTranscriber {
             events(.progress(done: duration, total: duration))
             return TranscriptionResult(
                 segments: TranscriptSegment.segments(of: output.words),
-                segmentation: "cohere-final:\(profile.rawValue);fir97-hpf100-silero6.3-gate",
+                segmentation: "cohere-final:\(output.profile.rawValue);fir97-hpf100-silero6.3-gate",
                 inferenceMs: decodeMs(),
                 speakers: nil,
                 reportedLanguage: output.language,

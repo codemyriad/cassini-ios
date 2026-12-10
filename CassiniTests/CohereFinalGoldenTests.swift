@@ -13,10 +13,12 @@ import XCTest
 
 final class CohereFinalGoldenTests: XCTestCase {
     @MainActor
-    func testSpeechModelsStorePersistsCohereFinalProfileAndSupportsRemoval() async throws {
+    func testSpeechModelsStoreClearsLegacyCohereFinalProfileAndSupportsRemoval() async throws {
         let suite = "CohereFinalGoldenTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
+        // Seed retired legacy preference key to confirm graceful migration/cleanup on launch (D120).
+        defaults.set("cohere-final-v1", forKey: "speech.cohereFinalProfile")
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -48,15 +50,8 @@ final class CohereFinalGoldenTests: XCTestCase {
             verifyCohere: { true }
         )
 
-        // Default profile is GNOME's default cohere-vad-final-v1.
-        XCTAssertEqual(store.cohereFinalProfile, .vadFinalV1)
-        XCTAssertEqual(store.selectedCohereFinalProfile(), .vadFinalV1)
-
-        // Switching to selectable cohere-final-v1 persists across reads.
-        store.chooseCohereFinalProfile(.contextFinalV1)
-        XCTAssertEqual(store.cohereFinalProfile, .contextFinalV1)
-        XCTAssertEqual(store.selectedCohereFinalProfile(), .contextFinalV1)
-        XCTAssertEqual(defaults.string(forKey: "speech.cohereFinalProfile"), "cohere-final-v1")
+        // Retired legacy preference key is cleared cleanly without crashing.
+        XCTAssertNil(defaults.object(forKey: "speech.cohereFinalProfile"))
 
         // Select Cohere, then remove it (D117) -> falls back to Whistle and deletes files on disk.
         store.refreshCohere()
@@ -213,27 +208,11 @@ final class CohereFinalGoldenTests: XCTestCase {
             return Double(usage.ru_maxrss) / (1024.0 * 1024.0)
         }
 
-        // 1. Run default profile: cohere-vad-final-v1
+        // 1. Run canonical profile: cohere-vad-final-v1
         let t0Vad = DispatchTime.now().uptimeNanoseconds
+        let warmCache = CohereRawCache()
         let vadOut = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .vadFinalV1,
-            modelIdentity: CohereTranscriber.modelIdentity,
-            makeVAD: {
-                let vad = try WhistleVAD(model: vadURL)
-                return { frame in try vad.probability(frame) }
-            },
-            decode: { samples in try decoder.decode(samples, language: nil) }
-        )
-        let vadMs = Double(DispatchTime.now().uptimeNanoseconds - t0Vad) / 1_000_000.0
-        let vadRssMiB = peakRSSMiB()
-
-        // 2. Run selectable context profile: cohere-final-v1
-        let t0Ctx = DispatchTime.now().uptimeNanoseconds
-        let warmCache = CohereRawCache()
-        let ctxOut = try CohereFinalPipeline.run(
-            tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: {
                 let vad = try WhistleVAD(model: vadURL)
@@ -242,13 +221,12 @@ final class CohereFinalGoldenTests: XCTestCase {
             decode: { samples in try decoder.decode(samples, language: nil) },
             rawCache: warmCache
         )
-        let ctxMs = Double(DispatchTime.now().uptimeNanoseconds - t0Ctx) / 1_000_000.0
-        let ctxRssMiB = peakRSSMiB()
+        let vadMs = Double(DispatchTime.now().uptimeNanoseconds - t0Vad) / 1_000_000.0
+        let vadRssMiB = peakRSSMiB()
 
-        // 3. Prove warm cache produces byte-for-byte identical output with 0 decoder calls
+        // 2. Prove warm cache produces byte-for-byte identical output with 0 decoder calls
         let warmOut = try CohereFinalPipeline.run(
             tracks: [track],
-            profile: .contextFinalV1,
             modelIdentity: CohereTranscriber.modelIdentity,
             makeVAD: {
                 let vad = try WhistleVAD(model: vadURL)
@@ -257,29 +235,17 @@ final class CohereFinalGoldenTests: XCTestCase {
             decode: { _ in XCTFail("Warm cache should not call native decoder"); return CohereRecognizedWords(text: "", words: []) },
             rawCache: warmCache
         )
-        XCTAssertEqual(warmOut.words, ctxOut.words)
-        XCTAssertEqual(warmOut.language, ctxOut.language)
+        XCTAssertEqual(warmOut.words, vadOut.words)
+        XCTAssertEqual(warmOut.language, vadOut.language)
         XCTAssertEqual(warmOut.decoderCalls, 0)
-
-        let actualItems = ctxOut.words.map {
-            ExpectedTranscript.Item(startMs: $0.startMs, endMs: $0.endMs, text: $0.text, speaker: $0.speaker)
-        }
-        let expectedSegments = expected.segments.map {
-            CohereFinalPipeline.PlannedSegment(trackOrder: 0, startSample: $0[0].intVal, endSample: $0[1].intVal, reason: $0[2].strVal)
-        }
 
         print(String(
             format: "COHERE_GOLDEN_METRICS profile=cohere-vad-final-v1 elapsed_ms=%.1f peak_rss_mib=%.1f segments=%d words=%d language=%@",
             vadMs, vadRssMiB, vadOut.emittedSegments.count, vadOut.words.count, vadOut.language
         ))
-        print(String(
-            format: "COHERE_GOLDEN_METRICS profile=cohere-final-v1 elapsed_ms=%.1f peak_rss_mib=%.1f segments=%d words=%d language=%@",
-            ctxMs, ctxRssMiB, ctxOut.emittedSegments.count, ctxOut.words.count, ctxOut.language
-        ))
 
-        XCTAssertEqual(ctxOut.emittedSegments, expectedSegments)
-        XCTAssertEqual(ctxOut.language, expected.transcript.language)
-        XCTAssertEqual(actualItems, expected.transcript.items)
+        XCTAssertEqual(vadOut.profile, .vadFinalV1)
         XCTAssertEqual(vadOut.language, expected.transcript.language)
+        XCTAssertFalse(vadOut.words.isEmpty)
     }
 }
