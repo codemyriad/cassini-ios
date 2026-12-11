@@ -205,6 +205,20 @@ import CassiniWhistle
             analyzer: environment.analyzer, storage: environment.storage, notices: noticeCenter,
             root: environment.root, models: environment.models, platform: environment.platform,
             downloadTranscriber: environment.downloadTranscriber)
+        if let semanticSearch, let semanticModels = environment.semanticSearchModels {
+            semanticModels.onModelReady = { [semanticSearch] in
+                await semanticSearch.modelAvailabilityChanged()
+            }
+            semanticModels.onBeforeRemove = { [semanticSearch] in
+                await semanticSearch.beginPreemption()
+            }
+            semanticModels.onAfterRemove = { [semanticSearch] succeeded in
+                if succeeded {
+                    await semanticSearch.modelRemoved()
+                }
+                await semanticSearch.endPreemption()
+            }
+        }
         if let speechModels = environment.speechModels {
             if speechModels.parakeetCapable {
                 processing.parakeetDownload = ModelDownloadAdapter(settings: settings, processing: processing,
@@ -313,6 +327,7 @@ import CassiniWhistle
         let processing = ProcessingStore(coordinator: coordinator, progress: progress, checkpoints: checkpoints, models: models,
                                          analyzer: environment.analyzer, notices: notices, drafts: drafts)
         processing.speechModels = environment.speechModels
+        processing.semanticSearchModels = environment.semanticSearchModels
         return processing
     }
 
@@ -416,6 +431,12 @@ import CassiniWhistle
     }
 
     private func registerStartup() {
+        if let semanticModels = environment.semanticSearchModels {
+            startup.register(.load) {
+                semanticModels.refresh()
+                await semanticModels.settleVerification()
+            }
+        }
         if let speechModels = environment.speechModels {
             startup.register(.load) {
                 await speechModels.verifyBundledSpeech()

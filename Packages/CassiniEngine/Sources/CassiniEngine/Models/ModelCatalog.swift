@@ -252,11 +252,42 @@ public enum ModelCatalog {
 
     public static let voiceprint = ModelDescriptor("campplus-voxceleb-16k", voiceprintModel.sha256, [voiceprintModel])
 
+    /// EmbeddingGemma 2 dynamic-int8 text retrieval bundle (`embeddinggemma-2-text-int8`, D119 / D119.1):
+    /// shared across GNOME, macOS, iOS, Android and gocassini. Optional standalone download; excluded from bulk
+    /// `consented` installs.
+    public static let semanticSearchDistID = "embeddinggemma-2-text-int8"
+    public static let semanticSearchRevision = "89cef0454bc6e723f9f7fc53df0e2c881ba672fd00d8678c02d677f0b1ebee2c"
+    public static let semanticSearchModel = dist(
+        "model_quantized.onnx", 495_165,
+        "d06edd601f851c633a2519304cbeb8dc6170d7ceb61b436625c17fb9b6e74953",
+        24_610, "8f912d26b82373cdfd247def50560fd557ff8aa4b1577f2b6c00420c7dd29019"
+    )
+    public static let semanticSearchWeights = dist(
+        "model_quantized.onnx_data", 313_724_928,
+        "278a7ff1248c3618e4bd11a607fc54f7bdc7778854230f3956d3f86bd9db4f3b",
+        286_514_764, "27f17e9f046dbcd0d65ebc770eb1b365423428c7c747bbdc902272187cdf7b43"
+    )
+    public static let semanticSearchTokenizer = dist(
+        "tokenizer.model", 4_689_013,
+        "e594c8a90eb08d8bda498ff4747977dc827ae0c3c56b5c0d41a605a22d02ef03",
+        2_194_091, "c6886ebe170620f8d875a316b36427438babecaa2137a34e183ff4e4775220d8"
+    )
+    public static let semanticSearchArtifacts: [Artifact] = [
+        semanticSearchModel,
+        semanticSearchWeights,
+        semanticSearchTokenizer,
+    ]
+    public static let semanticSearch = ModelDescriptor(
+        semanticSearchDistID,
+        semanticSearchRevision,
+        semanticSearchArtifacts
+    )
+
     /// The models one consented download installs, in install order. The detector is fetched separately.
     public static let consented: [ModelDescriptor] = [parakeet, diarization, voiceprint]
 
     /// Every model of the catalog.
-    public static let all: [ModelDescriptor] = [parakeet, cohereNano, vad, diarization, voiceprint]
+    public static let all: [ModelDescriptor] = [parakeet, cohereNano, vad, diarization, voiceprint, semanticSearch]
 
     /// The hosts a model download may reach (`RedirectPolicy`): the model host alone. An entry `*.example.com` would
     /// match every subdomain of example.com but not example.com itself; any other entry matches exactly. The manifest,
@@ -291,6 +322,8 @@ public enum ModelCatalog {
     public static let cohereNanoBytes = cohereNano.downloadBytes
     public static let speakerBytes = diarization.downloadBytes
     public static let voiceprintBytes = voiceprint.downloadBytes
+    public static let semanticSearchBytes = semanticSearch.downloadBytes
+    public static let semanticSearchInstalledBytes = semanticSearch.artifactBytes
     public static let totalBytes = parakeetBytes + speakerBytes + voiceprintBytes
 
     /// Whole MiB, rounded to tens from 100 MiB up, as Android writes `models_size`.

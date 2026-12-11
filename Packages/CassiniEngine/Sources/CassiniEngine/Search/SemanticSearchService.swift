@@ -53,7 +53,7 @@ public struct SemanticPassageMatch: Hashable, Sendable {
 ///
 /// Coordinates:
 /// - `turn-1` passage extraction and `EmbedKey`-partitioned local cache (`SemanticSearchCache`),
-/// - batch-size-1 `EmbeddingGemma 2` (`q4`) inference via `TextEmbeddingProvider`,
+/// - batch-size-1 `EmbeddingGemma 2` (`int8`, D119.1) inference via `TextEmbeddingProvider`,
 /// - ASR/diarization preemption (yields and releases session memory before either starts),
 /// - thermal/memory-pressure suspension and key-rechecked resumption,
 /// - `search_passages(query, speaker?, date_from?, date_to?, recording_id?)` with live visibility, speaker merge
@@ -308,6 +308,26 @@ public actor SemanticSearchService {
         } else if hasPendingWork {
             startIndexingIfAllowed()
         }
+    }
+
+    /// Called when the semantic search model becomes available (e.g. after download completes in Settings).
+    /// Schedules background indexing over the latest known notes snapshot.
+    public func modelAvailabilityChanged() {
+        guard !latestNotes.isEmpty else { return }
+        notesGeneration &+= 1
+        hasPendingWork = true
+        startIndexingIfAllowed()
+    }
+
+    /// Called after the semantic search model has been removed from disk. Unloads any live session and clears
+    /// in-memory vectors so subsequent queries fall back cleanly to lexical search.
+    public func modelRemoved() async {
+        indexingTask?.cancel()
+        await indexingTask?.value
+        indexingTask = nil
+        hasPendingWork = false
+        memoryCache.removeAll()
+        await embedder.unload()
     }
 
     // MARK: - Internals

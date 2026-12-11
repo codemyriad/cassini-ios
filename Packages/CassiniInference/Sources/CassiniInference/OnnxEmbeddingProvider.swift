@@ -4,10 +4,11 @@ import CassiniNotebook
 import Foundation
 import Synchronization
 
-/// Locates a verified installed `embeddinggemma-2-text-q4` revision under `modelsRoot/models/embeddinggemma-2-text-q4/<rev>/`.
+/// Locates a verified installed `embeddinggemma-2-text-int8` revision under
+/// `modelsRoot/models/embeddinggemma-2-text-int8/<rev>/` (D119.1).
 ///
-/// Per `contract/MODELS.md`, mobile dist publication of `embeddinggemma-2-text-q4` is gated on Gate 1 parity and ORT
-/// `MatMulNBits` verification; until installed, `locate()` returns `nil` and search runs in local lexical-only mode.
+/// Requires `model_quantized.onnx`, external weights `model_quantized.onnx_data`, `tokenizer.model`, and `NOTICE.txt`
+/// in the same revision directory. Until installed, `locate()` returns `nil` and search runs in local lexical-only mode.
 public struct EmbeddingModelLocator: Sendable {
     public struct InstalledModel: Equatable, Sendable {
         public let revision: String
@@ -49,14 +50,12 @@ public struct EmbeddingModelLocator: Sendable {
                   revision.allSatisfy({ $0.isHexDigit }) else { continue }
             let tokenizer = dir.appendingPathComponent("tokenizer.model")
             let notice = dir.appendingPathComponent(ModelDescriptor.noticeFile)
-            let candidateModels = [
-                dir.appendingPathComponent("model_q4.onnx"),
-                dir.appendingPathComponent("model.q4.onnx"),
-                dir.appendingPathComponent("model.onnx"),
-            ]
+            let modelURL = dir.appendingPathComponent("model_quantized.onnx")
+            let weightsURL = dir.appendingPathComponent("model_quantized.onnx_data")
             guard FileManager.default.fileExists(atPath: tokenizer.path),
                   FileManager.default.fileExists(atPath: notice.path),
-                  let modelURL = candidateModels.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+                  FileManager.default.fileExists(atPath: modelURL.path),
+                  FileManager.default.fileExists(atPath: weightsURL.path) else {
                 continue
             }
             return InstalledModel(revision: revision, modelPath: modelURL.path, tokenizerURL: tokenizer)
@@ -65,7 +64,7 @@ public struct EmbeddingModelLocator: Sendable {
     }
 }
 
-/// ONNX Runtime 1.27.1 batch-size-1 `EmbeddingGemma 2` (`q4`) provider running on a dedicated inference thread.
+/// ONNX Runtime 1.27.1 batch-size-1 `EmbeddingGemma 2` (`int8`, D119.1) provider running on a dedicated inference thread.
 public final class OnnxEmbeddingProvider: TextEmbeddingProvider, Sendable {
     public enum ProviderError: Error, LocalizedError, Sendable {
         case sessionCreationFailed(String)

@@ -17,7 +17,7 @@ public enum SemanticSearchContract {
     public static let fullDimension = 768
     public static let mrlDimension = 256
     public static let rrfK: Int64 = 60
-    public static let mobileModelDistID = "embeddinggemma-2-text-q4"
+    public static let mobileModelDistID = "embeddinggemma-2-text-int8"
 
     /// ASCII whitespace characters trimmed by D119 (`" \t\r\n\v\f"`).
     public static func trimASCIIWhitespace(_ text: String) -> String {

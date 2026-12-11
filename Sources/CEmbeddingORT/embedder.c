@@ -94,12 +94,21 @@ int cassini_embedder_run(
     }
 
     int64_t shape[2] = {1, (int64_t)seq_len};
+    int64_t empty_shape[2] = {0, 512};
+    float dummy_multimodal = 0.0f;
     size_t bytes = seq_len * sizeof(int64_t);
-    const char *in_names[2] = {"input_ids", "attention_mask"};
+    const char *in_names[5] = {
+        "input_ids",
+        "attention_mask",
+        "image_features",
+        "video_features",
+        "audio_features"
+    };
     const char *out_names[1] = {"sentence_embedding"};
-    OrtValue *inputs[2] = {NULL, NULL};
+    OrtValue *inputs[5] = {NULL, NULL, NULL, NULL, NULL};
     OrtValue *outputs[1] = {NULL};
     OrtTensorTypeAndShapeInfo *shape_info = NULL;
+    ONNXTensorElementDataType element_type = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
     int ok = 0;
 
     #define CHECK(expr) if (!checked(e, (expr), error, capacity)) goto done
@@ -107,14 +116,21 @@ int cassini_embedder_run(
         e->memory, (void *)input_ids, bytes, shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &inputs[0]));
     CHECK(e->api->CreateTensorWithDataAsOrtValue(
         e->memory, (void *)attention_mask, bytes, shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &inputs[1]));
+    for (int i = 2; i < 5; ++i) {
+        CHECK(e->api->CreateTensorWithDataAsOrtValue(
+            e->memory, (void *)&dummy_multimodal, 0, empty_shape, 2,
+            ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &inputs[i]));
+    }
     CHECK(e->api->Run(
-        e->session, NULL, in_names, (const OrtValue *const *)inputs, 2, out_names, 1, outputs));
+        e->session, NULL, in_names, (const OrtValue *const *)inputs, 5, out_names, 1, outputs));
     CHECK(e->api->GetTensorTypeAndShape(outputs[0], &shape_info));
     size_t element_count = 0;
     CHECK(e->api->GetTensorShapeElementCount(shape_info, &element_count));
-    if (element_count != 768) {
+    CHECK(e->api->GetTensorElementType(shape_info, &element_type));
+    if (element_count != 768 || element_type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
         if (error && capacity > 0) {
-            snprintf(error, capacity, "Expected 768d sentence_embedding, got %zu", element_count);
+            snprintf(error, capacity, "Expected 768d float32 sentence_embedding, got count=%zu type=%d",
+                     element_count, (int)element_type);
         }
         goto done;
     }
@@ -125,8 +141,9 @@ int cassini_embedder_run(
 
 done:
     if (shape_info) e->api->ReleaseTensorTypeAndShapeInfo(shape_info);
-    if (inputs[0]) e->api->ReleaseValue(inputs[0]);
-    if (inputs[1]) e->api->ReleaseValue(inputs[1]);
+    for (int i = 0; i < 5; ++i) {
+        if (inputs[i]) e->api->ReleaseValue(inputs[i]);
+    }
     if (outputs[0]) e->api->ReleaseValue(outputs[0]);
     return ok;
     #undef CHECK

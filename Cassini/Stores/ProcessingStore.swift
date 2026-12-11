@@ -17,6 +17,7 @@ import CassiniNotebook
     @ObservationIgnored var modelDownload: (any ModelDownloadPorts)?
     @ObservationIgnored var parakeetDownload: (any ModelDownloadPorts)?
     var speechModels: SpeechModelsStore?
+    var semanticSearchModels: SemanticSearchModelStore?
     /// The models outside any job: their stored status and the model download screen's standalone Download.
     @ObservationIgnored let models: ModelInstalls
     @ObservationIgnored private let checkpoints: any CheckpointStoring

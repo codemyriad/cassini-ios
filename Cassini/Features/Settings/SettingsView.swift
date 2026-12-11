@@ -92,6 +92,7 @@ private struct SettingsForm: View {
     @State private var backupExport = ArchiveExportModel()
     @State private var pendingCohereRemoval = false
     @State private var isRemovingCohere = false
+    @State private var pendingSemanticRemoval = false
     let model: SettingsModel
     let page: SettingsPage?
     @Environment(SettingsStore.self) private var settings
@@ -154,6 +155,20 @@ private struct SettingsForm: View {
         } message: {
             Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
                 of: "{size}", with: SizeCopy.text(ModelCatalog.cohereNanoModel.size, locale: locale)))
+        }
+        .alert(
+            SettingsPhase2Copy.confirmRemoveModelTitle.replacingOccurrences(of: "{model}", with: SemanticSearchCopy.name),
+            isPresented: $pendingSemanticRemoval
+        ) {
+            Button(SettingsPhase2Copy.cancel, role: .cancel) { pendingSemanticRemoval = false }
+            Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
+                pendingSemanticRemoval = false
+                guard let semantic = ports.semanticSearchModels else { return }
+                Task { _ = await semantic.remove() }
+            }
+        } message: {
+            Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
+                of: "{size}", with: SizeCopy.text(ModelCatalog.semanticSearchInstalledBytes, locale: locale)))
         }
         // Pushing a detail page also disappears this form. Only leaving the Backup route cancels its work.
         .onDisappear { cancelExportIfClosed() }
@@ -343,6 +358,11 @@ private struct SettingsForm: View {
                     ModelRowView(row: row,
                                  onRemove: model.canRemove(row.part) ? { model.requestRemoveModel(row.part) } : nil) {
                         model.openModel(row.part)
+                    }
+                }
+                if let semantic = ports.semanticSearchModels {
+                    SemanticSearchModelRowView(store: semantic) {
+                        pendingSemanticRemoval = true
                     }
                 }
             }
@@ -633,6 +653,90 @@ private struct SpeechChoicesView: View {
                 }
             }
         }.padding(.vertical, 6)
+    }
+}
+
+private struct SemanticSearchModelRowView: View {
+    let store: SemanticSearchModelStore
+    let onRemove: () -> Void
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let row = HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(SemanticSearchCopy.name)
+                    .foregroundStyle(Color.ink)
+                Text(SemanticSearchCopy.descriptionShort)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(SizeCopy.text(
+                    store.isInstalled ? ModelCatalog.semanticSearchInstalledBytes : ModelCatalog.semanticSearchBytes,
+                    locale: locale
+                ))
+                .font(.caption)
+                .foregroundStyle(Color.muted)
+                .accessibilityIdentifier("semanticSearchModelSize")
+                if store.isInstalled {
+                    Text(ModelRowStatus.ready.label)
+                        .font(.caption)
+                        .foregroundStyle(ModelRowStatus.ready.tone.color)
+                        .accessibilityIdentifier("semanticSearchModelStatus")
+                } else if store.isDownloading || store.isVerifying {
+                    Text(store.rowStatus.label)
+                        .font(.caption)
+                        .foregroundStyle(store.rowStatus.tone.color)
+                        .accessibilityIdentifier("semanticSearchModelStatus")
+                }
+                if let error = store.errorMessage {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(Tone.error.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("semanticSearchModelError")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if store.canRemove {
+                Menu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                        .accessibilityIdentifier("removeModelAction-semanticSearch")
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Color.muted)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(SettingsPhase2Copy.removeModel)
+                .accessibilityIdentifier("removeModelOptions-semanticSearch")
+            } else if store.canCancel {
+                Button(Wave6Copy.commonCancel) { store.cancelDownload() }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("cancelSemanticSearch")
+            } else if store.canDownload {
+                Button(SettingsPhase2Copy.download) { store.download() }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("downloadSemanticSearch")
+            }
+        }
+        .padding(.vertical, 6)
+
+        if store.canRemove {
+            row
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                        .tint(Color.muted)
+                }
+                .contextMenu {
+                    Button(SettingsPhase2Copy.removeModel, action: onRemove)
+                }
+        } else {
+            row
+        }
     }
 }
 

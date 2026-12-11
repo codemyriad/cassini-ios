@@ -78,8 +78,16 @@ import CassiniWhistle
 
         let protoData = Self.makeMinimalModelProto()
         try protoData.write(to: modelDir.appendingPathComponent("tokenizer.model"))
-        try Data("stub".utf8).write(to: modelDir.appendingPathComponent("model_q4.onnx"))
+        try Data("stub".utf8).write(to: modelDir.appendingPathComponent("model_quantized.onnx"))
         try Data("notice".utf8).write(to: modelDir.appendingPathComponent(ModelDescriptor.noticeFile))
+
+        // External weights are required before the int8 model is considered installed.
+        #expect(EmbeddingModelLocator(modelsRoot: root).locate() == nil)
+
+        try Data("weights".utf8).write(to: modelDir.appendingPathComponent("model_quantized.onnx_data"))
+        let located = try #require(EmbeddingModelLocator(modelsRoot: root).locate())
+        #expect(located.revision == rev)
+        #expect(located.modelPath.hasSuffix("/model_quantized.onnx"))
 
         let loadCount = Mutex(0)
         let provider = OnnxEmbeddingProvider(

@@ -32,6 +32,7 @@ import CassiniNotebook
 
     /// The stored status of each part, with the standalone install and the running job's model download over it.
     var speechModels: SpeechModelsStore? { processing.speechModels }
+    var semanticSearchModels: SemanticSearchModelStore? { processing.semanticSearchModels }
     var modelStatuses: [ModelPart: ModelPartStatus] {
         var statuses = processing.models.statuses
         if let speechModels, speechModels.parakeetCapable {
@@ -50,7 +51,9 @@ import CassiniNotebook
 
     func refreshModels() async {
         speechModels?.refresh()
+        semanticSearchModels?.refresh()
         await speechModels?.settleVerification()
+        await semanticSearchModels?.settleVerification()
         // Model rows must read the newly verified files before Settings publishes its loaded marker.
         await processing.models.refresh()
     }

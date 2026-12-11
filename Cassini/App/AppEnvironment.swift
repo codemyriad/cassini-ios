@@ -48,6 +48,7 @@ import CassiniEngineTesting
     /// Where the pinned models (Parakeet Ultra, Silero VAD) are installed, excluded from backups.
     var models = ModelCatalog.defaultRoot
     var speechModels: SpeechModelsStore?
+    var semanticSearchModels: SemanticSearchModelStore?
     var downloadTranscriber: (any Transcribing)?
 
     /// What a UI-test launch asks for.
@@ -171,6 +172,20 @@ import CassiniEngineTesting
             whistle: whistleCapability, parakeetLinked: SherpaRuntime.isLinked, platform: platform,
             cohereLinked: cohereLinked, cohereInstaller: cohereInstall)
         storeRef.value = speechModels
+        @MainActor final class SemanticStoreRef { weak var value: SemanticSearchModelStore? }
+        let semanticStoreRef = SemanticStoreRef()
+        let semanticInstall = SemanticSearchInstall(
+            repository: models.repository,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline },
+            onChange: { state in
+                Task { @MainActor in
+                    semanticStoreRef.value?.applyInstallState(state)
+                }
+            }
+        )
+        let semanticSearchModels = SemanticSearchModelStore(root: modelRoot, installer: semanticInstall)
+        semanticStoreRef.value = semanticSearchModels
         let first = speechTranscriber(models: models, defaults: defaults, platform: platform)
         let apple = appleSpeechCandidate(platform: platform)
         let legacy = legacySpeechTranscriber(first: first, apple: apple)
@@ -194,6 +209,7 @@ import CassiniEngineTesting
             playback: AVPlaybackAdapter(), audio: LocalAudioProcessing(), storage: storage,
             background: UIKitBackgroundRunner(platform: platform), notifier: UNNotifier(), platform: platform)
         value.speechModels = speechModels
+        value.semanticSearchModels = semanticSearchModels
         value.downloadTranscriber = first.recognizer == .parakeet ? first : speech
         if laboratory {
             value.models = modelRoot
@@ -249,6 +265,9 @@ extension AppEnvironment {
                   speechFailure: value(after: "--speech-unavailability", in: arguments), bundledSpeech: arguments.contains("--d78"),
                   bundledCapable: arguments.contains("--d78-capable"), bundledVerified: arguments.contains("--d78-verified"),
                   platform: arguments.contains("--ios18-platform") ? .iOS18 : LivePlatform.facts,
+                  semanticModelReady: arguments.contains("--semantic-model-ready"),
+                  semanticModelOffline: arguments.contains("--semantic-model-offline"),
+                  semanticModelHoldDownload: arguments.contains("--semantic-model-hold-download"),
                   inProcess: inProcess, token: token)
         environment.holdArchiveExport = arguments.contains("--hold-archive-export")
         environment.suppressVoicesQuestion = !arguments.contains("--ask-voices")
@@ -282,6 +301,9 @@ extension AppEnvironment {
                           notificationsDenied: Bool = false, heldCapture: Bool = false, region: String? = nil,
                           speechFailure: String? = nil, bundledSpeech: Bool = false, bundledCapable: Bool = false, bundledVerified: Bool = false,
                           platform: PlatformFacts = LivePlatform.facts,
+                          semanticModelReady: Bool = false,
+                          semanticModelOffline: Bool = false,
+                          semanticModelHoldDownload: Bool = false,
                           inProcess: Bool = false, token: String = "") -> AppEnvironment {
         let storage = UITestStorage.generation(reset: reset, inProcess: inProcess)
         let root = storage.root
@@ -357,7 +379,63 @@ extension AppEnvironment {
             value.speechModels = speechModels
         }
         if let speechFailure { value.transcriber = FakeUnavailableTranscriber(speechFailure == "hardware" ? .model : .unsupportedLanguage) }
+        value.semanticSearchModels = makeTestingSemanticSearchModels(
+            root: value.models,
+            readyFlag: semanticModelReady,
+            offlineFlag: semanticModelOffline,
+            holdDownloadFlag: semanticModelHoldDownload
+        )
         return value
+    }
+
+    private static func makeTestingSemanticSearchModels(
+        root: URL,
+        readyFlag: Bool,
+        offlineFlag: Bool,
+        holdDownloadFlag: Bool
+    ) -> SemanticSearchModelStore {
+        let modelDir = ModelCatalog.semanticSearch.directory(in: root)
+        if readyFlag {
+            try? FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+            try? Data("notice".utf8).write(to: modelDir.appendingPathComponent(ModelDescriptor.noticeFile))
+        }
+        let isInstalled: @Sendable () -> Bool = {
+            FileManager.default.fileExists(atPath: modelDir.appendingPathComponent(ModelDescriptor.noticeFile).path)
+        }
+        @MainActor final class SemanticStoreRef { weak var value: SemanticSearchModelStore? }
+        let storeRef = SemanticStoreRef()
+        let installer = SemanticSearchInstall(
+            root: root,
+            storage: FakeStorage(),
+            online: { !offlineFlag },
+            onChange: { state in
+                Task { @MainActor in
+                    storeRef.value?.applyInstallState(state)
+                }
+            },
+            installAction: { _, progress in
+                if holdDownloadFlag {
+                    progress((ModelCatalog.semanticSearch.downloadBytes * 45) / 100, false)
+                    while !Task.isCancelled {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    throw CancellationError()
+                }
+                progress(ModelCatalog.semanticSearch.downloadBytes / 2, false)
+                progress(ModelCatalog.semanticSearch.downloadBytes, true)
+                try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+                try Data("notice".utf8).write(to: modelDir.appendingPathComponent(ModelDescriptor.noticeFile))
+            }
+        )
+        let store = SemanticSearchModelStore(
+            root: root,
+            installed: isInstalled,
+            verified: isInstalled,
+            verify: isInstalled,
+            installer: installer
+        )
+        storeRef.value = store
+        return store
     }
 
     /// `--seed <name>`; `--seed-test-data` is the library seed.
