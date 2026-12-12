@@ -289,6 +289,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     private let onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)?
     private let onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)?
     private let onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)?
+    private let onBeginAudioWork: (@Sendable () async -> Void)?
+    private let onEndAudioWork: (@Sendable () async -> Void)?
     private let wakeSignal = WakeSignal()
     private let state = Mutex(ActiveState())
 
@@ -303,7 +305,9 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         whistleCheckpointIntervalSeconds: UInt64 = defaultWhistleCheckpointIntervalSeconds,
         onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)? = nil,
         onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)? = nil,
-        onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)? = nil
+        onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)? = nil,
+        onBeginAudioWork: (@Sendable () async -> Void)? = nil,
+        onEndAudioWork: (@Sendable () async -> Void)? = nil
     ) {
         self.checkpoints = checkpoints
         self.budget = budget
@@ -316,6 +320,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         self.onCheckpointSaved = onCheckpointSaved
         self.onLiveWords = onLiveWords
         self.onPressureStateChanged = onPressureStateChanged
+        self.onBeginAudioWork = onBeginAudioWork
+        self.onEndAudioWork = onEndAudioWork
     }
 
     public func start(noteID: UUID, captureURL: URL) {
@@ -532,7 +538,11 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             }
             guard budget.tryAcquire() else { return .busyOrStopped }
             defer { budget.release() }
-            await followParakeet(noteID: noteID, captureURL: captureURL, config: config, cancel: cancel, continuous: continuous)
+            await onBeginAudioWork?()
+            if !cancel.isSet && !Task.isCancelled {
+                await followParakeet(noteID: noteID, captureURL: captureURL, config: config, cancel: cancel, continuous: continuous)
+            }
+            await onEndAudioWork?()
             if let reason = pressure.yieldReason(
                 minMemoryBytes: ParakeetMemory.beforeWindowBytes,
                 minPhysicalMemoryBytes: SpeechCapability.minimumPhysicalMemory
@@ -552,7 +562,11 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             }
             guard budget.tryAcquire() else { return .busyOrStopped }
             defer { budget.release() }
-            await followWhistle(noteID: noteID, captureURL: captureURL, config: config, capability: cap, cancel: cancel, continuous: continuous)
+            await onBeginAudioWork?()
+            if !cancel.isSet && !Task.isCancelled {
+                await followWhistle(noteID: noteID, captureURL: captureURL, config: config, capability: cap, cancel: cancel, continuous: continuous)
+            }
+            await onEndAudioWork?()
             if let reason = pressure.yieldReason(
                 minMemoryBytes: Int64(WhistleCapability.windowHeadroom),
                 minPhysicalMemoryBytes: PrecomputePressure.minimumPhysicalMemoryBytes

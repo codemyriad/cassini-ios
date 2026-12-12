@@ -12,6 +12,8 @@ import CassiniNotebook
     private let playback: PlaybackStore
     private let recordingStore: RecordingStore
     private let folder: URL
+    private let onBeginAudioWork: (@Sendable () async -> Void)?
+    private let onEndAudioWork: (@Sendable () async -> Void)?
     private var generation = 0
     private var url: URL?
     private var events: Task<Void, Never>?
@@ -22,11 +24,15 @@ import CassiniNotebook
     private(set) var print: SpeakerPrint?
 
     init(makeCapture: @escaping @MainActor () -> any AudioCapture, analyzer: any SpeakerAnalyzing, settings: SettingsStore,
-         playback: PlaybackStore, recording: RecordingStore, root: URL) {
+         playback: PlaybackStore, recording: RecordingStore, root: URL,
+         onBeginAudioWork: (@Sendable () async -> Void)? = nil,
+         onEndAudioWork: (@Sendable () async -> Void)? = nil) {
         self.makeCapture = makeCapture; self.analyzer = analyzer; self.settings = settings
         self.playback = playback; self.recordingStore = recording
         // Samples are temporary and always outside backup, even while the user is still deciding.
         folder = root
+        self.onBeginAudioWork = onBeginAudioWork
+        self.onEndAudioWork = onEndAudioWork
     }
 
     func start() async throws {
@@ -85,7 +91,15 @@ import CassiniNotebook
         self.capture = nil
         do {
             let result = try await capture.stop()
-            let analyzed = try await VoiceEnrollment.analyze(url: url, duration: result.duration, analyzer: analyzer)
+            await onBeginAudioWork?()
+            let analyzed: SpeakerPrint
+            do {
+                analyzed = try await VoiceEnrollment.analyze(url: url, duration: result.duration, analyzer: analyzer)
+            } catch {
+                await onEndAudioWork?()
+                throw error
+            }
+            await onEndAudioWork?()
             try Task.checkCancellation()
             // Dismissing the sheet while analysis is suspended must not resurrect the discarded sample.
             guard self.url == url else { return }

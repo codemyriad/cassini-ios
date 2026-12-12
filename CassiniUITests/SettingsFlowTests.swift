@@ -388,4 +388,63 @@ final class SettingsFlowTests: XCTestCase {
         app.navigationBars["Source code and notices"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["About"].waitForExistence(within: 5))
     }
+
+    @MainActor func testSemanticSearchModelDownloadAndTwoStepRemoval() {
+        let app = openSettings()
+        openPage(app, "speakersRow", title: "Speakers")
+        let download = app.buttons["downloadSemanticSearch"]
+        reveal(download, in: app)
+        XCTAssertTrue(download.waitForExistence(within: 15))
+        download.tap()
+
+        let options = app.buttons["removeModelOptions-semanticSearch"]
+        reveal(options, in: app)
+        XCTAssertTrue(options.waitForExistence(within: 15))
+        XCTAssertTrue(app.staticTexts["semanticSearchModelStatus"].waitForExistence(within: 15))
+
+        options.tap()
+        let removeAction = app.buttons["removeModelAction-semanticSearch"]
+        XCTAssertTrue(removeAction.waitForExistence(within: 15))
+        removeAction.tapWhenSettled()
+
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(within: 15))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(within: 15))
+        XCTAssertTrue(options.exists, "Cancelling removal keeps the semantic search model installed")
+
+        options.tap()
+        XCTAssertTrue(removeAction.waitForExistence(within: 15))
+        removeAction.tapWhenSettled()
+        XCTAssertTrue(alert.waitForExistence(within: 15))
+        alert.buttons["Remove"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(within: 15))
+        XCTAssertTrue(download.waitForExistence(within: 15))
+        XCTAssertFalse(options.exists)
+    }
+
+    @MainActor func testSemanticSearchModelCancelAndOfflineError() {
+        let app = openSettings(["--semantic-model-hold-download"])
+        openPage(app, "speakersRow", title: "Speakers")
+        let download = app.buttons["downloadSemanticSearch"]
+        reveal(download, in: app)
+        XCTAssertTrue(download.waitForExistence(within: 15))
+        download.tap()
+
+        let cancel = app.buttons["cancelSemanticSearch"]
+        XCTAssertTrue(cancel.waitForExistence(within: 15))
+        cancel.tap()
+        XCTAssertTrue(download.waitForExistence(within: 15))
+        XCTAssertFalse(app.staticTexts["semanticSearchModelError"].exists)
+
+        let offlineApp = openSettings(["--semantic-model-offline"])
+        openPage(offlineApp, "speakersRow", title: "Speakers")
+        let offlineDownload = offlineApp.buttons["downloadSemanticSearch"]
+        reveal(offlineDownload, in: offlineApp)
+        XCTAssertTrue(offlineDownload.waitForExistence(within: 15))
+        offlineDownload.tap()
+        let error = offlineApp.staticTexts["semanticSearchModelError"]
+        XCTAssertTrue(error.waitForExistence(within: 15))
+        XCTAssertTrue(error.label.contains("No connection"), error.label)
+    }
 }

@@ -40,6 +40,8 @@ import CassiniNotebook
     init(root: URL? = nil, suite: String? = nil, clock: FakeClock = FakeClock(), checkpoints: FakeCheckpoints = FakeCheckpoints(),
          recognizer: String? = nil, recognizerChoice: (@MainActor @Sendable () -> String?)? = nil, consentForRecognizer: (@MainActor @Sendable (String?) -> ModelConsent)? = nil,
          fallbackRecognizer: (@MainActor @Sendable (Job, JobFailure) async -> String?)? = nil,
+         onBeginAudioWork: (@Sendable () async -> Void)? = nil,
+         onEndAudioWork: (@Sendable () async -> Void)? = nil,
          work: ((NoteStore) -> any JobCheckpoints)? = nil) throws {
         self.root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.suite = suite ?? "cassini.queue-tests.\(UUID().uuidString)"
@@ -54,7 +56,9 @@ import CassiniNotebook
             jobs: jobs, notes: notes, runner: runner, checkpoints: work?(notes) ?? checkpoints,
             consent: ModelConsent(unavailability: { kind, _ in kind == .speakersOnly ? nil : consent.failure }) { _, _ in consent.allowed }, notifier: notifier, background: background, clock: clock,
             progress: progress, recognizer: recognizer, recognizerChoice: recognizerChoice, consentForRecognizer: consentForRecognizer,
-            fallbackRecognizer: fallbackRecognizer)
+            fallbackRecognizer: fallbackRecognizer,
+            onBeginAudioWork: onBeginAudioWork,
+            onEndAudioWork: onEndAudioWork)
         coordinator = TranscriptionCoordinator(parts, settings: settings)
     }
 

@@ -449,6 +449,21 @@ public final class ModelRepository: Sendable {
         }
     }
 
+    /// Removes the downloaded files of a single standalone `model` under `root` off the main actor.
+    public static func removeModel(_ model: ModelDescriptor, in root: URL,
+                                   verifier: ModelVerifier = .shared) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    try removeModels([model], in: root, verifier: verifier)
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     /// Removes the downloaded files of `part` under `root` off the main actor. For `.speakers` (and `.voices`),
     /// removes both the diarizer and voiceprint models that download together.
     public static func removePart(_ part: ModelPart, in root: URL,

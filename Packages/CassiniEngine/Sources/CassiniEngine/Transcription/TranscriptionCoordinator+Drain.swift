@@ -101,8 +101,11 @@ extension TranscriptionCoordinator {
             for await (event, receivedAt) in events { self?.apply(event, to: current, receivedAt: receivedAt) }
         }
         let runner = parts.runner, job = current.job, stop = current.stop, eventUptimeMs = parts.eventUptimeMs
+        let beginAudioWork = parts.onBeginAudioWork, endAudioWork = parts.onEndAudioWork
         current.run = Task.detached {
+            await beginAudioWork?()
             let outcome = await runner.run(job, stop: stop) { sink.yield(($0, eventUptimeMs?())) }
+            await endAudioWork?()
             sink.finish()
             return outcome
         }

@@ -29,6 +29,12 @@ public struct SearchText: Sendable {
     /// Whether `phrase` (folded tokens) is in the text: its tokens follow each other, the last one as a prefix.
     func contains(_ phrase: [String]) -> Bool { !positions(of: phrase, firstOnly: true).isEmpty }
 
+    /// Number of indexed tokens in this field.
+    var tokenCount: Int { ranges.count }
+
+    /// Count of matching occurrences of `phrase` in this field.
+    func matchCount(of phrase: [String]) -> Int { positions(of: phrase, firstOnly: false).count }
+
     /// The token positions where `phrase` starts.
     private func starts(of phrase: [String]) -> [Int] { positions(of: phrase, firstOnly: false) }
 
