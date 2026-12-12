@@ -126,17 +126,18 @@ struct CaptureBar: View {
     private func importButton(collapsed: Bool) -> some View {
         Button(action: importAudio) {
             if collapsed {
-                Label(LibraryPhase1Copy.importAudio, systemImage: "square.and.arrow.down")
-                    .labelStyle(.iconOnly).font(.title3.weight(.semibold)).foregroundStyle(Color.ink)
+                Image(systemName: "square.and.arrow.down")
+                    .font(.title3.weight(.semibold)).foregroundStyle(Color.ink)
                     .frame(width: 52, height: 52)
-                    .background(Color.ink.opacity(0.1), in: Circle())
+                    .importButtonSurface(in: Circle())
             } else {
                 Label(LibraryPhase1Copy.importAudio, systemImage: "square.and.arrow.down")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                     .fixedSize().padding(.horizontal, 16).frame(minWidth: 88, minHeight: 52)
-                    .background(Color.ink.opacity(0.1), in: Capsule())
+                    .importButtonSurface(in: Capsule())
             }
         }
+        .accessibilityLabel(LibraryPhase1Copy.importAudio)
         .accessibilityHint(unavailable ? LibraryCopy.unavailableTitle : BulkTransferCopy.filter)
         .accessibilityIdentifier("importButton")
     }
@@ -164,6 +165,14 @@ private extension View {
             self
         } else {
             background(Color.paper)
+        }
+    }
+
+    @ViewBuilder func importButtonSurface<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(Color.ink.opacity(0.1), in: shape)
         }
     }
 }

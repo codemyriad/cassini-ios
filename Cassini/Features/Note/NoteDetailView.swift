@@ -100,7 +100,8 @@ struct NoteDetailView: View {
         .onChange(of: NoteScreenState.isGone(note)) { _, gone in if gone { router.close(noteID: noteID) } }
         .onChange(of: model.screen.search?.query) { _, query in router.keepSearch(query, for: noteID) }
         .backButtonTitle(router.below(noteID: noteID) == .library ? MeetingPhase1Copy.allMeetings : nil,
-                         accessibilityLabel: router.below(noteID: noteID) == .library ? MeetingPhase1Copy.backToAllMeetings : nil)
+                         accessibilityLabel: router.below(noteID: noteID) == .library ? MeetingPhase1Copy.backToAllMeetings : nil,
+                         displayMode: router.below(noteID: noteID) == .library ? .minimal : .default)
         .sheet(isPresented: Binding(
             get: { transcribingDetailsOpen && model.sheet == nil && currentMode == .processing },
             set: { transcribingDetailsOpen = $0 }

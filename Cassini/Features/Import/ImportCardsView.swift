@@ -36,7 +36,11 @@ struct ImportCardView: View {
             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
         }
         .padding(Spacing.card).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.cardRest, in: RoundedRectangle(cornerRadius: Radius.card))
+        .background(Color.card, in: RoundedRectangle(cornerRadius: Radius.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card).stroke(Color.lineSoft, lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(card.failure == nil ? "importingCard" : "failedImportCard")
     }

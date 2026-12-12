@@ -350,11 +350,28 @@ final class NoteScreenTests: XCTestCase {
         XCTAssertTrue(ahead.wait(until: NSPredicate(format: "label == '1 ahead of this note.'"), within: 10))
     }
 
-    /// The back button reads "Back to all meetings" to VoiceOver.
+    /// The back button reads "Back to all meetings" to VoiceOver, stays arrow-only and does not shift when the title
+    /// appears on scroll.
     @MainActor func testTheBackButtonSaysBackToAllMeetings() {
-        let app = open()
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-test-data", "--seed", "long",
+                               "--open-fixture", "11111111-1111-1111-1111-111111111111"]
+        app.launchAndWait()
+        XCTAssertTrue(app.staticTexts["noteTitle"].waitForExistence(within: 15))
         let back = app.navigationBars.buttons["Back to all meetings"]
-        XCTAssertTrue(back.waitForExistence(within: 5))
+        guard back.waitForExistence(within: 5) else {
+            XCTFail("Expected 'Back to all meetings' back button")
+            return
+        }
+        let topFrame = back.frame
+        let compact = app.staticTexts["noteCompactTitle"]
+        XCTAssertTrue(app.scroll(attempts: 8) {
+            compact.exists && compact.isHittable && !app.staticTexts["noteTitle"].isHittable
+        })
+        XCTAssertEqual(back.frame.minX, topFrame.minX, accuracy: 1)
+        XCTAssertEqual(back.frame.width, topFrame.width, accuracy: 1)
+        // Arrow-only round button (width ~= height, never a wide "All meetings" pill).
+        XCTAssertLessThan(topFrame.width, 60)
         back.tap()
         XCTAssertTrue(app.textFields["librarySearch"].waitForExistence(within: 5))
     }

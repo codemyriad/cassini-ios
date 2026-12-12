@@ -226,9 +226,7 @@ private struct TurnHeader: View {
                 Text(NoteCopy.probablyCrosstalk).font(.caption).foregroundStyle(Color.muted)
             }
             if turn.auto && !turn.continuation {
-                Text(NoteCopy.auto).font(.caption2.weight(.semibold)).foregroundStyle(Color.muted)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .overlay(Capsule().stroke(Color.muted.opacity(0.5), lineWidth: 1))
+                AutoSpeakerChip()
             }
             Spacer(minLength: 0)
         }
