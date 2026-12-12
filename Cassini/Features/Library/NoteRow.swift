@@ -33,7 +33,6 @@ struct NoteRow: View {
 
     var body: some View {
         let format = LibraryFormat(calendar: calendar)
-        let cardFill = sizeClass == .regular ? Color.card : Color.cardRest
         ZStack {
             // The whole card is the row's button; the texts above it let taps through, the inline suffix does not.
             Button {
@@ -47,7 +46,7 @@ struct NoteRow: View {
                 .accessibilityActions { if !selecting { accessibilityActions } }
             content(format)
         }
-        .background(cardFill,
+        .background(Color.card,
                     in: RoundedRectangle(cornerRadius: Radius.card))
         .overlay {
             if selected && !selecting {
@@ -56,7 +55,7 @@ struct NoteRow: View {
             } else if row.highlighted {
                 RoundedRectangle(cornerRadius: Radius.card).stroke(Tone.info.color.opacity(0.35), lineWidth: 1)
                     .allowsHitTesting(false)
-            } else if sizeClass == .regular {
+            } else {
                 RoundedRectangle(cornerRadius: Radius.card).stroke(Color.lineSoft, lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
