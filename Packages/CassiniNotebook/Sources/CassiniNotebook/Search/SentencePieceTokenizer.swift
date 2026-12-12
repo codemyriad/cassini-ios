@@ -22,13 +22,17 @@ public struct SentencePieceTokenizer: Sendable {
     }
 
     private struct Piece: Sendable {
-        let text: String
+        let bytes: [UInt8]
         let score: Float
         let type: PieceType
     }
 
+    private static let metaspaceUTF8: [UInt8] = [0xE2, 0x96, 0x81] // '▁' (U+2581)
+
     private let pieces: [Piece]
-    private let tokenToID: [String: Int64]
+    /// Keyed on exact raw UTF-8 bytes rather than `String` so canonically equivalent Unicode pieces
+    /// (e.g. precomposed `▁آ` vs decomposed `▁آ`) retain distinct SentencePiece token IDs.
+    private let tokenToID: [[UInt8]: Int64]
     private let byteTokens: [UInt8: Int64]
     private let unkID: Int64
     private let byteFallback: Bool
@@ -67,15 +71,15 @@ public struct SentencePieceTokenizer: Sendable {
 
         guard !parsedPieces.isEmpty else { throw LoadError.emptyVocabulary }
 
-        var tokenToID: [String: Int64] = [:]
+        var tokenToID: [[UInt8]: Int64] = [:]
         tokenToID.reserveCapacity(parsedPieces.count)
         var byteTokens: [UInt8: Int64] = [:]
         for (idx, piece) in parsedPieces.enumerated() {
             let id = Int64(idx)
-            if tokenToID[piece.text] == nil {
-                tokenToID[piece.text] = id
+            if tokenToID[piece.bytes] == nil {
+                tokenToID[piece.bytes] = id
             }
-            if piece.type == .byte, let byte = Self.parseByteToken(piece.text) {
+            if piece.type == .byte, let byte = Self.parseByteToken(piece.bytes) {
                 byteTokens[byte] = id
             }
         }
@@ -124,11 +128,10 @@ public struct SentencePieceTokenizer: Sendable {
     /// Encodes raw text into token IDs (without BOS/EOS) using SentencePiece BPE.
     public func encode(_ text: String) -> [Int64] {
         guard !text.isEmpty else { return [] }
-        let normalized = normalize(text)
-        guard !normalized.isEmpty else { return [] }
-
-        // Split into initial UTF-8 character symbols as a doubly-linked symbol array for O(L log L) / fast BPE merges.
-        var symbols = normalized.map { String($0) }
+        // Split into initial Unicode scalar UTF-8 symbols (not grapheme clusters) so combining marks
+        // participate in BPE merges identically to SentencePiece C++.
+        var symbols = normalizeToScalarSymbols(text)
+        guard !symbols.isEmpty else { return [] }
         var prev = Array(-1..<(symbols.count - 1))
         var next = Array(1..<symbols.count) + [-1]
         var alive = [Bool](repeating: true, count: symbols.count)
@@ -137,7 +140,7 @@ public struct SentencePieceTokenizer: Sendable {
             let score: Float
             let left: Int
             let right: Int
-            let merged: String
+            let merged: [UInt8]
 
             static func < (lhs: Candidate, rhs: Candidate) -> Bool {
                 if lhs.score != rhs.score { return lhs.score < rhs.score }
@@ -183,7 +186,7 @@ public struct SentencePieceTokenizer: Sendable {
                 if let id = tokenToID[sym] {
                     output.append(id)
                 } else if byteFallback && !byteTokens.isEmpty {
-                    for byte in sym.utf8 {
+                    for byte in sym {
                         output.append(byteTokens[byte] ?? unkID)
                     }
                 } else {
@@ -195,34 +198,50 @@ public struct SentencePieceTokenizer: Sendable {
         return output
     }
 
-    private func normalize(_ text: String) -> String {
-        // SentencePiece replaces ASCII space ' ' (0x20) with metaspace '▁' (U+2581) and optionally prepends '▁'.
-        var result = ""
-        result.reserveCapacity(text.utf8.count + 4)
+    private func normalizeToScalarSymbols(_ text: String) -> [[UInt8]] {
+        // SentencePiece replaces ASCII space ' ' (0x20) with metaspace '▁' (U+2581) and optionally prepends '▁',
+        // operating on individual Unicode scalars rather than extended grapheme clusters.
+        var symbols: [[UInt8]] = []
+        symbols.reserveCapacity(text.unicodeScalars.count + (addDummyPrefix ? 1 : 0))
         if addDummyPrefix {
-            result.append("\u{2581}")
+            symbols.append(Self.metaspaceUTF8)
         }
-        for ch in text {
-            if ch == " " {
-                result.append("\u{2581}")
+        for scalar in text.unicodeScalars {
+            if scalar == " " {
+                symbols.append(Self.metaspaceUTF8)
             } else {
-                result.append(ch)
+                symbols.append(Array(scalar.utf8))
             }
         }
-        return result
+        return symbols
     }
 
-    private static func parseByteToken(_ text: String) -> UInt8? {
-        guard text.count == 6, text.hasPrefix("<0x"), text.hasSuffix(">") else { return nil }
-        let hex = text.dropFirst(3).dropLast(1)
-        return UInt8(hex, radix: 16)
+    private static func parseByteToken(_ bytes: [UInt8]) -> UInt8? {
+        guard bytes.count == 6,
+              bytes[0] == 0x3C, // '<'
+              bytes[1] == 0x30, // '0'
+              bytes[2] == 0x78, // 'x'
+              bytes[5] == 0x3E, // '>'
+              let hi = hexNibble(bytes[3]),
+              let lo = hexNibble(bytes[4])
+        else { return nil }
+        return (hi << 4) | lo
+    }
+
+    private static func hexNibble(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case 0x30...0x39: return byte - 0x30       // '0'...'9'
+        case 0x41...0x46: return byte - 0x41 + 10  // 'A'...'F'
+        case 0x61...0x66: return byte - 0x61 + 10  // 'a'...'f'
+        default: return nil
+        }
     }
 
     // MARK: - Minimal Protobuf Wire Reader
 
     private static func parsePiece(_ data: Data) throws -> Piece {
         var reader = ProtobufReader(data: data)
-        var text = ""
+        var pieceBytes: [UInt8] = []
         var score: Float = 0
         var type = PieceType.normal
         while !reader.isAtEnd {
@@ -232,7 +251,7 @@ public struct SentencePieceTokenizer: Sendable {
             switch (field, wire) {
             case (1, 2):
                 let bytes = try reader.readLengthDelimited()
-                text = String(decoding: bytes, as: UTF8.self)
+                pieceBytes = Array(bytes)
             case (2, 5):
                 score = try reader.readFloat32()
             case (3, 0):
@@ -242,7 +261,7 @@ public struct SentencePieceTokenizer: Sendable {
                 try reader.skip(wireType: wire)
             }
         }
-        return Piece(text: text, score: score, type: type)
+        return Piece(bytes: pieceBytes, score: score, type: type)
     }
 
     private static func parseTrainerSpec(_ data: Data) throws -> (unkID: Int64?, byteFallback: Bool?) {

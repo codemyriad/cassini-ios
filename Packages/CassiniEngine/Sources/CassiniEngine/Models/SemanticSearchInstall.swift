@@ -156,13 +156,13 @@ public final class SemanticSearchInstall: Sendable {
             if error.code == .cancelled {
                 publish(.idle, generation: generation)
             } else {
-                publish(.failed(Self.classify(urlError: error)), generation: generation)
+                publish(.failed(Self.classify(urlError: error, online: online)), generation: generation)
             }
         } catch let error as ModelError {
             if ModelInstaller.isCancellation(error) {
                 publish(.idle, generation: generation)
             } else {
-                publish(.failed(Self.classify(modelError: error)), generation: generation)
+                publish(.failed(Self.classify(modelError: error, online: online)), generation: generation)
             }
         } catch {
             if ModelInstaller.isCancellation(error) {
@@ -173,8 +173,12 @@ public final class SemanticSearchInstall: Sendable {
         }
     }
 
-    public static func classify(urlError: URLError) -> Failure {
-        switch urlError.code {
+    public static func classify(urlError: URLError, online: () -> Bool = { true }) -> Failure {
+        classify(urlErrorCode: urlError.code, online: online)
+    }
+
+    public static func classify(urlErrorCode code: URLError.Code, online: () -> Bool = { true }) -> Failure {
+        switch code {
         case .timedOut:
             return .timedOut
         case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost,
@@ -182,19 +186,21 @@ public final class SemanticSearchInstall: Sendable {
              .dataNotAllowed:
             return .offline
         default:
-            return .failed
+            return online() ? .failed : .offline
         }
     }
 
-    public static func classify(modelError: ModelError) -> Failure {
-        if modelError.message.localizedCaseInsensitiveContains("timed out") {
-            return .timedOut
+    public static func classify(modelError: ModelError, online: () -> Bool = { true }) -> Failure {
+        if let code = modelError.urlErrorCode {
+            return classify(urlErrorCode: code, online: online)
         }
         switch modelError.failure {
         case .download(.noConnection):
             return .offline
         case .space, .download(.notEnoughStorage):
             return .noSpace
+        case .modelDownload:
+            return online() ? .failed : .offline
         default:
             return .failed
         }

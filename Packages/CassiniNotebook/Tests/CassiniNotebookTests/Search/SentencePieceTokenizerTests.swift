@@ -90,4 +90,87 @@ import Testing
         #expect(tokenizer.encodeQuery(hugeQuery) == nil)
         #expect(tokenizer.encodeQuery("   \t\n ") == nil)
     }
+
+    @Test func canonicalEquivalentTokensRetainDistinctIDsAndCombiningMarksSplitByScalar() throws {
+        // Mirrors the pinned EmbeddingGemma 2 SentencePiece vocabulary where canonically equivalent
+        // pieces (e.g. ▁آ = U+0622 vs ▁آ = U+0627 U+0653) have distinct token IDs and BPE operates
+        // on Unicode scalars rather than extended grapheme clusters.
+        let pieces: [(String, Float, Int)] = [
+            ("<pad>", 0, 3),                 // 0
+            ("<eos>", 0, 3),                 // 1
+            ("<bos>", 0, 3),                 // 2
+            ("<unk>", 0, 2),                 // 3
+            ("\u{2581}", -100, 1),           // 4
+            ("\u{0622}", -100, 1),           // 5: precomposed آ
+            ("\u{0627}", -100, 1),           // 6: base ا
+            ("\u{0653}", -100, 1),           // 7: combining madda ٓ
+            ("\u{2581}\u{0622}", -2998, 1),  // 8: ▁آ (precomposed, matches pinned ID 3492)
+            ("\u{2581}\u{0627}", -5000, 1),  // 9: ▁ا (intermediate BPE merge)
+            ("\u{2581}\u{0627}\u{0653}", -19078, 1), // 10: ▁آ (decomposed, matches pinned ID 19572)
+            ("c", -100, 1),                  // 11
+            ("a", -100, 1),                  // 12
+            ("f", -100, 1),                  // 13
+            ("e", -100, 1),                  // 14
+            ("\u{00E9}", -100, 1),           // 15: precomposed é
+            ("\u{0301}", -100, 1),           // 16: combining acute ́
+            ("\u{2581}c", -50, 1),           // 17
+            ("\u{2581}ca", -40, 1),          // 18
+            ("\u{2581}caf", -30, 1),         // 19
+            ("\u{2581}cafe", -20, 1),        // 20: matches pinned ID 24364
+            ("\u{2581}caf\u{00E9}", -10, 1), // 21: matches pinned ID 33443
+        ]
+
+        let tokenizer = try SentencePieceTokenizer(
+            modelProtoData: Self.makeModelProto(pieces: pieces, addDummyPrefix: false)
+        )
+
+        // Exact UTF-8 keys keep canonically equivalent pieces distinct.
+        #expect(tokenizer.encode(" \u{0622}") == [8])
+        #expect(tokenizer.encode(" \u{0627}\u{0653}") == [10])
+
+        // Scalar-based initial symbols allow "▁caf" + "e" -> "▁cafe" before trailing combining acute.
+        #expect(tokenizer.encode(" caf\u{00E9}") == [21])
+        #expect(tokenizer.encode(" cafe\u{0301}") == [20, 16])
+
+        // Space followed by a combining mark still escapes the ASCII space to metaspace '▁'.
+        #expect(tokenizer.encode(" \u{0301}") == [4, 16])
+    }
+
+    @Test func pinnedEmbeddingGemma2TokenizerMatchesGoldenTokenIDsWhenPresent() throws {
+        guard let url = Self.locatePinnedTokenizer() else { return }
+        let tokenizer = try SentencePieceTokenizer(contentsOf: url)
+        #expect(tokenizer.vocabularySize == 262_144)
+
+        // Canonically equivalent Arabic tokens must preserve their distinct pinned IDs (3492 vs 19572).
+        #expect(tokenizer.encode(" \u{0622}") == [3492])
+        #expect(tokenizer.encode(" \u{0627}\u{0653}") == [19572])
+
+        // Precomposed vs decomposed accented Latin must split by scalar so "▁cafe" merges before combining acute.
+        #expect(tokenizer.encode(" caf\u{00E9}") == [33443])
+        #expect(tokenizer.encode(" cafe\u{0301}") == [24364, 238288])
+
+        // Prompted passage and query golden token IDs (BOS=2 ... EOS=1).
+        #expect(tokenizer.encodePassage("hello world") == [2, 3250, 236787, 7293, 1109, 1816, 236787, 29104, 1902, 1])
+        #expect(tokenizer.encodeQuery("budget review") == [2, 8071, 236787, 3927, 1354, 1109, 7609, 236787, 7715, 3540, 1])
+    }
+
+    private static func locatePinnedTokenizer() -> URL? {
+        if let env = ProcessInfo.processInfo.environment["CASSINI_EMBEDDING_TOKENIZER"], !env.isEmpty {
+            let url = URL(fileURLWithPath: env)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Search
+            .deletingLastPathComponent() // CassiniNotebookTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // CassiniNotebook
+            .deletingLastPathComponent() // Packages
+            .deletingLastPathComponent() // repo root
+        let rel = "models/embeddinggemma-2-text-int8/89cef0454bc6e723f9f7fc53df0e2c881ba672fd00d8678c02d677f0b1ebee2c/tokenizer.model"
+        for base in [".tools/ci-models", ".tools/models"] {
+            let candidate = repoRoot.appendingPathComponent(base).appendingPathComponent(rel)
+            if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
+        }
+        return nil
+    }
 }

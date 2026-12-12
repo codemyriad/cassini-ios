@@ -141,4 +141,88 @@ import CassiniNotebook
         await installer.start().value
         #expect(installer.state == .failed(.timedOut))
     }
+
+    @Test func repositoryWrappedTransportErrorsClassifyByPreservedURLErrorCode() async {
+        let dir = TemporaryFolder()
+        defer { dir.remove() }
+
+        // ModelRepository.installModel() wraps transport failures as ModelError(.modelDownload, ..., urlErrorCode: code).
+        // Classification must use urlErrorCode directly (not English diagnostic text).
+        let cases: [(URLError.Code, SemanticSearchInstall.Failure)] = [
+            (.timedOut, .timedOut),
+            (.networkConnectionLost, .offline),
+            (.notConnectedToInternet, .offline),
+            (.cannotFindHost, .offline),
+            (.cannotConnectToHost, .offline),
+            (.dnsLookupFailed, .offline),
+            (.badServerResponse, .failed),
+        ]
+
+        for (code, expected) in cases {
+            let installer = SemanticSearchInstall(
+                root: dir.root,
+                storage: FakeStorage(availableBytes: 10 << 30),
+                online: { true },
+                installAction: { _, _ in
+                    throw ModelError(.modelDownload, "opaque transport diagnostic", urlErrorCode: code)
+                }
+            )
+            await installer.start().value
+            #expect(installer.state == .failed(expected), "Expected \(expected) for wrapped URLError.\(code)")
+        }
+
+        // Wrapped URLError.cancelled is a user cancellation, never a failure.
+        let cancelledInstaller = SemanticSearchInstall(
+            root: dir.root,
+            storage: FakeStorage(availableBytes: 10 << 30),
+            online: { true },
+            installAction: { _, _ in
+                throw ModelError(.modelDownload, "cancelled transport", urlErrorCode: .cancelled)
+            }
+        )
+        await cancelledInstaller.start().value
+        #expect(cancelledInstaller.state == .idle)
+    }
+
+    @Test @MainActor func liveModelRepositoryWrappedTimeoutAndDisconnectClassifyEndToEnd() async {
+        struct ThrowingFetcher: ModelFetching {
+            let error: URLError
+            func fetch(_ model: ModelDescriptor, into directory: URL,
+                       progress: @escaping @Sendable (Int64, Bool) -> Void) async throws {
+                throw error
+            }
+        }
+
+        let cases: [(URLError.Code, SemanticSearchInstall.Failure)] = [
+            (.timedOut, .timedOut),
+            (.networkConnectionLost, .offline),
+            (.notConnectedToInternet, .offline),
+        ]
+
+        for (code, expected) in cases {
+            let dir = TemporaryFolder()
+            let suite = "cassini.semsearch.install.\(UUID().uuidString)"
+            defer {
+                dir.remove()
+                UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            }
+            let consent = SettingsStore(
+                defaults: UserDefaults(suiteName: suite)!,
+                clock: FakeClock(now: Date(timeIntervalSince1970: 42)),
+                defaultLanguage: "en-US"
+            )
+            let repository = ModelRepository(
+                root: dir.root,
+                consent: consent,
+                fetcher: ThrowingFetcher(error: URLError(code))
+            )
+            let installer = SemanticSearchInstall(
+                repository: repository,
+                storage: FakeStorage(availableBytes: 10 << 30),
+                online: { true }
+            )
+            await installer.start().value
+            #expect(installer.state == .failed(expected), "End-to-end ModelRepository wrap for \(code) expected \(expected)")
+        }
+    }
 }

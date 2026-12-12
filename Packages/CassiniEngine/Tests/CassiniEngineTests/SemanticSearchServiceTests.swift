@@ -716,4 +716,148 @@ import Testing
             #expect(betaHits.first?.denseRank == 1)
         }
     }
+
+    @Test func backgroundSuspensionHoldsLeaseUntilForegroundActivationWithoutRestarting() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let targetVec = basisVector(index: 12)
+        let provider = GatedEmbeddingProvider(
+            gateFirstEmbed: true,
+            waitTargetPassages: [
+                "passage number 0 spoken text",
+                "passage number 1 spoken text",
+                "passage number 2 spoken text",
+                "passage number 3 spoken text",
+                "added while backgrounded"
+            ],
+            vectorForText: { _ in targetVec }
+        )
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(cache: cache, embedder: provider)
+
+        let segments = (0..<4).map { i in
+            TranscriptSegment(
+                text: "passage number \(i) spoken text",
+                start: Double(i * 3),
+                end: Double(i * 3 + 2),
+                speakerID: "spk_\(i)"
+            )
+        }
+        let note1 = makeNote(title: "Active", segments: segments)
+        let note2 = makeNote(
+            title: "Queued in background",
+            segments: [TranscriptSegment(text: "added while backgrounded", start: 0, end: 2, speakerID: "spk_9")]
+        )
+
+        // Start background indexing and pause mid-way through the 1st passage embedding.
+        await service.syncNotes([note1])
+        await provider.firstEmbedEntered.wait()
+
+        // Move to background while passage 0 is mid-embed, then release passage 0.
+        let bgTask = Task { await service.enterBackground() }
+        await Task.yield()
+        provider.firstEmbedRelease.open()
+        await bgTask.value
+
+        // Background lease MUST stay held and MUST NOT restart indexing on cancellation cleanup.
+        #expect(await service.isSuspended == true)
+        #expect(provider.embedPassageCalls == 1)
+        #expect(provider.unloadCount >= 1)
+
+        // Subsequent library updates while backgrounded MUST NOT start overlapping inference passes.
+        await service.syncNotes([note1, note2])
+        await service.indexNow([note1, note2])
+        #expect(provider.embedPassageCalls == 1)
+
+        // Foreground activation releases the background lease and completes all pending passages.
+        await service.becameActive()
+        #expect(await service.isSuspended == false)
+        await provider.targetPassagesEmbedded.wait()
+
+        let hits = await service.searchPassages(query: "semantic", notes: [note1, note2])
+        #expect(hits.contains { $0.noteID == note2.id && $0.denseRank != nil })
+    }
+
+    @Test func persistentInferenceFailureStopsAutomaticRetryLoopAndRecoversOnExplicitTrigger() async throws {
+        enum SyntheticInferenceError: Error { case sessionFailed }
+
+        final class FailingEmbeddingProvider: TextEmbeddingProvider, Sendable {
+            struct State: Sendable {
+                var shouldFail = true
+                var embedPassageCalls = 0
+                var unloadCount = 0
+            }
+            private let state = Mutex(State())
+            private let vector: [Int8]
+
+            init(vector: [Int8]) {
+                self.vector = vector
+            }
+
+            var embedPassageCalls: Int { state.withLock { $0.embedPassageCalls } }
+            var unloadCount: Int { state.withLock { $0.unloadCount } }
+            func setShouldFail(_ fail: Bool) { state.withLock { $0.shouldFail = fail } }
+
+            func modelRevision() async -> String? {
+                "89cef0454bc6e723f9f7fc53df0e2c881ba672fd00d8678c02d677f0b1ebee2c"
+            }
+
+            func passageTokenCount(_ passage: String) async -> Int {
+                2 + 8 + passage.split(separator: " ").count
+            }
+
+            func embedPassage(_ passage: String) async throws -> [Int8]? {
+                let fail = state.withLock { s -> Bool in
+                    s.embedPassageCalls += 1
+                    return s.shouldFail
+                }
+                if fail { throw SyntheticInferenceError.sessionFailed }
+                return vector
+            }
+
+            func embedQuery(_ query: String) async throws -> [Int8]? {
+                let fail = state.withLock { $0.shouldFail }
+                if fail { throw SyntheticInferenceError.sessionFailed }
+                return vector
+            }
+
+            func unload() async {
+                state.withLock { $0.unloadCount += 1 }
+            }
+        }
+
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let matchVec = basisVector(index: 13)
+        let provider = FailingEmbeddingProvider(vector: matchVec)
+        let cache = try SemanticSearchCache(directory: dir)
+        let service = SemanticSearchService(cache: cache, embedder: provider)
+
+        let note = makeNote(
+            title: "Resilient",
+            segments: [TranscriptSegment(text: "persistent inference failure", start: 0, end: 2, speakerID: "spk_1")]
+        )
+
+        // Persistent inference error must unload, stop retrying the failed generation, and let indexNow return promptly.
+        await service.indexNow([note])
+        #expect(provider.embedPassageCalls == 1)
+        #expect(provider.unloadCount >= 1)
+
+        // Lexical search remains available while dense indexing is halted after failure.
+        let lexHits = await service.searchPassages(query: "persistent", notes: [note])
+        #expect(lexHits.map(\.noteID) == [note.id])
+        #expect(lexHits[0].lexicalRank == 1)
+        #expect(lexHits[0].denseRank == nil)
+
+        // Explicit recovery resumes indexing once the provider is healthy again.
+        provider.setShouldFail(false)
+        await service.retryIndexing()
+        await service.indexNow([note])
+        #expect(provider.embedPassageCalls == 2)
+        let denseHits = await service.searchPassages(query: "semantic", notes: [note])
+        #expect(denseHits.map(\.noteID) == [note.id])
+        #expect(denseHits[0].denseRank == 1)
+    }
 }

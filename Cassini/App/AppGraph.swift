@@ -79,7 +79,8 @@ import CassiniWhistle
                     thermalState: { ProcessInfo.processInfo.thermalState },
                     availableMemory: TranscriptionJob.availableMemory,
                     physicalMemory: { ProcessInfo.processInfo.physicalMemory },
-                    isMemoryWarningActive: { warningFlag.isActive }
+                    isMemoryWarningActive: { warningFlag.isActive },
+                    isBackgrounded: { !activeFlag.isActive }
                 )
             )
         }
@@ -408,7 +409,16 @@ import CassiniWhistle
         appActiveFlag.set(true)
         memoryWarningFlag.set(false)
         precomputer?.wake()
-        if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
+        if let semanticSearch {
+            let activeFlag = appActiveFlag
+            Task {
+                if activeFlag.isActive {
+                    await semanticSearch.becameActive()
+                } else {
+                    await semanticSearch.enterBackground()
+                }
+            }
+        }
         libraryScreen.clockChanged()
         return Task { [noticeCenter, processing, platform = environment.platform] in
             await noticeCenter.refresh()
@@ -420,7 +430,16 @@ import CassiniWhistle
     func enterBackground() {
         appActiveFlag.set(false)
         if let precomputer { Task { await precomputer.preempt() } }
-        if let semanticSearch { Task { await semanticSearch.preempt() } }
+        if let semanticSearch {
+            let activeFlag = appActiveFlag
+            Task {
+                if !activeFlag.isActive {
+                    await semanticSearch.enterBackground()
+                } else {
+                    await semanticSearch.becameActive()
+                }
+            }
+        }
         let token = environment.background.begin(title: String(localized: "Saving your recordings", table: "Recording"), onExpire: {})
         playback.savePosition()
         Task { [playback, library, background = environment.background] in

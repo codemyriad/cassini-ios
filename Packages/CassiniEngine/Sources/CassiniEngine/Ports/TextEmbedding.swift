@@ -30,6 +30,7 @@ public protocol TextEmbeddingProvider: Sendable {
 public struct SemanticIndexPressure: Sendable {
     public enum SuspendReason: Hashable, Sendable {
         case preemptedForAudioWork
+        case backgrounded
         case thermal
         case lowMemoryHeadroom
         case physicalMemoryFloor
@@ -45,21 +46,25 @@ public struct SemanticIndexPressure: Sendable {
     public var availableMemory: @Sendable () -> Int64?
     public var physicalMemory: @Sendable () -> UInt64
     public var isMemoryWarningActive: @Sendable () -> Bool
+    public var isBackgrounded: @Sendable () -> Bool
 
     public init(
         thermalState: @escaping @Sendable () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState },
         availableMemory: @escaping @Sendable () -> Int64? = { nil },
         physicalMemory: @escaping @Sendable () -> UInt64 = { ProcessInfo.processInfo.physicalMemory },
-        isMemoryWarningActive: @escaping @Sendable () -> Bool = { false }
+        isMemoryWarningActive: @escaping @Sendable () -> Bool = { false },
+        isBackgrounded: @escaping @Sendable () -> Bool = { false }
     ) {
         self.thermalState = thermalState
         self.availableMemory = availableMemory
         self.physicalMemory = physicalMemory
         self.isMemoryWarningActive = isMemoryWarningActive
+        self.isBackgrounded = isBackgrounded
     }
 
-    public func suspendReason(preempted: Bool) -> SuspendReason? {
+    public func suspendReason(preempted: Bool, backgrounded: Bool = false) -> SuspendReason? {
         if preempted { return .preemptedForAudioWork }
+        if backgrounded || isBackgrounded() { return .backgrounded }
         if isMemoryWarningActive() { return .memoryWarning }
         if thermalState().rawValue >= ProcessInfo.ThermalState.serious.rawValue { return .thermal }
         if physicalMemory() < Self.minimumPhysicalMemoryBytes { return .physicalMemoryFloor }

@@ -72,10 +72,16 @@ public actor SemanticSearchService {
     private var notesGeneration: UInt64 = 0
     /// Highest `notesGeneration` completely indexed (or skipped because model is unavailable).
     private var completedGeneration: UInt64 = 0
-    /// Active preemption leases (ASR / diarization). While > 0, embedding inference is suspended and unloaded.
+    /// Highest `notesGeneration` that aborted due to a non-cancellation inference/session failure.
+    /// Prevents automatic tight-loop retries of the same failing generation until newer work or an explicit recovery trigger arrives.
+    private var failedGeneration: UInt64 = 0
+    /// Active preemption leases (ASR / diarization / model removal). While > 0, embedding inference is suspended and unloaded.
     private var preemptionDepth = 0
-    /// Running background indexing task, if any.
+    /// Background suspension lease held from `enterBackground()` until `becameActive()`.
+    private var isBackgroundSuspended = false
+    /// Running background indexing task, if any, paired with its monotonic handle generation.
     private var indexingTask: Task<Void, Never>?
+    private var indexingTaskGeneration: UInt64 = 0
     /// Whether queued work should resume once pressure or preemption clears.
     private var hasPendingWork = false
 
@@ -90,7 +96,7 @@ public actor SemanticSearchService {
     }
 
     public var isSuspended: Bool {
-        pressure.suspendReason(preempted: preemptionDepth > 0) != nil
+        pressure.suspendReason(preempted: preemptionDepth > 0, backgrounded: isBackgroundSuspended) != nil
     }
 
     // MARK: - Query API (`search_passages`)
@@ -262,7 +268,7 @@ public actor SemanticSearchService {
         startIndexingIfAllowed()
         while let task = indexingTask {
             await task.value
-            if isSuspended || completedGeneration >= target { break }
+            if isSuspended || completedGeneration >= target || failedGeneration >= target { break }
             if hasPendingWork { startIndexingIfAllowed() }
         }
     }
@@ -276,10 +282,7 @@ public actor SemanticSearchService {
     /// Preempts background embedding work and releases the ONNX Runtime session before ASR or diarization starts.
     public func beginPreemption() async {
         preemptionDepth += 1
-        indexingTask?.cancel()
-        await indexingTask?.value
-        indexingTask = nil
-        await embedder.unload()
+        await cancelIndexingTaskAndUnload()
     }
 
     /// Ends an ASR/diarization preemption lease and resumes queued indexing if pressure has cleared.
@@ -290,58 +293,82 @@ public actor SemanticSearchService {
         }
     }
 
-    /// Convenience one-shot preemption (cancels current work and releases session memory immediately).
-    public func preempt() async {
-        indexingTask?.cancel()
-        await indexingTask?.value
-        indexingTask = nil
-        await embedder.unload()
+    /// Suspends background indexing when the app moves to the background, holding a background suspension lease
+    /// until `becameActive()` is called. Cancels any in-flight indexing task and unloads the embedding session.
+    public func enterBackground() async {
+        isBackgroundSuspended = true
+        await cancelIndexingTaskAndUnload()
     }
 
-    /// Called when thermal state or memory pressure changes. Suspends & unloads under pressure, or resumes once clear.
-    public func pressureChanged() async {
+    /// Releases the background suspension lease when the app becomes active and resumes queued indexing
+    /// if no other suspension or pressure condition is active.
+    public func becameActive() async {
+        isBackgroundSuspended = false
         if isSuspended {
-            indexingTask?.cancel()
-            await indexingTask?.value
-            indexingTask = nil
-            await embedder.unload()
+            await cancelIndexingTaskAndUnload()
         } else if hasPendingWork {
             startIndexingIfAllowed()
         }
     }
 
-    /// Called when the semantic search model becomes available (e.g. after download completes in Settings).
-    /// Schedules background indexing over the latest known notes snapshot.
-    public func modelAvailabilityChanged() {
+    /// Called when thermal state or memory pressure changes. Suspends & unloads under pressure, or resumes once clear.
+    public func pressureChanged() async {
+        if isSuspended {
+            await cancelIndexingTaskAndUnload()
+        } else if hasPendingWork {
+            startIndexingIfAllowed()
+        }
+    }
+
+    /// Explicit recovery trigger after an inference/session failure or when the model becomes available.
+    public func retryIndexing() {
         guard !latestNotes.isEmpty else { return }
         notesGeneration &+= 1
         hasPendingWork = true
         startIndexingIfAllowed()
     }
 
+    /// Called when the semantic search model becomes available (e.g. after download completes in Settings).
+    /// Schedules background indexing over the latest known notes snapshot.
+    public func modelAvailabilityChanged() {
+        retryIndexing()
+    }
+
     /// Called after the semantic search model has been removed from disk. Unloads any live session and clears
     /// in-memory vectors so subsequent queries fall back cleanly to lexical search.
     public func modelRemoved() async {
-        indexingTask?.cancel()
-        await indexingTask?.value
-        indexingTask = nil
         hasPendingWork = false
+        await cancelIndexingTaskAndUnload()
         memoryCache.removeAll()
-        await embedder.unload()
     }
 
     // MARK: - Internals
 
+    private func cancelIndexingTaskAndUnload() async {
+        if let task = indexingTask {
+            let gen = indexingTaskGeneration
+            task.cancel()
+            await task.value
+            if indexingTaskGeneration == gen {
+                indexingTask = nil
+            }
+        }
+        await embedder.unload()
+    }
+
     private func startIndexingIfAllowed() {
         guard !isSuspended, indexingTask == nil else { return }
+        indexingTaskGeneration &+= 1
+        let taskGen = indexingTaskGeneration
         indexingTask = Task { [weak self] in
             guard let self else { return }
             await self.runIndexingPass()
-            await self.clearIndexingTask()
+            await self.clearIndexingTask(generation: taskGen)
         }
     }
 
-    private func clearIndexingTask() {
+    private func clearIndexingTask(generation: UInt64) {
+        guard indexingTaskGeneration == generation else { return }
         indexingTask = nil
         if hasPendingWork, !isSuspended {
             startIndexingIfAllowed()
@@ -421,6 +448,13 @@ public actor SemanticSearchService {
                         }
                     } catch {
                         await embedder.unload()
+                        if error is CancellationError || Task.isCancelled || isSuspended {
+                            return
+                        }
+                        failedGeneration = targetGeneration
+                        if notesGeneration == targetGeneration {
+                            hasPendingWork = false
+                        }
                         return
                     }
                 }
