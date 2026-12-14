@@ -1,11 +1,11 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "ef7768f8639fa3de77f60566e7087e0fe2cea95a",
+  "commit": "692d5b63d3d0b105f27ead6674ea200f6835f216",
   "sha256": {
     "contract/LIBRARY-RULES.md": "1525db1ac89d2bf4cbe6ca8c1d2bf8d912bed4011b827ab2bda832c4a18465ea",
-    "contract/STATUS-BADGES.md": "2b2d908749c17ce74c57847dbdaf6905323763cbff62a1c68572f3edf02fe39a",
-    "strings/GLOSSARY.md": "0459b34a40734cdf03c1809afd944a8488a80d3a99ee9309d2319bc3f6b6b6f2",
-    "strings/strings.json": "1e8d38a27af29b0df245be27e165e2b6694020a09722dd53fcde7829b5296b47",
+    "contract/STATUS-BADGES.md": "4fa63cd92c86fe552dc06f629359c38366176d998df6148dc5f779663db04a07",
+    "strings/GLOSSARY.md": "da3d765b97a98723329ae41b9df33527a5af852e1718bcd589e48b754afa7167",
+    "strings/strings.json": "05ea3d1974f72105c636789bf2982b3a635aa88dfcb57e9cc26f2921906478e7",
     "vectors/format/README.md": "5553164d7879240803eb43aea7772ad45bb2698afdffc5d5ce929ea0ac2cc8bd",
     "vectors/format/format-vectors.json": "e418d48c7e551a90756699f42e939c7dd918f444deb302e4410af312afc32279",
     "vectors/library-vectors/README.md": "010610a30ae6604b9030217899288e902319ce55c8ec7cdb62999309d270812e",
@@ -33,8 +33,8 @@
     "vectors/library-vectors/expected/t8-silent-per-source.json": "87e2d5b35a7eb25181830289d8b8029a17c3fab877f100949a96dabe41a7770d",
     "vectors/states/README.md": "e2540837d041af896fb22f2f9ab623d4c85f3db0e2903d4feede806f05271fb1",
     "vectors/states/states-vectors.json": "2b946da58459452cb9fd17cacef58a3f10585a69142796cdd693e2f90fd9f497",
-    "vectors/states/test_contract.py": "fa09c5fe60a1cf00db52f63ca3094d74e6c2e5828b15d316acf74994c9329240",
-    "vectors/states/verify.py": "81559ba2af4d5ae074feee11fdcb6ee122ce06f4366c01affa5754cc05500965",
+    "vectors/states/test_contract.py": "09ecd48b1b220c9b0630c112f6c52bfc532997f6550d26161f06a376048d5628",
+    "vectors/states/verify.py": "bf55ef8a05793d638e6a25f195b4e0167ced73bbb330636811008650e44b481a",
     "brand/tokens.json": "9d3d10d88db5d86d18a1cd099df36ca1c00234344fa383d28283992b734c6358"
   }
 }

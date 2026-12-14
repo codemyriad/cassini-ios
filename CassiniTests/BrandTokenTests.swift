@@ -98,7 +98,7 @@ import CassiniNotebook
         let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: pinURL))
         #expect(pin.repository == "https://github.com/codemyriad/cassini-ux")
         #expect(pin.path == "brand/tokens.json")
-        #expect(pin.commit == "5e0c34e0f1bb390298dabdf4eedc494e933fd329")
+        #expect(pin.commit == "692d5b63d3d0b105f27ead6674ea200f6835f216")
         #expect(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == pin.sha256)
         let markURL = try #require(bundle.url(forResource: "saturn-nav", withExtension: "svg"))
         let mark = try Data(contentsOf: markURL)

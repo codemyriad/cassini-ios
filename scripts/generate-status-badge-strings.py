@@ -33,8 +33,7 @@ def render(root=ROOT):
             or shared.get('vendored_path') != (SOURCE / 'strings/strings.json').as_posix()):
         raise ValueError('Global shared-string pin differs from the vendored catalog pin')
     catalog = json.loads((folder / 'strings/strings.json').read_text())
-    selected = [entry for entry in catalog['entries'] if entry['id'].startswith(('states.badge.', 'states.phone.'))
-                or entry['id'] in {'meeting.interruptedAt', 'format.previewSubtitle.received', 'format.previewSubtitle.importedOtherDevice'}]
+    selected = [entry for entry in catalog['entries'] if entry['id'] in IDS]
     if {entry['id'] for entry in selected} != IDS or len(selected) != len(IDS):
         raise ValueError('Unexpected W0.4 catalog IDs')
     strings = {}

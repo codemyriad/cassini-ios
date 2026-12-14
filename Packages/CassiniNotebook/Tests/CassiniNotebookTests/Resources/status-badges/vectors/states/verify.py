@@ -66,12 +66,14 @@ def verify():
     entry=states['entryVectors'][0]
     assert entry['scope']=='import-entry' and entry['fields']=={'importing':True}
     assert entry['badge']==dict(kind='importing',text=catalog['states.badge.importing']['en'],tint='neutral',glyph='spinner')
-    expected={'recording':'Recording {liveBadge}','importing':'Importing…','saving':'Saving…','transcribing':'Transcribing · {n} min','needsAttention':'Needs attention','interrupted':'Interrupted','received':'Imported','transcribing.noEta':'Transcribing…','transcribing.underMinute':'Transcribing, less than a minute left'}
+    expected={'recording':'Recording {liveBadge}','importing':'Importing…','saving':'Saving…','transcribing':'Transcribing · {n} min','needsAttention':'Needs attention','interrupted':'Interrupted','received':'Imported','transcribing.noEta':'Transcribing…','transcribing.underMinute':'Transcribing, less than a minute left','resuming':'Resuming · {n} min','resuming.noEta':'Resuming…','resuming.underMinute':'Resuming, less than a minute left'}
     for key,text in expected.items():
         e=_check_catalog_entry(catalog,'states.badge.'+key,text)
         if key.startswith('transcribing.'):
             assert 'PROVISIONAL, pending Alex' in e['note'],key
     assert catalog['states.badge.transcribing']['plural']=={'one':'Transcribing · 1 min','other':'Transcribing · {n} min'}
+    assert catalog['states.badge.resuming']['plural']=={'one':'Resuming · 1 min','other':'Resuming · {n} min'}
+    _check_catalog_entry(catalog,'common.resume','Resume')
     assert catalog['meeting.interruptedAt']['en']=='Interrupted at {position}'
 
     phone_expected={

@@ -1,6 +1,6 @@
 # iOS token usage
 
-Pinned source: cassini-ux 5e0c34e0f1bb390298dabdf4eedc494e933fd329, version2026-11-12.3.
+Pinned source: cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, version2026-11-12.3.
 All53 token roles and the separate decided derived `card-rest` are generated and tested in both appearances.
 
 The desktop roles `sidebar`, `sidebar-mac`, `field` and `field-line` are unused on iOS/iPadOS. They remain in the generated table and sync test by name; iOS retains its native navigation chrome. No wildcard exemption applies.
