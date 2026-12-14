@@ -1,4 +1,4 @@
-// Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954; do not edit.
+// Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216; do not edit.
 import Foundation
 import CassiniNotebook
 

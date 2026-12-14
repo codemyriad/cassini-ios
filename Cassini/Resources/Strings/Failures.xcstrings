@@ -1122,7 +1122,7 @@
       }
     },
     "This meeting’s details are not supported or are damaged. Its files have been kept.": {
-      "comment": "Generated from cassini-ux ef7768f8639fa3de77f60566e7087e0fe2cea95a, ios.failure.meetingDetails.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, ios.failure.meetingDetails.",
       "extractionState": "manual",
       "localizations": {
         "en": {

@@ -1,8 +1,8 @@
 # Shared string source
 
-The current global shared catalog pin (updated in D-1293 / D116) is `codemyriad/cassini-ux`
-`ef7768f8639fa3de77f60566e7087e0fe2cea95a`, `strings/strings.json`, SHA-256
-`1e8d38a27af29b0df245be27e165e2b6694020a09722dd53fcde7829b5296b47`.
+The current global shared catalog pin (updated in D-1470) is `codemyriad/cassini-ux`
+`692d5b63d3d0b105f27ead6674ea200f6835f216`, `strings/strings.json`, SHA-256
+`05ea3d1974f72105c636789bf2982b3a635aa88dfcb57e9cc26f2921906478e7`.
 `contracts/shared-strings/UPSTREAM.json` is the global source pin and points to the complete, byte-identical catalog in
 `Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/strings/strings.json`; `contracts/wave5-strings/UPSTREAM.json`
 and the resource bundle pin use the same commit and hash. The generators reject disagreement between them.

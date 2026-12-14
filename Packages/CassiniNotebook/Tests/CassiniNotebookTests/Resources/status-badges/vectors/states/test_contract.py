@@ -26,6 +26,7 @@ class ContractChecks(unittest.TestCase):
             ('stale ETA','vectors/format/format-vectors.json',lambda d:d['eta'][2].update(out='Transcribing, about 4 minutes left')),
             ('lost placeholder','strings/strings.json',lambda d:catalog_entry(d,'states.badge.recording')['l10n']['fr'].update(text='Enregistrement')),
             ('lost plural count','strings/strings.json',lambda d:catalog_entry(d,'states.badge.transcribing')['l10n']['it']['plural'].update(other='In trascrizione')),
+            ('resuming badge plural drift','strings/strings.json',lambda d:catalog_entry(d,'states.badge.resuming')['l10n']['es']['plural'].update(other='Reanudando')),
             ('undecided fallback rewrite','strings/strings.json',lambda d:catalog_entry(d,'states.badge.transcribing.noEta').update(en='Transcribing · soon')),
             ('phone badge placeholder drift','strings/strings.json',lambda d:catalog_entry(d,'states.phone.pausedAt')['l10n']['es'].update(text='En pausa')),
             ('phone speaker pill plural drift','strings/strings.json',lambda d:catalog_entry(d,'phone.row.speakerCount')['plural'].update(one='{n} speaker')),

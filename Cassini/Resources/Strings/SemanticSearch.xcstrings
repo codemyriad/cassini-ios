@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "models.semanticSearch.description.short": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.description.short.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.description.short.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "models.semanticSearch.downloadFailed": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.downloadFailed.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.downloadFailed.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "models.semanticSearch.downloadNoSpace": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.downloadNoSpace.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.downloadNoSpace.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128,7 +128,7 @@
       }
     },
     "models.semanticSearch.downloadOffline": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.downloadOffline.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.downloadOffline.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -170,7 +170,7 @@
       }
     },
     "models.semanticSearch.downloadTimedOut": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.downloadTimedOut.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.downloadTimedOut.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -212,7 +212,7 @@
       }
     },
     "models.semanticSearch.name": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.name.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.name.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -254,7 +254,7 @@
       }
     },
     "models.semanticSearch.removeFailed": {
-      "comment": "Generated from cassini-ux cb8422f96da0fe3aef73f1a3ac3976af9deaf954, models.semanticSearch.removeFailed.",
+      "comment": "Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216, models.semanticSearch.removeFailed.",
       "extractionState": "manual",
       "localizations": {
         "en": {

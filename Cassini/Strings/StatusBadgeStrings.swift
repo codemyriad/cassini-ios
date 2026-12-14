@@ -1,4 +1,4 @@
-// Generated from cassini-ux ef7768f8639fa3de77f60566e7087e0fe2cea95a; do not edit.
+// Generated from cassini-ux 692d5b63d3d0b105f27ead6674ea200f6835f216; do not edit.
 import Foundation
 
 /// Literal call sites keep Xcode extraction and the compiled catalog in agreement.

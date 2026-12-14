@@ -1,7 +1,7 @@
 import Foundation
 import CassiniNotebook
 
-/// Port for local text embedding inference (`embeddinggemma-2-text-q4` on iOS; `contract/SEMANTIC-SEARCH.md`).
+/// Port for local text embedding inference (`embeddinggemma-2-text-int8`, D119.1; `contract/SEMANTIC-SEARCH.md`).
 ///
 /// Implementations run batch-size-1 inference off the UI thread, quantize 768d float32 outputs into 256d MRL
 /// signed `Int8` vectors (`SemanticVectorMath.quantize`), and release native session memory immediately on `unload()`.
@@ -39,7 +39,7 @@ public struct SemanticIndexPressure: Sendable {
 
     /// D75.1 3 GB iOS device class floor (same threshold as `PrecomputePressure.minimumPhysicalMemoryBytes`).
     public static let minimumPhysicalMemoryBytes: UInt64 = 2 << 30
-    /// Minimum available memory headroom before loading the ~0.19–0.30 GB q4 embedding session.
+    /// Minimum available memory headroom before loading the ~0.35–0.45 GB int8 embedding session (D119.1).
     public static let minimumAvailableMemoryBytes: Int64 = 384 << 20
 
     public var thermalState: @Sendable () -> ProcessInfo.ThermalState
