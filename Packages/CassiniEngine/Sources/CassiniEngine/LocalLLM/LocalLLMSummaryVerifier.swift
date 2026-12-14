@@ -339,17 +339,18 @@ public enum LocalLLMSummaryHarness {
 
         var working = compiled
         if counter(working.text) > safeBudget {
-            let trimmed = LocalLLMSummaryPrompt.trimToTokenBudget(
+            let recompressed = try LocalLLMTranscriptCompressor.compressPreservingDecisions(
                 working.text,
-                maxTokens: safeBudget,
-                countTokens: counter
+                tokenBudget: safeBudget,
+                countTokens: counter,
+                language: working.language
             )
             working = CompiledTranscript(
-                text: trimmed,
+                text: recompressed,
                 speakers: working.speakers,
                 language: working.language,
                 languageName: working.languageName,
-                estimatedTokens: counter(trimmed),
+                estimatedTokens: counter(recompressed),
                 compressed: true,
                 originalEstimatedTokens: working.originalEstimatedTokens
             )

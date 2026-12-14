@@ -105,4 +105,5 @@ public extension LocalLLMBackend {
 /// Errors thrown by the local LLM summary and title harness.
 public enum LocalLLMHarnessError: Error, Equatable, Sendable {
     case insufficientContextBudget(ctxSize: Int, requiredTokens: Int)
+    case protectedContentExceedsBudget(estimatedTokens: Int, tokenBudget: Int)
 }

@@ -364,13 +364,18 @@ public enum LocalLLMSummaryPrompt {
             )
         }
 
-        let trimmed = trimToTokenBudget(cleaned, maxTokens: safeBudget, countTokens: counter)
+        let finalText = try LocalLLMTranscriptCompressor.compressPreservingDecisions(
+            cleaned,
+            tokenBudget: safeBudget,
+            countTokens: counter,
+            language: lang
+        )
         return CompiledTranscript(
-            text: trimmed,
+            text: finalText,
             speakers: speakers,
             language: lang,
             languageName: langName,
-            estimatedTokens: counter(trimmed),
+            estimatedTokens: counter(finalText),
             compressed: true,
             originalEstimatedTokens: origTokens
         )
@@ -413,7 +418,12 @@ public enum LocalLLMSummaryPrompt {
             )
         }
 
-        let sourceText = trimToTokenBudget(compiled.text, maxTokens: availableTokens, countTokens: counter)
+        let sourceText = try LocalLLMTranscriptCompressor.compressPreservingDecisions(
+            compiled.text,
+            tokenBudget: availableTokens,
+            countTokens: counter,
+            language: compiled.language
+        )
         let remainingForDraft = availableTokens - counter(sourceText)
         let draftBudget = remainingForDraft >= 64 ? min(1500, remainingForDraft) : 0
         let boundedDraft = draftBudget > 0

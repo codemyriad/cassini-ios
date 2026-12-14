@@ -189,7 +189,7 @@ public enum LocalLLMTitleEngine {
         let remaining = max(0, budget - used)
 
         func isSubstantive(_ idx: Int) -> Bool {
-            turns[idx].text.split(whereSeparator: \.isWhitespace).count >= 4
+            isSubstantiveTurn(turns[idx].text)
         }
 
         // Opening (30%)
@@ -197,7 +197,9 @@ public enum LocalLLMTitleEngine {
         var opening: [Int] = []
         var spent = 0
         for i in 0..<min(turns.count, 12) where isSubstantive(i) {
-            let c = sketchCost(formatTurn(turns[i].speaker, clip(turns[i].text, budget: perTurn)) + "\n")
+            let clipped = clip(turns[i].text, budget: perTurn)
+            guard !clipped.isEmpty else { continue }
+            let c = sketchCost(formatTurn(turns[i].speaker, clipped) + "\n")
             if spent + c > openingBudget { break }
             opening.append(i)
             spent += c
@@ -212,7 +214,9 @@ public enum LocalLLMTitleEngine {
             let lower = max(floor + 1, turns.count - 12)
             if lower < turns.count {
                 for i in stride(from: turns.count - 1, through: lower, by: -1) where isSubstantive(i) {
-                    let c = sketchCost(formatTurn(turns[i].speaker, clip(turns[i].text, budget: perTurn)) + "\n")
+                    let clipped = clip(turns[i].text, budget: perTurn)
+                    guard !clipped.isEmpty else { continue }
+                    let c = sketchCost(formatTurn(turns[i].speaker, clipped) + "\n")
                     if spent + c > closingBudget { break }
                     closing.append(i)
                     spent += c
@@ -263,12 +267,16 @@ public enum LocalLLMTitleEngine {
 
         var chosenOpen: [String] = []
         for i in opening {
-            let line = formatTurn(turns[i].speaker, clip(turns[i].text, budget: perTurn))
+            let clipped = clip(turns[i].text, budget: perTurn)
+            guard !clipped.isEmpty else { continue }
+            let line = formatTurn(turns[i].speaker, clipped)
             if take(line) { chosenOpen.append(line) }
         }
         var chosenClose: [String] = []
         for i in closing {
-            let line = formatTurn(turns[i].speaker, clip(turns[i].text, budget: perTurn))
+            let clipped = clip(turns[i].text, budget: perTurn)
+            guard !clipped.isEmpty else { continue }
+            let line = formatTurn(turns[i].speaker, clipped)
             if take(line) { chosenClose.append(line) }
         }
 
@@ -285,7 +293,9 @@ public enum LocalLLMTitleEngine {
                     continue
                 }
             }
-            let line = formatTurn(turns[entry.index].speaker, clip(turns[entry.index].text, budget: perTurn))
+            let clipped = clip(turns[entry.index].text, budget: perTurn)
+            guard !clipped.isEmpty else { continue }
+            let line = formatTurn(turns[entry.index].speaker, clipped)
             if take(line) {
                 picked.append((entry.index, line))
                 covered.formUnion(distinct)
@@ -293,12 +303,17 @@ public enum LocalLLMTitleEngine {
         }
         for idx in repeats {
             if budget - used < 12 { break }
-            let line = formatTurn(turns[idx].speaker, clip(turns[idx].text, budget: perTurn))
+            let clipped = clip(turns[idx].text, budget: perTurn)
+            guard !clipped.isEmpty else { continue }
+            let line = formatTurn(turns[idx].speaker, clipped)
             if take(line) { picked.append((idx, line)) }
         }
         picked.sort { $0.index < $1.index }
 
         func assemble() -> String {
+            guard !chosenOpen.isEmpty || !picked.isEmpty || !chosenClose.isEmpty else {
+                return ""
+            }
             var out = rosterLines
             let sections: [(String, [String])] = [
                 ("Opening:", chosenOpen),
@@ -535,6 +550,9 @@ public enum LocalLLMTitleEngine {
         }
         let totalOut = 96
         let sketch = buildTitleSketch(transcript: compiled.text)
+        guard !sketch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return ("", 0)
+        }
         let targetLang = LocalLLMSummaryPrompt.languageName(for: compiled.language)
             ?? LocalLLMSummaryPrompt.languageName(for: LocalLLMSummaryPrompt.detectLanguage(from: sketch))
             ?? "the main language of the transcript"
@@ -545,6 +563,9 @@ public enum LocalLLMTitleEngine {
             throw LocalLLMHarnessError.insufficientContextBudget(ctxSize: ctxSize, requiredTokens: totalOut + fixedTokens)
         }
         let boundedSketch = LocalLLMSummaryPrompt.trimToTokenBudget(sketch, maxTokens: avail, countTokens: counter)
+        guard !boundedSketch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return ("", 0)
+        }
         let messages = [
             LocalLLMChatMessage(role: .system, content: instantTitleSystemPrompt),
             LocalLLMChatMessage(role: .user, content: "Transcript sketch:\n\(boundedSketch)\n\nTitle language: \(targetLang)"),
@@ -773,7 +794,77 @@ public enum LocalLLMTitleEngine {
         return max(1, byteTerm, wordTerm)
     }
 
+    private static func isUnspacedCJKScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (0x3040...0x30FF).contains(v)
+            || (0x3400...0x4DBF).contains(v)
+            || (0x4E00...0x9FFF).contains(v)
+            || v == 0x30FC
+    }
+
+    private static func isHanScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (0x3400...0x4DBF).contains(v) || (0x4E00...0x9FFF).contains(v)
+    }
+
+    private static func isKatakanaScalar(_ scalar: Unicode.Scalar) -> Bool {
+        let v = scalar.value
+        return (0x30A0...0x30FF).contains(v) || v == 0x30FC
+    }
+
+    private static func isHiraganaScalar(_ scalar: Unicode.Scalar) -> Bool {
+        (0x3040...0x309F).contains(scalar.value)
+    }
+
+    private static func turnUnitCount(_ text: String) -> Int {
+        var nonCJKWords = 0
+        var cjkChars = 0
+        var inNonCJKWord = false
+        for scalar in text.unicodeScalars {
+            if isUnspacedCJKScalar(scalar) {
+                if inNonCJKWord {
+                    nonCJKWords += 1
+                    inNonCJKWord = false
+                }
+                cjkChars += 1
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                inNonCJKWord = true
+            } else if inNonCJKWord {
+                nonCJKWords += 1
+                inNonCJKWord = false
+            }
+        }
+        if inNonCJKWord { nonCJKWords += 1 }
+        return nonCJKWords + (cjkChars + 1) / 2
+    }
+
+    private static func isSubstantiveTurn(_ text: String) -> Bool {
+        if text.split(whereSeparator: \.isWhitespace).count >= 4 {
+            return true
+        }
+        var nonCJKWords = 0
+        var cjkChars = 0
+        var inNonCJKWord = false
+        for scalar in text.unicodeScalars {
+            if isUnspacedCJKScalar(scalar) {
+                if inNonCJKWord {
+                    nonCJKWords += 1
+                    inNonCJKWord = false
+                }
+                cjkChars += 1
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                inNonCJKWord = true
+            } else if inNonCJKWord {
+                nonCJKWords += 1
+                inNonCJKWord = false
+            }
+        }
+        if inNonCJKWord { nonCJKWords += 1 }
+        return (nonCJKWords * 2 + cjkChars) >= 8
+    }
+
     private static func clip(_ text: String, budget: Int) -> String {
+        guard budget > 0 else { return "" }
         if sketchCost(text) <= budget { return text }
         var out: [Substring] = []
         var nbytes = 0
@@ -785,8 +876,35 @@ public enum LocalLLMTitleEngine {
             out.append(word)
             nbytes += extra
         }
-        guard !out.isEmpty else { return "" }
-        return out.joined(separator: " ") + " …"
+        if !out.isEmpty {
+            return out.joined(separator: " ") + " …"
+        }
+
+        // Script-aware character-level clipping for unspaced CJK or long single-token text.
+        let ellipsis = "…"
+        var prefix = ""
+        var lastPunctEnd: String.Index?
+        let breakPunct: Set<Character> = ["。", "！", "？", "、", "，", "；", ".", "!", "?", ",", ";"]
+        for ch in text {
+            let candidate = prefix + String(ch) + ellipsis
+            if sketchCost(candidate) > budget { break }
+            prefix.append(ch)
+            if breakPunct.contains(ch) {
+                lastPunctEnd = prefix.endIndex
+            }
+        }
+        guard !prefix.isEmpty else { return "" }
+        if let punctEnd = lastPunctEnd {
+            let dist = prefix.distance(from: prefix.startIndex, to: punctEnd)
+            if dist * 10 >= prefix.count * 7 {
+                let sliced = String(prefix[..<punctEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sliced.isEmpty {
+                    return sliced + ellipsis
+                }
+            }
+        }
+        let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "" : trimmed + ellipsis
     }
 
     private static func formatTurn(_ speaker: String, _ text: String) -> String {
@@ -802,16 +920,33 @@ public enum LocalLLMTitleEngine {
             }
             var speaker = raw.last?.speaker ?? ""
             var foundSpeaker = false
-            if let colonIdx = slice.firstIndex(of: ":") {
+            var colonIdx: Substring.Index?
+            var requireSpaceAfter = true
+            if let asciiColon = slice.firstIndex(of: ":") {
+                colonIdx = asciiColon
+            }
+            if let fullColon = slice.firstIndex(of: "：") {
+                if colonIdx == nil || fullColon < colonIdx! {
+                    colonIdx = fullColon
+                    requireSpaceAfter = false
+                }
+            }
+            if let colonIdx {
                 let candidate = String(slice[..<colonIdx]).trimmingCharacters(in: CharacterSet(charactersIn: " \t*"))
                 let words = candidate.split(whereSeparator: \.isWhitespace)
                 let after = slice[slice.index(after: colonIdx)...]
+                let hasValidSeparator: Bool
+                if requireSpaceAfter {
+                    hasValidSeparator = after.first.map { $0 == " " || $0 == "\t" } ?? false
+                } else {
+                    hasValidSeparator = !after.drop(while: { $0 == " " || $0 == "\t" }).isEmpty
+                }
                 if !candidate.isEmpty,
                    candidate.count <= 60,
                    words.count <= 4,
                    candidate.unicodeScalars.contains(where: { CharacterSet.letters.contains($0) }),
                    !["http", "https", "ftp", "mailto"].contains(candidate.lowercased()),
-                   let firstAfter = after.first, firstAfter == " " || firstAfter == "\t"
+                   hasValidSeparator
                 {
                     speaker = candidate
                     foundSpeaker = true
@@ -833,15 +968,39 @@ public enum LocalLLMTitleEngine {
 
         var turns: [(speaker: String, text: String)] = []
         for entry in raw {
-            let words = entry.parts.joined(separator: " ").split(whereSeparator: \.isWhitespace)
-            if words.count <= 120 {
+            let joined = entry.parts.joined(separator: " ")
+            let words = joined.split(whereSeparator: \.isWhitespace)
+            if words.count <= 120 && joined.count <= 360 {
                 turns.append((entry.speaker, words.joined(separator: " ")))
-            } else {
+            } else if words.count > 120 {
                 var idx = 0
                 while idx < words.count {
                     let end = min(idx + 80, words.count)
                     turns.append((entry.speaker, words[idx..<end].joined(separator: " ")))
                     idx = end
+                }
+            } else {
+                // Split long unspaced CJK monologues into bounded turns on sentence boundaries.
+                let chars = Array(joined)
+                let sentenceEnds: Set<Character> = ["。", "！", "？", "!", "?"]
+                var start = 0
+                while start < chars.count {
+                    let maxEnd = min(start + 180, chars.count)
+                    var splitEnd = maxEnd
+                    if maxEnd < chars.count {
+                        let minBreak = start + 80
+                        for i in stride(from: maxEnd - 1, through: minBreak, by: -1) {
+                            if sentenceEnds.contains(chars[i]) {
+                                splitEnd = i + 1
+                                break
+                            }
+                        }
+                    }
+                    let chunk = String(chars[start..<splitEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !chunk.isEmpty {
+                        turns.append((entry.speaker, chunk))
+                    }
+                    start = splitEnd
                 }
             }
         }
@@ -852,7 +1011,7 @@ public enum LocalLLMTitleEngine {
         var talk: [String: Int] = [:]
         var first: [String: Int] = [:]
         for (i, turn) in turns.enumerated() where !turn.speaker.isEmpty {
-            talk[turn.speaker, default: 0] += turn.text.split(whereSeparator: \.isWhitespace).count
+            talk[turn.speaker, default: 0] += max(1, turnUnitCount(turn.text))
             if first[turn.speaker] == nil { first[turn.speaker] = i }
         }
         return talk.keys.sorted { a, b in
@@ -870,22 +1029,108 @@ public enum LocalLLMTitleEngine {
             let raw = String(word)
             let cleaned = raw.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
             if !cleaned.isEmpty {
-                let lower = fold(cleaned.replacingOccurrences(of: "\u{2019}", with: "'"))
-                let isStop = stopwordsFolded.contains(lower)
-                let hasDigit = cleaned.unicodeScalars.contains(where: { CharacterSet.decimalDigits.contains($0) })
-                let isUpper = cleaned.count > 1 && cleaned == cleaned.uppercased() && cleaned != cleaned.lowercased()
-                let isCap = cleaned.first.map { $0.isUppercase } ?? false
-                if !isStop && (hasDigit || isUpper || (isCap && !sentenceStart)) {
-                    entities += 1
-                }
-                if !isStop && lower.count >= 3 && !lower.allSatisfy(\.isNumber) {
-                    terms.append(lower)
+                let hasUnspacedCJK = cleaned.unicodeScalars.contains(where: isUnspacedCJKScalar)
+                if hasUnspacedCJK {
+                    let cjkInfo = extractCJKTermsAndEntities(cleaned)
+                    terms.append(contentsOf: cjkInfo.terms)
+                    entities += cjkInfo.entities
+                } else {
+                    let lower = fold(cleaned.replacingOccurrences(of: "\u{2019}", with: "'"))
+                    let isStop = stopwordsFolded.contains(lower)
+                    let hasDigit = cleaned.unicodeScalars.contains(where: { CharacterSet.decimalDigits.contains($0) })
+                    let isUpper = cleaned.count > 1 && cleaned == cleaned.uppercased() && cleaned != cleaned.lowercased()
+                    let isCap = cleaned.first.map { $0.isUppercase } ?? false
+                    if !isStop && (hasDigit || isUpper || (isCap && !sentenceStart)) {
+                        entities += 1
+                    }
+                    if !isStop && lower.count >= 3 && !lower.allSatisfy(\.isNumber) {
+                        terms.append(lower)
+                    }
                 }
             }
-            if let last = raw.last, last == "." || last == "!" || last == "?" {
+            if let last = raw.last, last == "." || last == "!" || last == "?" || last == "。" || last == "！" || last == "？" {
                 sentenceStart = true
             } else {
                 sentenceStart = false
+            }
+        }
+        return (terms, entities)
+    }
+
+    private static func extractCJKTermsAndEntities(_ text: String) -> (terms: [String], entities: Int) {
+        enum RunKind { case none, han, katakana, hiragana, latin }
+        var terms: [String] = []
+        var hiraganaRuns: [[Unicode.Scalar]] = []
+        var entities = 0
+        var kind: RunKind = .none
+        var current: [Unicode.Scalar] = []
+
+        func flush() {
+            guard !current.isEmpty else { return }
+            switch kind {
+            case .han:
+                if current.count == 2 {
+                    terms.append(String(String.UnicodeScalarView(current)))
+                } else if current.count >= 3 {
+                    for i in 0..<(current.count - 1) {
+                        terms.append(String(String.UnicodeScalarView(current[i..<(i + 2)])))
+                    }
+                }
+            case .katakana:
+                if current.count >= 2 {
+                    terms.append(String(String.UnicodeScalarView(current)))
+                    entities += 1
+                }
+            case .hiragana:
+                if current.count >= 4 {
+                    hiraganaRuns.append(current)
+                }
+            case .latin:
+                let token = String(String.UnicodeScalarView(current))
+                let lower = fold(token)
+                let hasDigit = current.contains(where: { CharacterSet.decimalDigits.contains($0) })
+                let isUpper = token.count > 1 && token == token.uppercased() && token != token.lowercased()
+                if hasDigit || isUpper {
+                    entities += 1
+                }
+                if !stopwordsFolded.contains(lower) && lower.count >= 2 && !lower.allSatisfy(\.isNumber) {
+                    terms.append(lower)
+                }
+            case .none:
+                break
+            }
+            current.removeAll(keepingCapacity: true)
+            kind = .none
+        }
+
+        for scalar in text.unicodeScalars {
+            let nextKind: RunKind
+            if isHanScalar(scalar) {
+                nextKind = .han
+            } else if isKatakanaScalar(scalar) {
+                nextKind = .katakana
+            } else if isHiraganaScalar(scalar) {
+                nextKind = .hiragana
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                nextKind = .latin
+            } else {
+                nextKind = .none
+            }
+            if nextKind != kind {
+                flush()
+                kind = nextKind
+            }
+            if nextKind != .none {
+                current.append(scalar)
+            }
+        }
+        flush()
+
+        if Set(terms).count < 3 {
+            for run in hiraganaRuns {
+                for i in 0..<(run.count - 1) {
+                    terms.append(String(String.UnicodeScalarView(run[i..<(i + 2)])))
+                }
             }
         }
         return (terms, entities)

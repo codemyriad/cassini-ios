@@ -598,4 +598,141 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         #expect(sketch.contains("Speakers:"))
         #expect(sketch.contains("Opening:"))
     }
+
+    // MARK: - Decision-Preserving Compression Regressions
+
+    @Test func longTranscriptCompressionRetainsOpeningProposalAndMiddleCancellation() throws {
+        var lines: [String] = []
+        lines.append("[00:00:05] Elena: We agreed to delete the legacy analytics database on Friday.")
+        lines.append("[00:00:12] Marco: Yes")
+        for i in 0..<260 {
+            let speaker = i.isMultiple(of: 2) ? "Elena" : "Marco"
+            lines.append("[\(String(format: "%02d:%02d", (i / 60) % 60, i % 60))] \(speaker): We reviewed telemetry dashboards and cache hit graphs for region alpha during segment \(i).")
+        }
+        lines.append("[00:45:12] Marco: Actually we must cancel the database deletion and keep the legacy analytics database online.")
+        lines.append("[00:45:19] Elena: Agreed")
+        for i in 260..<520 {
+            let speaker = i.isMultiple(of: 2) ? "Elena" : "Marco"
+            lines.append("[\(String(format: "%02d:%02d", (i / 60) % 60, i % 60))] \(speaker): We also looked at dashboard color palettes and chart layouts for reporting view \(i).")
+        }
+        lines.append("[01:25:00] Elena: Thanks everyone, goodbye.")
+
+        let transcript = lines.joined(separator: "\n")
+        // Tier 1 context size (16384) with 1600 output tokens forces compression.
+        let compiled = try LocalLLMSummaryPrompt.compileTranscript(
+            transcript,
+            ctxSize: 16384,
+            maxOutputTokens: 1600
+        )
+        #expect(compiled.compressed == true)
+        #expect(compiled.estimatedTokens <= 16384 - 1600)
+        #expect(compiled.text.contains("delete the legacy analytics database"))
+        #expect(compiled.text.contains("cancel the database deletion"))
+        #expect(compiled.text.contains("keep the legacy analytics database online"))
+    }
+
+    @Test func compressionFailsExplicitlyWhenProtectedContentCannotFitOrLanguageUnsupported() throws {
+        // Every turn is protected (contains a decision/cancellation); tight budget cannot fit them all.
+        var protectedLines: [String] = []
+        for i in 0..<80 {
+            let speaker = i.isMultiple(of: 2) ? "Elena" : "Marco"
+            protectedLines.append("[00:\(String(format: "%02d", i % 60)):00] \(speaker): We decided to approve release milestone \(i) and cancel rollback step \(i) by Friday.")
+        }
+        let denseDecisions = protectedLines.joined(separator: "\n")
+        #expect(throws: LocalLLMHarnessError.self) {
+            _ = try LocalLLMSummaryPrompt.compileTranscript(
+                denseDecisions,
+                ctxSize: 4096,
+                maxOutputTokens: 1000
+            )
+        }
+
+        // Overflowing French transcript must fail explicitly rather than silently dropping decisions.
+        var frenchLines: [String] = []
+        for i in 0..<250 {
+            let speaker = i.isMultiple(of: 2) ? "Claire" : "Lucas"
+            frenchLines.append("[\(String(format: "%02d:%02d", (i / 60) % 60, i % 60))] \(speaker): Nous avons décidé avec cette équipe de revoir les plans pour la migration numéro \(i) dans notre projet.")
+        }
+        let longFrench = frenchLines.joined(separator: "\n")
+        #expect(throws: LocalLLMHarnessError.self) {
+            _ = try LocalLLMSummaryPrompt.compileTranscript(
+                longFrench,
+                ctxSize: 8192,
+                maxOutputTokens: 1600
+            )
+        }
+    }
+
+    // MARK: - Japanese & Chinese Title Sketch Regressions
+
+    @Test func japaneseAndChineseTitleSketchesRetainConcreteTopicAndClipCleanly() {
+        let japaneseLabeled = """
+        田中: 来週の請求書システム移行計画とスケジュールを確認しましょう。
+        佐藤: ステージング環境での負荷テストは月曜日に完了する予定です。
+        田中: 決済ゲートウェイのタイムアウト設定とロールバック手順もレビューしておきます。
+        佐藤: ありがとうございます、火曜日の朝六時に本番切り替えを実施します。
+        """
+        let jaSketch = LocalLLMTitleEngine.buildTitleSketch(transcript: japaneseLabeled, maxTokens: 750)
+        #expect(jaSketch.contains("Speakers: 田中, 佐藤"))
+        #expect(jaSketch.contains("Opening:"))
+        #expect(jaSketch.contains("請求書システム移行"))
+        #expect(jaSketch != "Speakers: 田中, 佐藤")
+
+        // Long unspaced Chinese turns that exceed per-turn budget must be clipped, not discarded.
+        let chineseLabeled = """
+        王伟: 今天我们重点讨论下周核心数据库从旧集群迁移到新分片架构的详细实施方案以及灰度发布窗口与回滚预案和压测指标验证流程确保零停机完成切换。
+        李娜: 好的，压测报告显示新分片集群在高并发读写场景下延迟稳定在二十毫秒以内，我们可以按计划在周二凌晨执行正式切换并同步通知运维团队值守。
+        """
+        let zhSketch = LocalLLMTitleEngine.buildTitleSketch(transcript: chineseLabeled, maxTokens: 750)
+        #expect(zhSketch.contains("Speakers: 王伟, 李娜"))
+        #expect(zhSketch.contains("Opening:"))
+        #expect(zhSketch.contains("数据库"))
+        #expect(zhSketch != "Speakers: 王伟, 李娜")
+
+        // Unlabeled Japanese and Chinese input must still produce a non-empty topical sketch.
+        let japaneseUnlabeled = "来週の請求書システム移行計画と本番切り替え手順について確認しました。"
+        let jaUnlabeledSketch = LocalLLMTitleEngine.buildTitleSketch(transcript: japaneseUnlabeled, maxTokens: 750)
+        #expect(!jaUnlabeledSketch.isEmpty)
+        #expect(jaUnlabeledSketch.contains("請求書システム移行"))
+
+        let chineseUnlabeled = "本次讨论确认了下周数据库迁移方案和回滚演练时间安排。"
+        let zhUnlabeledSketch = LocalLLMTitleEngine.buildTitleSketch(transcript: chineseUnlabeled, maxTokens: 750)
+        #expect(!zhUnlabeledSketch.isEmpty)
+        #expect(zhUnlabeledSketch.contains("数据库迁移"))
+    }
+
+    @Test func instantTitleSkipsGenerationWhenNoSourceContentSurvives() async throws {
+        // Labeled filler-only transcript: no substantive turn survives -> sketch must be empty, 0 LLM calls.
+        let fillerLabeled = """
+        Alice: Hi
+        Bob: Hello
+        Alice: Ok
+        """
+        #expect(LocalLLMTitleEngine.buildTitleSketch(transcript: fillerLabeled).isEmpty)
+
+        let compiled = try LocalLLMSummaryPrompt.compileTranscript(fillerLabeled, ctxSize: 16384, maxOutputTokens: 1600)
+        let backend = StubLocalLLMBackend(responses: [
+            LocalLLMCompletionResponse(
+                content: #"{"title_candidates":["Invented Quarterly Roadmap"],"best_title":"Invented Quarterly Roadmap"}"#
+            ),
+        ])
+        let stage1 = try await LocalLLMTitleEngine.generateInstantTitle(
+            backend: backend,
+            compiled: compiled,
+            ctxSize: 16384
+        )
+        #expect(stage1.title.isEmpty)
+        #expect(stage1.elapsedMs == 0)
+        #expect(backend.recordedRequests.isEmpty)
+
+        // Unlabeled empty/trivial transcript also skips Stage 1 without calling backend.
+        let compiledEmpty = try LocalLLMSummaryPrompt.compileTranscript("uh\nhmm", ctxSize: 16384, maxOutputTokens: 1600)
+        let stage1Empty = try await LocalLLMTitleEngine.generateInstantTitle(
+            backend: backend,
+            compiled: compiledEmpty,
+            ctxSize: 16384
+        )
+        #expect(stage1Empty.title.isEmpty)
+        #expect(backend.recordedRequests.isEmpty)
+    }
 }
