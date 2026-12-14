@@ -30,7 +30,9 @@ public struct SearchQuery: Hashable, Sendable {
 }
 
 /// The tokenizer shared by the query and the index: runs of letters and digits, with combining marks kept in the
-/// token they follow.
+/// token they follow. Han ideographs and Japanese kana are emitted one unit per token (with any following combining
+/// marks) so space-free CJK passages match interior phrases in both queries and indexed text while preserving exact
+/// display offsets.
 enum SearchTokens {
     /// The tokens of `text` with their ranges in it (on Unicode scalar boundaries).
     static func scan(_ text: String) -> [(range: Range<String.Index>, text: String)] {
@@ -40,8 +42,23 @@ enum SearchTokens {
         let scalars = text.unicodeScalars
         while index < scalars.endIndex {
             let scalar = scalars[index]
-            if isTokenScalar(scalar) || (start != nil && isMark(scalar)) {
+            if isTokenScalar(scalar) {
+                if TranscriptSpacing.isCJKOrKana(scalar) {
+                    if let open = start {
+                        tokens.append((open..<index, String(scalars[open..<index])))
+                        start = nil
+                    }
+                    let unitStart = index
+                    index = scalars.index(after: index)
+                    while index < scalars.endIndex, isMark(scalars[index]) {
+                        index = scalars.index(after: index)
+                    }
+                    tokens.append((unitStart..<index, String(scalars[unitStart..<index])))
+                    continue
+                }
                 if start == nil { start = index }
+            } else if start != nil && isMark(scalar) {
+                // Keep combining marks inside the open non-CJK token.
             } else if let open = start {
                 tokens.append((open..<index, String(scalars[open..<index])))
                 start = nil

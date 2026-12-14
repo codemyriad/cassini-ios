@@ -294,12 +294,12 @@ public struct NoteTranscript: Hashable, Sendable {
         guard let turn = turn(ref.turnID), turn.words.indices.contains(ref.index) else { return nil }
         if let chip = turn.interjections.first(where: { $0.wordRange.contains(ref.index) }) {
             let end = min(chip.wordRange.upperBound, ref.index + 16)
-            let words = turn.words[ref.index..<end].map(\.text).joined(separator: " ")
+            let words = TranscriptSpacing.join(turn.words[ref.index..<end].map(\.text))
             let speaker: SpeakerName? = chip.name == .unknown ? nil : chip.name
             return words.isEmpty ? nil : (speaker, words)
         }
         let end = min(turn.words.count, ref.index + 16)
-        let words = turn.words[ref.index..<end].map(\.text).joined(separator: " ")
+        let words = TranscriptSpacing.join(turn.words[ref.index..<end].map(\.text))
         let speaker: SpeakerName? = turn.name == .unknown ? nil : turn.name
         return words.isEmpty ? nil : (speaker, words)
     }
@@ -545,21 +545,19 @@ extension NoteTurn {
             let chip = member.kind == .interjection
             if chip { text += "(\(chipName.label): " }
             let nameRange = (from + 1)..<(from + 1 + chipName.label.count)
-            let proseStart = text.count
-            var cursor = member.text.startIndex
+            var previousWord: String?
             for index in member.wordIndices {
                 let word = source[index]
-                // The viewer chooses spaces between atoms (including standalone punctuation).
-                // Locate each original atom in that projection; its text and source time stay intact.
-                let span = member.text.range(of: word.text, options: .literal, range: cursor..<member.text.endIndex)
-                let offset = span.map { member.text.distance(from: member.text.startIndex, to: $0.lowerBound) }
-                    ?? member.text.distance(from: member.text.startIndex, to: cursor)
-                offsets.append(proseStart + offset)
-                if let span { cursor = span.upperBound }
+                let trimmed = word.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let previousWord, !trimmed.isEmpty {
+                    text += TranscriptSpacing.separator(between: previousWord, and: trimmed)
+                }
+                offsets.append(text.count)
+                text += word.text
+                if !trimmed.isEmpty { previousWord = trimmed }
                 words.append(TurnWord(text: word.text, start: word.start, end: word.end,
                                       sourceIndex: index, speakerID: word.speaker))
             }
-            text += member.text
             if chip {
                 text += ")"
                 chips.append(TurnInterjection(speakerID: member.speaker, name: chipName, tint: chipTint,

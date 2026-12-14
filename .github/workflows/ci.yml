@@ -124,6 +124,7 @@ jobs:
           python3 scripts/generate-wave5-strings.py --check
           python3 scripts/generate-cohere-strings.py --check
           python3 scripts/test-cohere-strings.py
+          python3 scripts/test-bundle-cohere.py
           python3 scripts/test-library-strings.py
           python3 scripts/test-wave5-strings.py
           python3 scripts/test-status-badge-strings.py

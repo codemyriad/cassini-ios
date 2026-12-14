@@ -160,4 +160,25 @@ import CassiniNotebook
             _ = try CohereDecoder(config: CohereConfig(files), libraryURL: nil)
         }
     }
+
+    @Test func cohereWordsPreserveOrderedMixedScriptMandarinUnitsAndPunctuation() throws {
+        let raw = CohereRecognizedWords(
+            text: "lunch. 越南一碗面。鸡肉 co-working",
+            words: [
+                CohereRawWord(text: "lunch.", startMs: 15_408, endMs: 15_840),
+                CohereRawWord(text: "越", startMs: 29_120, endMs: 29_280),
+                CohereRawWord(text: "南", startMs: 29_280, endMs: 29_520),
+                CohereRawWord(text: "一", startMs: 30_640, endMs: 30_720),
+                CohereRawWord(text: "碗", startMs: 30_720, endMs: 30_880),
+                CohereRawWord(text: "面。", startMs: 30_880, endMs: 31_200),
+                CohereRawWord(text: "鸡", startMs: 39_540, endMs: 39_780),
+                CohereRawWord(text: "肉", startMs: 39_780, endMs: 40_340),
+                CohereRawWord(text: "co-working", startMs: 41_800, endMs: 42_300),
+            ]
+        )
+        let decoded = try CohereWords.decodedWords(raw)
+        #expect(decoded.map(\.word.text) == ["lunch.", "越", "南", "一", "碗", "面。", "鸡", "肉", "co-working"])
+        #expect(decoded.map(\.word.startMs) == [15_408, 29_120, 29_280, 30_640, 30_720, 30_880, 39_540, 39_780, 41_800])
+        #expect(decoded.map(\.word.endMs) == [15_840, 29_280, 29_520, 30_720, 30_880, 31_200, 39_780, 40_340, 42_300])
+    }
 }

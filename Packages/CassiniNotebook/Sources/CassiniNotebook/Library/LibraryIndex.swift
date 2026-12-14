@@ -174,7 +174,7 @@ public struct LibraryIndex: Sendable {
                     ? ($0.wordIndices.first ?? 0) < ($1.wordIndices.first ?? 0) : $0.startMs < $1.startMs
             }
         for run in runs {
-            let fields = SearchFields(title: "", body: TurnModel.joinedText(run.wordIndices.map { words[$0].text }))
+            let fields = SearchFields(title: "", body: TranscriptSpacing.join(run.wordIndices.map { words[$0].text }))
             if fields.matches(query) {
                 return Hit(entry: entry, snippet: fields.snippet(query), titleSnippet: entry.note.title)
             }

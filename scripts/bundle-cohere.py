@@ -24,6 +24,7 @@ PINS = json.loads((ROOT / "Cohere/pins.json").read_text())
 DEPLOYMENT_TARGET = PINS["deploymentTarget"]
 ENGINE_REVISION = PINS["engineRevision"]
 ENGINE_VERSION = PINS["engineVersion"]
+PATCHES = PINS.get("patches", [])
 EXPORTS = [
     "transcribe_model_load_params_init",
     "transcribe_model_load_file",
@@ -53,7 +54,28 @@ def verify(path: Path, pin: dict) -> None:
         raise ValueError(f"Cohere pinned input differs: {path.name}")
 
 
+def verified_patches() -> list[tuple[Path, dict]]:
+    resolved = []
+    for pin in PATCHES:
+        path = ROOT / "Cohere" / pin["name"]
+        verify(path, pin)
+        resolved.append((path, pin))
+    return resolved
+
+
+def source_stamp() -> str:
+    hashed = hashlib.sha256()
+    hashed.update(ENGINE_REVISION.encode("utf-8"))
+    for pin in PATCHES:
+        hashed.update(b"\0")
+        hashed.update(pin["name"].encode("utf-8"))
+        hashed.update(b":")
+        hashed.update(pin["sha256"].encode("utf-8"))
+    return hashed.hexdigest()[:12]
+
+
 def fetch_source(cache: Path, offline: bool = False) -> Path:
+    patches = verified_patches()
     pin = PINS["archive"]
     archive = cache / pin["name"]
     if archive.exists():
@@ -75,9 +97,11 @@ def fetch_source(cache: Path, offline: bool = False) -> Path:
             temporary.replace(archive)
         finally:
             temporary.unlink(missing_ok=True)
-    source_dir = cache / f"transcribe.cpp-{ENGINE_REVISION}"
+    stamp = source_stamp()
+    source_dir = cache / f"transcribe.cpp-{ENGINE_REVISION[:12]}-{stamp}"
     marker = source_dir / ".extracted"
-    if not marker.is_file():
+    expected_marker = f"{ENGINE_REVISION}:{stamp}\n"
+    if not marker.is_file() or marker.read_text() != expected_marker:
         with tempfile.TemporaryDirectory(prefix="cohere-extract-", dir=cache) as staging:
             staging_root = Path(staging).resolve()
             with tarfile.open(archive, "r:gz") as tar:
@@ -89,9 +113,11 @@ def fetch_source(cache: Path, offline: bool = False) -> Path:
             extracted = Path(staging) / f"transcribe.cpp-{ENGINE_REVISION}"
             if not extracted.is_dir():
                 raise ValueError(f"Unexpected archive root in {archive.name}")
+            for patch_path, _ in patches:
+                run(["patch", "-p1", "--batch", "--forward", "-d", str(extracted), "-i", str(patch_path)])
             shutil.rmtree(source_dir, ignore_errors=True)
             shutil.move(str(extracted), str(source_dir))
-            marker.write_text(ENGINE_REVISION + "\n")
+            marker.write_text(expected_marker)
     return source_dir
 
 
@@ -120,8 +146,10 @@ def check_build_version(kind: str, build: str) -> None:
 
 def build_archives(cache: Path, kind: str, sdk: str, offline: bool = False) -> list[Path]:
     use_metal = kind == "ios-arm64"
-    build_dir = cache / "build" / f"{kind}-{ENGINE_REVISION[:12]}"
+    stamp = source_stamp()
+    build_dir = cache / "build" / f"{kind}-{ENGINE_REVISION[:12]}-{stamp}"
     ready_marker = build_dir / ".built"
+    expected_marker = f"{ENGINE_REVISION}:{stamp}\n"
     expected_names = ["libtranscribe.a", "libggml.a", "libggml-base.a", "libggml-cpu.a"]
     if use_metal:
         expected_names.append("libggml-metal.a")
@@ -135,7 +163,7 @@ def build_archives(cache: Path, kind: str, sdk: str, offline: bool = False) -> l
             found.append(matches[0])
         return found
 
-    if ready_marker.is_file():
+    if ready_marker.is_file() and ready_marker.read_text() == expected_marker:
         archives = locate_archives()
         if len(archives) == len(expected_names):
             return archives
@@ -181,7 +209,7 @@ def build_archives(cache: Path, kind: str, sdk: str, offline: bool = False) -> l
     archives = locate_archives()
     if len(archives) != len(expected_names):
         raise FileNotFoundError(f"Missing built transcribe.cpp archives in {build_dir}: expected {expected_names}")
-    ready_marker.write_text(f"{ENGINE_REVISION}\n")
+    ready_marker.write_text(expected_marker)
     return archives
 
 
@@ -262,6 +290,7 @@ def bundle(cache: Path, offline: bool = False) -> None:
             "engine": PINS["engine"],
             "engineVersion": ENGINE_VERSION,
             "engineRevision": ENGINE_REVISION,
+            "patches": [{"name": p["name"], "sha256": p["sha256"]} for p in PATCHES],
             "target": kind,
             "minimumOS": DEPLOYMENT_TARGET,
             "metal": kind == "ios-arm64",

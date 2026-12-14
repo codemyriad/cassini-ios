@@ -305,9 +305,10 @@ public struct CohereTranscriber: Transcribing {
         return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.jsonl"))
     }
 
-    /// Model + runtime identity pinned by weight SHA-256 (never just display name) for raw cache keys.
+    /// Model + runtime identity pinned by weight SHA-256 and alignment patch revision (never just display name)
+    /// for raw cache keys. Changing the alignment patch invalidates cached raw runs from the unpatched runtime.
     public static var modelIdentity: String {
-        "\(ModelCatalog.cohereNanoProvenanceModel);transcribe.cpp@fcdf11ce"
+        "\(ModelCatalog.cohereNanoProvenanceModel);transcribe.cpp@fcdf11ce;align=auto-cjk-1"
     }
 
     private let models: Models
