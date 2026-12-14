@@ -98,16 +98,83 @@ import Testing
         }
         #expect(TranscriptSearch.matches(transcript.turns, query: "Ben").isEmpty)
 
-        // Library FTS prefix search indexes the joined Mandarin text without spaces.
+        // Library search indexes the joined Mandarin text without spaces and finds prefix and interior phrases.
         let fields = SearchFields(note)
         #expect(fields.body.text == "lunch. 越南一碗面。 嗯 鸡肉 co-working")
         #expect(fields.matches(try #require(SearchQuery("越南"))))
+        #expect(fields.matches(try #require(SearchQuery("一碗面"))))
+        #expect(fields.matches(try #require(SearchQuery("碗面"))))
         #expect(fields.matches(try #require(SearchQuery("越南一碗面"))))
         #expect(fields.matches(try #require(SearchQuery("鸡肉"))))
+        #expect(!fields.matches(try #require(SearchQuery("面碗"))))
+
+        var libraryIndex = LibraryIndex([note])
+        let interiorHit = try #require(libraryIndex.search(SearchQuery("一碗面")).first)
+        let marked = try #require(interiorHit.markedSnippet)
+        #expect(marked.text.contains("越南一碗面。"))
+        #expect(marked.ranges.map { String(Array(marked.text)[$0]) }.joined() == "一碗面")
+
+        let speakerHit = try #require(libraryIndex.search(SearchQuery("一碗面"), speaker: "Ada").first)
+        let speakerMarked = try #require(speakerHit.markedSnippet)
+        #expect(speakerMarked.text.contains("越南一碗面。"))
+        #expect(speakerMarked.ranges.map { String(Array(speakerMarked.text)[$0]) }.joined() == "一碗面")
+        #expect(libraryIndex.search(SearchQuery("一碗面"), speaker: "Ben").isEmpty)
+        #expect(libraryIndex.search(SearchQuery("嗯"), speaker: "Ben").count == 1)
+        #expect(libraryIndex.search(SearchQuery("嗯"), speaker: "Ada").isEmpty)
 
         // Bookmark preview at the Mandarin passage joins adjacent Han units without spaces.
         let preview = try #require(transcript.bookmarkPreview(at: 16.15))
         #expect(preview.words.contains("越南一碗面。"))
+    }
+
+    @Test func librarySearchFindsInteriorCJKPhrasesInExistingWordSeparatedTranscripts() throws {
+        // Existing word-separated transcript whose words now join without spaces for display.
+        var note = TranscriptFixtures.note([
+            .init("ada", 1_000, 1_500, "越南"),
+            .init("ada", 1_500, 2_200, "一碗面。"),
+            .init("ada", 2_200, 2_800, "鸡肉"),
+            .init("ben", 4_000, 4_800, "ラーメン"),
+            .init("ben", 4_800, 5_400, "iPhone手机"),
+        ], speakers: [NoteSpeaker(id: "ada", name: "Ada"), NoteSpeaker(id: "ben", name: "Ben")])
+        for idx in note.transcript.indices {
+            note.transcript[idx].wordEndsBoundedByAudio = true
+        }
+
+        // Ordinary Library search finds interior phrases, multi-term queries, kana, and mixed-script terms.
+        var index = LibraryIndex([note])
+        for query in ["越南", "一碗面", "碗面", "鸡肉", "一碗面 鸡肉", "ーメン", "手机", "iPhone手机", "iPh"] {
+            let hits = index.search(SearchQuery(query))
+            #expect(hits.count == 1, "expected ordinary Library hit for \(query)")
+        }
+        #expect(index.search(SearchQuery("面碗")).isEmpty)
+        #expect(index.search(SearchQuery("不存在")).isEmpty)
+
+        // Display offsets are preserved in the highlighted snippet without inserting spaces.
+        let ordinaryHit = try #require(index.search(SearchQuery("一碗面")).first)
+        let ordinaryMarked = try #require(ordinaryHit.markedSnippet)
+        #expect(ordinaryMarked.text.hasPrefix("越南一碗面。鸡肉"))
+        #expect(ordinaryMarked.ranges == [2..<3, 3..<4, 4..<5])
+        #expect(ordinaryMarked.ranges.map { String(Array(ordinaryMarked.text)[$0]) }.joined() == "一碗面")
+
+        // Speaker-filtered Library search finds interior phrases for the matching speaker only.
+        let adaHit = try #require(index.search(SearchQuery("一碗面"), speaker: "Ada").first)
+        let adaMarked = try #require(adaHit.markedSnippet)
+        #expect(adaMarked.text == "越南一碗面。鸡肉")
+        #expect(adaMarked.ranges == [2..<3, 3..<4, 4..<5])
+        #expect(adaMarked.ranges.map { String(Array(adaMarked.text)[$0]) }.joined() == "一碗面")
+
+        #expect(index.search(SearchQuery("碗面"), speaker: "Ada").count == 1)
+        #expect(index.search(SearchQuery("一碗面"), speaker: "Ben").isEmpty)
+        #expect(index.search(SearchQuery("ーメン"), speaker: "Ben").count == 1)
+        #expect(index.search(SearchQuery("手机"), speaker: "Ben").count == 1)
+        #expect(index.search(SearchQuery("手机"), speaker: "Ada").isEmpty)
+
+        // Tokenizer splits CJK/kana units consistently while keeping combining marks attached and punctuation out.
+        #expect(SearchQuery("一碗面")?.phrases == [["一", "碗", "面"]])
+        #expect(SearchQuery("iPhone手机")?.phrases == [["iPhone", "手", "机"]])
+        #expect(SearchQuery("か\u{3099}")?.phrases == [["か\u{3099}"]])
+        #expect(SearchQuery("・") == nil)
+        #expect(SearchText("あか\u{3099}い").snippet(try #require(SearchQuery("か\u{3099}")).folded, tokens: 15) == "あ\u{2}か\u{3099}\u{3}い")
     }
 
     @Test func existingCoarseMandarinRecordKeepsItsSpanWithoutInventingTimes() throws {
