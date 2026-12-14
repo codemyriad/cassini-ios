@@ -84,7 +84,7 @@ let package = Package(
                 resources: [.copy("Resources/lid.176.ftz")]),
         .testTarget(name: "CassiniNotebookTests", dependencies: ["CassiniNotebook", "CassiniCore", "CassiniWhistle"], path: "Packages/CassiniNotebook/Tests/CassiniNotebookTests",
                     resources: [.copy("Resources/transcription-parity"), .copy("Resources/export"), .copy("Resources/head-start"), .copy("Resources/interjections"), .copy("Resources/markdown"), .copy("Resources/marked-moments"), .copy("Resources/semantic-search"), .copy("Resources/status-badges")]),
-        .target(name: "CassiniEngine", dependencies: ["CassiniCore", "CassiniNotebook"], path: "Packages/CassiniEngine/Sources/CassiniEngine", resources: [.copy("Resources/import-types.json")]),
+        .target(name: "CassiniEngine", dependencies: ["CassiniCore", "CassiniNotebook"], path: "Packages/CassiniEngine/Sources/CassiniEngine", resources: [.copy("Resources/import-types.json"), .copy("Resources/local-llm-tiers.json")]),
         .target(name: "CassiniEngineTesting", dependencies: ["CassiniCore", "CassiniEngine", "CassiniNotebook"], path: "Packages/CassiniEngine/Sources/CassiniEngineTesting"),
         .testTarget(name: "CassiniEngineTests", dependencies: ["CassiniAudio", "CassiniCore", "CassiniEngine", "CassiniEngineTesting", "CassiniNotebook"], path: "Packages/CassiniEngine/Tests/CassiniEngineTests",
                     resources: [.copy("Resources/cross-app-vectors"), .copy("Resources/language-tag"), .copy("Resources/model-host")]),
