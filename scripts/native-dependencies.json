@@ -91,6 +91,8 @@
     "version": "0.6.0 (fcdf11ce393741db1bf7a84c9d3b6d74c6684866)",
     "file": "transcribe.cpp-fcdf11ce393741db1bf7a84c9d3b6d74c6684866.tar.gz",
     "url": "https://github.com/handy-computer/transcribe.cpp/archive/fcdf11ce393741db1bf7a84c9d3b6d74c6684866.tar.gz",
-    "sha256": "2549f11a50447b95db742844b0c1f7c9eb4a9fa9408aa23ff800e34aa7a1a8a2"
+    "sha256": "2549f11a50447b95db742844b0c1f7c9eb4a9fa9408aa23ff800e34aa7a1a8a2",
+    "patch": "Cohere/transcribe-auto-cjk.patch",
+    "patchSha256": "04119f1b41e0629a9872b724080c2f8470c9ccac3e14be702b3b05d64df662c0"
   }
 ]

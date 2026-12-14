@@ -539,4 +539,40 @@ import CassiniWhistle
         // work/ directory (including cohere-raw-cache.json) is cleaned up on job completion.
         #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
     }
+
+    @Test func modelIdentityInvalidatesUnpatchedRawCacheEntries() throws {
+        let legacyIdentity = "\(ModelCatalog.cohereNanoProvenanceModel);transcribe.cpp@fcdf11ce"
+        #expect(CohereTranscriber.modelIdentity != legacyIdentity)
+        #expect(CohereTranscriber.modelIdentity.contains("align=auto-cjk-1"))
+
+        let pcm = [Float](repeating: 0.25, count: CohereFinal.rate)
+        let span = CohereFinal.Span(startSample: 0, endSample: pcm.count, reason: "speech")
+        let sha = CohereFinal.pcmSHA256(pcm)
+        let staleCache = CohereRawCache(entries: [
+            CohereRawCacheKey(modelIdentity: legacyIdentity, pcmSha256: sha, sampleCount: pcm.count):
+                CohereRecognizedWords(text: "越南一碗面", words: [CohereRawWord(text: "越南一碗面", startMs: 0, endMs: 1000)]),
+        ])
+        let track = CohereFinalPipeline.TrackInput(id: "t", speaker: "ada", pcm16k: pcm)
+        let output = try CohereFinalPipeline.run(
+            tracks: [CohereFinalPipeline.TrackInput(
+                id: track.id, speaker: track.speaker, pcmCount: pcm.count,
+                readSlice: { Array(pcm[$0]) }, precomputedSpans: [span]
+            )],
+            modelIdentity: CohereTranscriber.modelIdentity,
+            makeVAD: { { _ in 1.0 } },
+            decode: { _ in
+                CohereRecognizedWords(
+                    text: "越南",
+                    words: [
+                        CohereRawWord(text: "越", startMs: 100, endMs: 250),
+                        CohereRawWord(text: "南", startMs: 250, endMs: 420),
+                    ]
+                )
+            },
+            rawCache: staleCache
+        )
+        #expect(output.cacheHits == 0)
+        #expect(output.decoderCalls == 1)
+        #expect(output.words.map(\.text) == ["越", "南"])
+    }
 }
