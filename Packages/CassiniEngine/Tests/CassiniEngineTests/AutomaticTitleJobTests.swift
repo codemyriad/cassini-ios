@@ -8,8 +8,10 @@ import CassiniNotebook
 @Suite struct AutomaticTitleJobTests {
     typealias Harness = TranscriptionJobTests.Harness
 
+    /// `texts` one after another over the harness's 70 s: a job whose words stop earlier fails as a file cut short.
     private static func script(_ texts: [String]) -> [TranscriptSegment] {
-        texts.enumerated().map { TranscriptSegment(text: $1, start: Double($0 * 5), end: Double($0 * 5 + 5)) }
+        let step = 70 / Double(texts.count)
+        return texts.enumerated().map { TranscriptSegment(text: $1, start: Double($0) * step, end: Double($0 + 1) * step) }
     }
 
     private static let solar = script(["Okay so, solar panels first.", "The solar panels are late.", "Yeah, I think you know."])
