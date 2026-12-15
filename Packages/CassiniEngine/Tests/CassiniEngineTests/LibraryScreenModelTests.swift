@@ -105,6 +105,21 @@ import CassiniNotebook
         #expect(library.actions == ["update Saved renamed"])
     }
 
+    @Test func savingADraftTitleUnchangedMakesItThePersons() async throws {
+        let library = Library()
+        let id = library.add("Voice note")
+        library.notes[0].titleSource = .meetingWindow
+        library.notes[0].applyDraftTitle("Solar panels")
+        let model = library.model
+        #expect(model.rename(id, to: "Solar panels"))
+        await model.settle()
+        let note = try #require(library.notes.first)
+        #expect(note.title == "Solar panels" && note.titleSource == .user && note.titleGeneration == nil)
+        library.actions = []
+        #expect(model.rename(id, to: "Solar panels"))
+        #expect(library.actions.isEmpty)
+    }
+
     @Test func rememberedStarredAppliesToTheVeryFirstProjection() throws {
         let suite = "D1042-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))

@@ -327,15 +327,16 @@ public final class LibraryScreenModel {
 
     public func dismissDialog() { dialog = nil }
 
-    /// Rename's Save: the trimmed title, at most `NoteTitles.maxLength`, stored only when it changed. A blank title
-    /// keeps the dialog open and returns false.
+    /// Rename's Save: the trimmed title, at most `NoteTitles.maxLength`, stored only when it changed. Saving a
+    /// generated title as it is makes it the person's. A blank title keeps the dialog open and returns false.
     @discardableResult
     public func rename(_ id: UUID, to title: String) -> Bool {
         guard let cleaned = NoteTitles.clean(title) else { return false }
         if dialog == .rename(id) { dialog = nil }
-        if note(id)?.title != cleaned {
+        let current = note(id)
+        if current?.title != cleaned || current?.titleSource != .user {
             if ports.recording().activeRecording?.noteID == id { ports.setRecordingTitle(cleaned) }
-            ports.update(id) { $0.title = cleaned }
+            ports.update(id) { $0.rename(to: cleaned) }
         }
         return true
     }

@@ -22,6 +22,11 @@ public struct Note: Identifiable, Hashable, Sendable {
 
     public var id: UUID
     public var title: String
+    /// Who `title` belongs to. A note without it (an earlier build's, or one made without saying) keeps its title as
+    /// the person's, so nothing generated ever replaces it.
+    public var titleSource: NoteTitleSource = .user
+    /// How a `.meetingWindow` title was generated; nil for the dated default and for the person's titles.
+    public var titleGeneration: NoteTitleGeneration?
     /// Catalogue fallback only; never display this as an imported meeting start.
     public var createdAt: Date
     public var meetingTime: MeetingTime
@@ -87,7 +92,7 @@ public enum NoteDecodingError: Error, Equatable {
 
 extension Note: Codable {
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, id, title, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
+        case schemaVersion, id, title, titleSource, titleGeneration, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
         case isFavorite, trashedAt, playbackPosition, language, audio, origin, document, sourceSha256, trashedJob
         case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID, recordingDetails
         // Schema 1 only.
@@ -100,6 +105,11 @@ extension Note: Codable {
         guard (1...Self.schemaVersion).contains(schema) else { throw NoteDecodingError.unsupportedSchema(schema) }
         id = try c.decode(UUID.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
+        // Missing or unknown provenance protects the title.
+        titleSource = (try? c.decodeIfPresent(NoteTitleSource.self, forKey: .titleSource)) ?? .user
+        if titleSource == .meetingWindow {
+            titleGeneration = try? c.decodeIfPresent(NoteTitleGeneration.self, forKey: .titleGeneration)
+        }
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         meetingTime = try c.decodeIfPresent(MeetingTime.self, forKey: .meetingTime) ?? .unknown
         userStartedAt = try c.decodeIfPresent(String.self, forKey: .userStartedAt)
@@ -173,6 +183,8 @@ extension Note: Codable {
         try c.encode(Self.schemaVersion, forKey: .schemaVersion)
         try c.encode(id, forKey: .id)
         try c.encode(title, forKey: .title)
+        try c.encode(titleSource, forKey: .titleSource)
+        try c.encodeIfPresent(titleGeneration, forKey: .titleGeneration)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(meetingTime, forKey: .meetingTime)
         try c.encodeIfPresent(userStartedAt, forKey: .userStartedAt)

@@ -55,6 +55,7 @@ public struct CaptureRecovery: Sendable {
             let createdAt = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? now
             var note = Note(id: id, title: recoveredTitle(createdAt), createdAt: createdAt, audioFilename: audioFile)
             note.origin = .recovered
+            note.titleSource = .meetingWindow
             // Filesystem creation is a sorting fallback, never proof of recording position zero.
             note.meetingTime = .unknown
             let original = folder.appendingPathComponent(ImportService.documentFilename)

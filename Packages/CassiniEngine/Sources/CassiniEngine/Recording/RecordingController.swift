@@ -225,6 +225,7 @@ public final class RecordingController {
             let now = parts.clock.now
             let defaultTitle = parts.defaultTitle(now)
             var note = Note(title: defaultTitle, createdAt: now, audioFilename: Self.captureFilename)
+            note.titleSource = .meetingWindow
             note.meetingTime = .unknown
             note.status = .recording; note.audio = .live; note.origin = .recorded
             try await parts.notes.create(note)

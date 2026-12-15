@@ -817,6 +817,28 @@ stricter or looser than the spec.
   trash, in the queue's serial section, not in the same transaction. The launch repair finishes a trash that Cassini
   closed in the middle of.
 
+### Automatic titles (D-1488, D123)
+
+- **Who a title belongs to.** `note.json` keeps `titleSource` and `titleGeneration` with the cross-app values. `user` is
+  a typed title, the name of an imported file and the title of an imported or restored document: nothing generated
+  replaces it. `meeting-window` without a stage is a default Cassini wrote ("Voice note 8 Oct, 09:41", "Recovered
+  recording 8 Oct", "Imported audio" for a nameless file). iOS always stores the shown title, where the shared contract
+  has a null title. A note without the field, from an earlier build, reads as `user`, even when it shows a default
+  title. Rename's Save makes a title the person's, changed or not.
+- **The draft** (`RecurringTopicTitle`, stage `instant`) is made when the transcription saves its words, in the same write
+  and before the speaker step, with no model, download or summary: up to two pairs of adjacent words said at least twice
+  that share no word, "Solar panels · Battery pack", by the rules of `cassini-summary-llm` d1528. Only a default title
+  takes one, so transcribing again keeps it. When nothing recurs, the dated default stays: it is the fallback
+  without history, and iOS has no room name to add.
+- **Languages.** The filler lists are English and Italian. Words in another language keep the default title; for a
+  recognizer that does not say the language (`und`), the words are looked at.
+- **Refinement** (`TitleRefinementService`, stage `refined`) asks an optional local model for a better title with the
+  `title-v2-hybrid` prompt. The model must be one the person chose to download, installed, pinned in cassini-ux
+  `contract/MODELS.md` and within the device's memory. A title-only model adds at most 600 MB (target: under 300 MB), and
+  the summary model counts only when it is already there. Recording and audio work stop it and wait until its memory is free.
+  **No such model can be downloaded yet:** none is pinned and the app links no runtime for one, so
+  `AppEnvironment.titleModels` is empty and every title stays the draft. There is no cloud path.
+
 ## iOS extras
 
 These features exist only on iOS. They were kept by decision.
