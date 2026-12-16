@@ -42,6 +42,7 @@ extension ZirmetoDocument {
             return preferred
         }
         let fallback = candidate(legacyPrefix)
+        if fallback.state == .plainAudio { return preferred }
         if fallback.state == (verify ? .ok : .unverified),
            fallback.variants.allSatisfy({ $0.error == nil }) { return fallback }
         return ZirmetoDocument(state: .invalidMetadata, comments: parsed.text,

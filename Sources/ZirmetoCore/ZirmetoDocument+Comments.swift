@@ -107,7 +107,8 @@ extension ZirmetoDocument {
             guard let value = integrity[field] else { throw ZirmetoError("Missing integrity \(field)") }
             tags.append("\(writePrefix)AUDIO_\(suffix)=\(value.text)")
         }
-        for descriptor in descriptors {
+        let readable = manifest["readableTranscripts"]?.array?.compactMap { $0.object } ?? []
+        for descriptor in descriptors + readable {
             guard let ref = descriptor["payloadRef"]?.object, let prefix = ref["prefix"]?.string.map(asciiUppercased) else { continue }
             for (field, suffix) in fields { if let value = ref[field] { tags.append("\(prefix)\(suffix)=\(value.text)") } }
         }

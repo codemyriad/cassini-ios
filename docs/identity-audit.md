@@ -170,8 +170,8 @@ TestFlight record separately with Chris. Registration and release are outside th
 | `Sources/ZirmetoCore/DocumentState.swift` | F 9, 10 |
 | `Sources/ZirmetoCore/OggOpus.swift` | F 135 |
 | `Sources/ZirmetoCore/Transcript.swift` | F 30 |
-| `Sources/ZirmetoCore/ZirmetoDocument+Reading.swift` | F 152 · R 217 |
-| `Sources/ZirmetoCore/ZirmetoDocument+Writing.swift` | F 242 |
+| `Sources/ZirmetoCore/ZirmetoDocument+Reading.swift` | F 153 · R 218 |
+| `Sources/ZirmetoCore/ZirmetoDocument+Writing.swift` | F 255 |
 | `Sources/ZirmetoCore/ZirmetoDocument.swift` | F 38, 40 · T 43 |
 | `Sources/ZirmetoCore/ZirmetoPayload.swift` | F 7, 8 |
 | `Tests/ZirmetoCoreTests/ConformanceTests.swift` | T 66 · F 123, 124, 125 |
@@ -179,7 +179,7 @@ TestFlight record separately with Chris. Registration and release are outside th
 | `Tests/ZirmetoCoreTests/DocumentStateTests.swift` | F 8 · T 51, 52 |
 | `Tests/ZirmetoCoreTests/MeetingMetadataTests.swift` | T 23, 44, 45 |
 | `Tests/ZirmetoCoreTests/OggOpusStreamTests.swift` | T 163 |
-| `Tests/ZirmetoCoreTests/RecordingIdentityTests.swift` | T 55, 62, 76, 79, 90, 91 |
+| `Tests/ZirmetoCoreTests/RecordingIdentityTests.swift` | T 55, 73, 78, 89, 90 · F 113 |
 | `Tests/ZirmetoCoreTests/RecordingTimeTests.swift` | T 17, 28, 71, 76, 119, 147, 151, 154, 180, 183, 188 |
 | `Tests/ZirmetoCoreTests/Resources/identity/UPSTREAM.json` | R 2 |
 | `Tests/ZirmetoCoreTests/Resources/zip/REAL-WRITERS.md` | R 46 |

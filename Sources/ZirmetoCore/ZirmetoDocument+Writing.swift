@@ -135,23 +135,36 @@ extension ZirmetoDocument {
         }
         var chunks: [String] = []
         let entries = try manifest.array("transcripts")
-        manifest["transcripts"] = .array(try entries.map { entry in
+        // The reader validates the primary descriptors against the selected family.
+        let first = entries.first?.object?["payloadRef"]?.object?["prefix"]?.string ?? ""
+        let family = hasBytePrefix(asciiUppercased(first), currentPrefix) ? currentPrefix : legacyPrefix
+        var issued = Set<String>()
+        func reissue(_ entry: JSON) throws -> JSON {
             guard var descriptor = entry.object else { throw ZirmetoError("Malformed transcript") }
             var ref = try descriptor.object("payloadRef")
             let old = asciiUppercased(try ref.string("prefix"))
-            let family = hasBytePrefix(old, currentPrefix) ? currentPrefix : legacyPrefix
+            try check(fullMatch(old, "\(family)TX_[A-Z0-9_]+_PAYLOAD_") && !issued.contains(old), "Invalid payload prefix")
             let prefix = writePrefix + old.dropFirst(family.count)
             let count = try ref.number("chunkCount")
             try check((1...4096).contains(count), "Invalid chunk count")
+            var body: [String] = []
             for index in 0..<Int(count) {
                 let suffix = String(format: "%03d", index)
                 guard let chunk = tags[old + suffix] else { throw ZirmetoError("Missing transcript chunk") }
-                chunks.append("\(prefix)\(suffix)=\(chunk)")
+                body.append("\(prefix)\(suffix)=\(chunk)")
             }
+            issued.insert(old)
+            chunks += body
             ref["prefix"] = .string(prefix)
             descriptor["payloadRef"] = .object(ref)
             return .object(descriptor)
-        })
+        }
+        manifest["transcripts"] = .array(try entries.map(reissue))
+        if let readable = manifest["readableTranscripts"]?.array {
+            // Optional bodies may already be incomplete. Commit their chunks only as a complete set.
+            let kept = readable.compactMap { try? reissue($0) }
+            manifest["readableTranscripts"] = kept.isEmpty ? nil : .array(kept)
+        }
         return chunks
     }
 
