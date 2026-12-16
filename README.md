@@ -79,6 +79,8 @@ records their exact revisions.
   continues with the screen locked or in another app. A Live Activity on the Lock Screen and in the Dynamic Island
   shows the time and has Pause, Resume and Stop. A call or a disconnected microphone pauses the recording until you
   resume it.
+- **Automatic titles.** A recording left with its default title gets one from the topics that recur in it (English and
+  Italian) once it is transcribed, made on the device without a download. Typed and imported titles are never replaced.
 - **Safe capture.** Audio is captured as 48 kHz PCM (CAF), which survives a crash, and compressed to M4A at Stop. If
   compression fails, the original stays playable. The recording stops and saves before storage runs out, with a
   warning about 15 minutes before. At launch, recordings that were interrupted are repaired and listed as recovered.

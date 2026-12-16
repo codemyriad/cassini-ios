@@ -227,6 +227,16 @@ import CassiniNotebook
         h.controller.finish(title: "   ")
         _ = try await h.awaitEnded()
         #expect(await h.note(active.noteID)?.title == "Voice note 8 Oct, 09:41")
+        #expect(await h.note(active.noteID)?.titleSource == .meetingWindow, "a transcription may draft over the default")
+    }
+
+    @Test func aTypedTitleIsThePersons() async throws {
+        let h = try RecordingHarness(); defer { h.tearDown() }
+        let active = try await h.startRecording()
+        #expect(await h.note(active.noteID)?.titleSource == .meetingWindow)
+        h.controller.finish(title: "Choir rehearsal")
+        _ = try await h.awaitEnded()
+        #expect(await h.note(active.noteID)?.titleSource == .user)
     }
 
     // ports: RecordingControllerTest#storageLowAtFifteenMinutesThenStopAtTheFloor

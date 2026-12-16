@@ -4,7 +4,7 @@ import Foundation
 public struct LocalLLMTitleResult: Equatable, Sendable {
     /// Stage 1 draft title generated from the opening transcript sketch (empty if skipped or rejected).
     public let instantTitle: String
-    /// Stage 2 refined title selected from 3 candidates generated from the verified summary,
+    /// Stage 2 refined title: the model's `best_title` when it validates, else the best of its 3 candidates,
     /// falling back to `instantTitle` if no Stage 2 candidate passes validation, or `nil` if neither succeeded.
     public let refinedTitle: String?
     /// Raw parsed candidates from Stage 2.
@@ -27,8 +27,9 @@ public struct LocalLLMTitleResult: Equatable, Sendable {
 
 /// 2-stage progressive title engine:
 /// - Stage 1 (instant): deterministic opening/highlights/closing sketch -> fast draft title.
-/// - Stage 2 (refined): 3-candidate JSON title generation from the verified summary + deterministic
-///   script-aware multilingual anti-generic ranking.
+/// - Stage 2 (refined, `title-v2-hybrid`): 3 candidates and a `best_title` from the verified summary (or, without one,
+///   the sketch) and an opening and closing transcript anchor + deterministic script-aware multilingual anti-generic
+///   validation and ranking.
 public enum LocalLLMTitleEngine {
     public static let sketchHardCapTokens = 800
     public static let defaultSketchTokens = 750
@@ -45,7 +46,7 @@ public enum LocalLLMTitleEngine {
     public static let refinedTitleSchema = LocalLLMResponseFormat(
         name: "meeting_titles",
         strict: true,
-        schemaJSON: #"{"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":3}},"required":["candidates"],"additionalProperties":false}"#
+        schemaJSON: #"{"type":"object","properties":{"candidates":{"type":"array","items":{"type":"string"},"minItems":3,"maxItems":3},"best_title":{"type":"string"}},"required":["candidates","best_title"],"additionalProperties":false}"#
     )
 
     public static let instantTitleSystemPrompt = """
@@ -57,6 +58,20 @@ public enum LocalLLMTitleEngine {
     Then copy the most specific of the 3 titles into best_title.
     Reply with JSON only: {"title_candidates": ["...", "...", "..."], "best_title": "..."}
     """
+
+    /// `title-v2-hybrid`, word for word from the reference harness (`cassini-summary-llm` `bin/summary_harness.py`).
+    static func refinedTitleSystemPrompt(languageName: String) -> String {
+        "You write short, faithful meeting titles. Return JSON only, matching "
+            + #"{"candidates": ["...", "...", "..."], "best_title": "..."}: 3 distinct candidate "#
+            + "titles in \(languageName), then copy the single most specific and "
+            + "faithful candidate into best_title. Each title must be 3-7 words (or <= 24 "
+            + "characters for CJK). Strictly use only concrete topics, projects, products, "
+            + "people or decisions explicitly stated in the summary or transcript excerpt. "
+            + "Never invent names, dates or numbers, and never claim a decision was made if "
+            + "it was only discussed. Prefer the main recurring topic or deliverable over a "
+            + "side remark. Avoid generic fillers like 'Meeting Summary', 'Weekly Sync', "
+            + "'Team Discussion' or 'Update'. Plain text only: no quotes, emoji or Markdown."
+    }
 
     // MARK: - Stopwords & Generic Vocabulary (EN/IT/FR/DE/ES/PT + CJK)
 
@@ -490,10 +505,20 @@ public enum LocalLLMTitleEngine {
         return best?.title
     }
 
+    /// The model's own `bestTitle` once sanitized, when it is a valid specific title; otherwise the best candidate.
+    public static func selectRefinedTitle(bestTitle: String?, candidates: [String], speakers: [String] = []) -> String? {
+        if let best = bestTitle.map(sanitizeTitle), validateCandidate(best, speakers: speakers).ok { return best }
+        return pickBestTitle(candidates: candidates, speakers: speakers)
+    }
+
     /// Parses Stage 2 title candidates from JSON (`{"candidates":[...]}`), embedded JSON, or list/plain-text fallback.
-    public static func parseTitleCandidates(from raw: String) -> [String] {
+    public static func parseTitleCandidates(from raw: String) -> [String] { parseTitleReply(from: raw).candidates }
+
+    /// Parses a Stage 2 reply: `{"candidates":[...],"best_title":"..."}`, the candidate-only JSON of earlier prompts,
+    /// either embedded in other text, or a plain list.
+    public static func parseTitleReply(from raw: String) -> (candidates: [String], bestTitle: String?) {
         let text = LocalLLMSummaryVerifier.stripReasoningAndFences(raw, structured: true)
-        if let direct = decodeCandidatesJSON(text), !direct.isEmpty {
+        if let direct = decodeTitleJSON(text) {
             return direct
         }
         // Scan for embedded JSON object
@@ -501,7 +526,7 @@ public enum LocalLLMTitleEngine {
         while let openIdx = text[searchStart...].firstIndex(of: "{") {
             if let closeIdx = matchingClosingBrace(in: text, from: openIdx) {
                 let slice = String(text[openIdx...closeIdx])
-                if let parsed = decodeCandidatesJSON(slice), !parsed.isEmpty {
+                if let parsed = decodeTitleJSON(slice) {
                     return parsed
                 }
             }
@@ -532,7 +557,83 @@ public enum LocalLLMTitleEngine {
             }
         }
         let chosen = listCandidates.isEmpty ? plainCandidates : listCandidates
-        return Array(chosen.prefix(5))
+        return (Array(chosen.prefix(5)), nil)
+    }
+
+    // MARK: - Transcript Anchor
+
+    /// The most Unicode code points of the transcript a refined title sees beside the summary.
+    public static let anchorMaxScalars = 1200
+    private static let anchorGap = "\n[...]\n"
+    private static let anchorHeader = "\n\nTranscript excerpt (opening and closing):\n"
+    private static let anchorMinimumClip = 24
+
+    /// The opening and the closing of `transcript`, at most `maxScalars` code points: exact product and feature names
+    /// often survive only there. A transcript that fits is whole. Only bounded windows at both ends are read.
+    public static func buildTitleAnchor(transcript: String, maxScalars: Int = anchorMaxScalars) -> String {
+        let scalars = transcript.unicodeScalars
+        guard maxScalars > 0, !scalars.isEmpty else { return "" }
+        let window = maxScalars * 4
+        let head: [[Unicode.Scalar]], tail: [[Unicode.Scalar]]
+        if scalars.index(scalars.startIndex, offsetBy: 2 * window + 1, limitedBy: scalars.endIndex) == nil {
+            head = anchorLines(scalars[...])
+            tail = head
+            if joinedLength(head) <= maxScalars { return joined(head) }
+        } else {
+            head = anchorLines(scalars.prefix(window))
+            tail = anchorLines(scalars.suffix(window))
+        }
+        let budget = maxScalars - anchorGap.unicodeScalars.count
+        guard budget > 0 else { return "" }
+        let opening = takeAnchorLines(head, budget: budget / 2, fromEnd: false)
+        let closing = takeAnchorLines(tail, budget: budget - joinedLength(opening), fromEnd: true)
+        return [opening, closing].filter { !$0.isEmpty }.map(joined).joined(separator: anchorGap)
+    }
+
+    private static func anchorLines(_ text: Substring.UnicodeScalarView) -> [[Unicode.Scalar]] {
+        Substring(text).split(whereSeparator: \.isNewline).compactMap { line in
+            let spoken = line.replacingOccurrences(of: #"^\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*"#, with: "", options: .regularExpression)
+            let words = spoken.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return words.isEmpty ? nil : Array(words.unicodeScalars)
+        }
+    }
+
+    private static func joined(_ lines: [[Unicode.Scalar]]) -> String {
+        lines.map { String(String.UnicodeScalarView($0)) }.joined(separator: "\n")
+    }
+
+    private static func joinedLength(_ lines: [[Unicode.Scalar]]) -> Int {
+        lines.reduce(0) { $0 + $1.count } + max(0, lines.count - 1)
+    }
+
+    private static func takeAnchorLines(_ lines: [[Unicode.Scalar]], budget: Int, fromEnd: Bool) -> [[Unicode.Scalar]] {
+        var picked: [[Unicode.Scalar]] = []
+        var used = 0
+        for line in fromEnd ? lines.reversed() : lines {
+            let separator = picked.isEmpty ? 0 : 1
+            if used + separator + line.count <= budget {
+                picked.append(line)
+                used += separator + line.count
+                continue
+            }
+            let room = budget - used - separator
+            if room >= anchorMinimumClip { picked.append(clipAnchorLine(line, room: room, keepEnd: fromEnd)) }
+            break
+        }
+        return fromEnd ? picked.reversed() : picked
+    }
+
+    /// Cuts a line longer than `room` at a word boundary when one is near, with an ellipsis where it was cut.
+    private static func clipAnchorLine(_ line: [Unicode.Scalar], room: Int, keepEnd: Bool) -> [Unicode.Scalar] {
+        let keep = room - 1
+        if keepEnd {
+            var part = line.suffix(keep)
+            if let space = part.firstIndex(of: " "), space - part.startIndex < keep / 2 { part = part[(space + 1)...] }
+            return ["…"] + part
+        }
+        var part = line.prefix(keep)
+        if let space = part.lastIndex(of: " "), space > keep / 2 { part = part[..<space] }
+        return part + ["…"]
     }
 
     // MARK: - Stage 1 & Stage 2 Generation
@@ -607,7 +708,8 @@ public enum LocalLLMTitleEngine {
         return (pickBestTitle(candidates: candidates, speakers: compiled.speakers) ?? "", resp.elapsedMs)
     }
 
-    /// Stage 2 (refined): generates 3 candidate titles from the verified summary and ranks them deterministically.
+    /// Stage 2 (refined, `title-v2-hybrid`): asks for 3 candidates and a `best_title` grounded in the verified summary
+    /// and the transcript anchor. Without a summary (a title-only model) the transcript sketch takes its place.
     public static func generateTitles(
         backend: any LocalLLMBackend,
         compiled: CompiledTranscript,
@@ -638,29 +740,30 @@ public enum LocalLLMTitleEngine {
             totalMs += stage1.elapsedMs
         }
 
-        let systemPrompt =
-            "You write concise, specific meeting titles. Return JSON matching " +
-            #"{"candidates": ["...", "...", "..."]} with 3 distinct candidate titles "# +
-            "in \(compiled.languageName). Each title must be 3-9 words (or <= 24 chars " +
-            "for CJK), name the concrete topic/project/decision, and avoid generic fillers " +
-            "like 'Meeting Summary', 'Weekly Sync', 'Team Discussion', or 'Update'."
+        let systemPrompt = refinedTitleSystemPrompt(languageName: compiled.languageName)
+        let hasSummary = !summaryMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let evidence = hasSummary ? String(summaryMarkdown.prefix(4500)) : buildTitleSketch(transcript: compiled.text)
 
         let totalOut = 160
         let speakersHeader = compiled.speakers.isEmpty ? "Unknown" : compiled.speakers.joined(separator: ", ")
-        let prefix = "Speakers: \(speakersHeader)\n\nSummary:\n"
-        let fixedTokens = counter(systemPrompt) + counter(prefix) + 128
+        let prefix = "Speakers: \(speakersHeader)\n\n\(hasSummary ? "Summary" : "Transcript sketch"):\n"
+        let fixedTokens = counter(systemPrompt) + counter(prefix) + counter(anchorHeader) + 128
         let avail = ctxSize - totalOut - fixedTokens
         guard avail > 0 else {
             throw LocalLLMHarnessError.insufficientContextBudget(ctxSize: ctxSize, requiredTokens: totalOut + fixedTokens)
         }
 
-        let summaryPrefix = String(summaryMarkdown.prefix(4500))
-        let boundedSummary = LocalLLMSummaryPrompt.trimToTokenBudget(summaryPrefix, maxTokens: avail, countTokens: counter)
+        // The summary stays primary: the anchor takes at most a third of the budget, the summary all it leaves.
+        let anchor = LocalLLMSummaryPrompt.trimToTokenBudget(
+            buildTitleAnchor(transcript: compiled.text), maxTokens: avail / 3, countTokens: counter)
+        let boundedEvidence = LocalLLMSummaryPrompt.trimToTokenBudget(
+            evidence, maxTokens: avail - (anchor.isEmpty ? 0 : counter(anchor)), countTokens: counter)
+        let userPrompt = prefix + boundedEvidence + (anchor.isEmpty ? "" : anchorHeader + anchor)
         let resp = try await backend.complete(
             LocalLLMCompletionRequest(
                 messages: [
                     LocalLLMChatMessage(role: .system, content: systemPrompt),
-                    LocalLLMChatMessage(role: .user, content: prefix + boundedSummary),
+                    LocalLLMChatMessage(role: .user, content: userPrompt),
                 ],
                 maxTokens: totalOut,
                 temperature: 0.0,
@@ -677,8 +780,9 @@ public enum LocalLLMTitleEngine {
             candidates = []
             refined = nil
         } else {
-            candidates = parseTitleCandidates(from: resp.content)
-            refined = pickBestTitle(candidates: candidates, speakers: compiled.speakers)
+            let reply = parseTitleReply(from: resp.content)
+            candidates = reply.candidates
+            refined = selectRefinedTitle(bestTitle: reply.bestTitle, candidates: candidates, speakers: compiled.speakers)
         }
 
         let finalTitle: String? = refined ?? (instant.isEmpty ? nil : instant)
@@ -741,19 +845,19 @@ public enum LocalLLMTitleEngine {
         return out
     }
 
-    private static func decodeCandidatesJSON(_ text: String) -> [String]? {
+    /// Nil when `text` is not JSON or holds no title at all.
+    private static func decodeTitleJSON(_ text: String) -> (candidates: [String], bestTitle: String?)? {
         guard let data = text.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data)
         else { return nil }
-        if let dict = parsed as? [String: Any], let arr = dict["candidates"] as? [Any] {
-            return arr.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
+        func title(_ value: Any?) -> String? {
+            guard let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return text
         }
-        if let arr = parsed as? [Any] {
-            return arr.compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-        }
-        return nil
+        let object = parsed as? [String: Any]
+        let candidates = ((object?["candidates"] ?? parsed) as? [Any] ?? []).compactMap(title)
+        let best = title(object?["best_title"])
+        return candidates.isEmpty && best == nil ? nil : (candidates, best)
     }
 
     private static func matchingClosingBrace(in text: String, from openIdx: String.Index) -> String.Index? {

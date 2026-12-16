@@ -41,7 +41,7 @@ extension RecordingController {
         // Marked queued at once: a kill before the hand-off leaves the note interrupted, not silently audio only.
         let status: NoteStatus = after == .transcribe ? .queued : .audioOnly
         let seal: @Sendable (inout Note) -> Void = { note in
-            note.title = finalTitle; note.duration = duration; note.audio = .plain; note.status = status
+            note.setRecordingTitle(finalTitle, defaultTitle: current.defaultTitle); note.duration = duration; note.audio = .plain; note.status = status
             if tooLong { note.failure = .long }
         }
         let sealed = (try? await parts.notes.update(id, seal)) ?? nil

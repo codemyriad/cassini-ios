@@ -476,8 +476,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         }
         let record = ProvenanceRecord(provenance: run, transcript: segments)
         let date = clock.now, before = UUID(), after = UUID()
+        let draftTitle = AutomaticTitle.draft(for: segments, language: language)
         do {
             let saved = try await notes.mutate(context.noteID) { note in
+                note.applyDraftTitle(draftTitle)
                 note.saveCurrentVersion(.previous, id: before, date: date)
                 note.transcript = segments
                 note.language = language

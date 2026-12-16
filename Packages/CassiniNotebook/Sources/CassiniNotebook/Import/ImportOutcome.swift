@@ -43,8 +43,11 @@ public enum ImportedNote {
     public static func make(id: UUID, displayName: String?, fallbackTitle: String, sha256: String, importedAt: Date,
                             audio: ImportedAudio, document: PortableTranscript? = nil,
                             sourceModifiedAt: Date? = nil) -> Note {
-        var note = Note(id: id, title: ImportTitles.title(displayName: displayName, fallback: fallbackTitle),
+        let received = ImportTitles.title(displayName: displayName, fallback: "")
+        var note = Note(id: id, title: received.isEmpty ? fallbackTitle : received,
                         createdAt: importedAt, audioFilename: audio.filename)
+        // A file's own name or title is the person's (`.user`); only the placeholder of a nameless one is ours.
+        if received.isEmpty { note.titleSource = .meetingWindow }
         note.originalAudioFilename = audio.originalFilename
         note.duration = audio.duration
         note.waveform = audio.waveform
@@ -59,7 +62,7 @@ public enum ImportedNote {
         note.meetingTime = document.meetingTime
         note.userStartedAt = document.userStartedAt
         note.bookmarks = document.moments
-        if let title = NoteTitles.fit(document.title) { note.title = title }
+        if let title = NoteTitles.fit(document.title) { note.rename(to: title) }
         if let createdAt = document.createdAt { note.createdAt = createdAt }
         if let duration = document.duration { note.duration = duration }
         if document.hasTranscript {

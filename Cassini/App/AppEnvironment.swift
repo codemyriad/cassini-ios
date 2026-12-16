@@ -49,6 +49,9 @@ import CassiniEngineTesting
     var models = ModelCatalog.defaultRoot
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
+    /// The local models that may refine titles. None yet: no title or summary model has a published pin (cassini-ux
+    /// `contract/MODELS.md`) and the app links no runtime for one, so every title stays the draft made without a model.
+    var titleModels: @Sendable () async -> [TitleRefinementModel] = { [] }
     var downloadTranscriber: (any Transcribing)?
 
     /// What a UI-test launch asks for.

@@ -24,6 +24,8 @@ import CassiniWhistle
     let recording: RecordingStore
     let precomputer: (any RecordingPrecomputing)?
     let semanticSearch: SemanticSearchService?
+    /// Refines drafted titles when an optional local model is installed (`AppEnvironment.titleModels`).
+    let titles: TitleRefinementService?
     private let appActiveFlag = AppActiveFlag()
     private let memoryWarningFlag = MemoryWarningFlag()
     let imports: ImportStore
@@ -71,28 +73,36 @@ import CassiniWhistle
         let liveTranscript = RecordingLiveTranscript(drafts: drafts)
         let liveVoices = voices.liveVoices
         let warningFlag = memoryWarningFlag
+        let pressure = SemanticIndexPressure(
+            thermalState: { ProcessInfo.processInfo.thermalState },
+            availableMemory: TranscriptionJob.availableMemory,
+            physicalMemory: { ProcessInfo.processInfo.physicalMemory },
+            isMemoryWarningActive: { warningFlag.isActive },
+            isBackgrounded: { !activeFlag.isActive }
+        )
         let semanticSearch: SemanticSearchService? = (try? SemanticSearchCache(libraryRoot: environment.root)).map { cache in
             SemanticSearchService(
                 cache: cache,
                 embedder: OnnxEmbeddingProvider(modelsRoot: environment.models),
-                pressure: SemanticIndexPressure(
-                    thermalState: { ProcessInfo.processInfo.thermalState },
-                    availableMemory: TranscriptionJob.availableMemory,
-                    physicalMemory: { ProcessInfo.processInfo.physicalMemory },
-                    isMemoryWarningActive: { warningFlag.isActive },
-                    isBackgrounded: { !activeFlag.isActive }
-                )
+                pressure: pressure
             )
         }
         self.semanticSearch = semanticSearch
-        let beginAudioWork: (@Sendable () async -> Void)?
-        let endAudioWork: (@Sendable () async -> Void)?
-        if let semanticSearch {
-            beginAudioWork = { await semanticSearch.beginPreemption() }
-            endAudioWork = { await semanticSearch.endPreemption() }
-        } else {
-            beginAudioWork = nil
-            endAudioWork = nil
+        let recordingFlag = RecordingFlag()
+        let titles = library.noteStore.map { notes in
+            TitleRefinementService(notes: notes, models: environment.titleModels, isSuspended: {
+                recordingFlag.isActive || pressure.suspendReason(preempted: false) != nil
+            })
+        }
+        self.titles = titles
+        // Audio work waits until every optional model is out of memory.
+        let beginAudioWork: @Sendable () async -> Void = {
+            await semanticSearch?.beginPreemption()
+            await titles?.beginPreemption()
+        }
+        let endAudioWork: @Sendable () async -> Void = {
+            await semanticSearch?.endPreemption()
+            await titles?.endPreemption()
         }
         let precomputer: (any RecordingPrecomputing)? = library.noteStore.map { notes in
             let checkpoints = CheckpointFiles(notes: notes)
@@ -147,11 +157,16 @@ import CassiniWhistle
         self.precomputer = precomputer
         processing = Self.processing(environment: environment, library: library, voices: voices, settings: settings,
                                      notices: noticeCenter, drafts: drafts, precomputer: precomputer,
-                                     semanticSearch: semanticSearch)
+                                     beginAudioWork: beginAudioWork, endAudioWork: endAudioWork)
         recording = RecordingStore(.init(environment: environment, library: library, processing: processing,
                                          playback: playback, settings: settings, notices: noticeCenter, router: router,
                                          ready: { [startup] in _ = await startup.ready() }, precompute: precomputer,
                                          liveTranscript: liveTranscript))
+        recording.controller.observe { state in
+            guard recordingFlag.isActive != state.inProgress else { return }
+            recordingFlag.set(state.inProgress)
+            Task { await titles?.conditionsChanged() }
+        }
         voiceEnrollment = VoiceEnrollmentAdapter(makeCapture: { AVCaptureAdapter() }, analyzer: environment.analyzer,
             settings: settings, playback: playback, recording: recording,
             root: environment.exports.appendingPathComponent("VoiceEnrollment"),
@@ -188,6 +203,7 @@ import CassiniWhistle
                                                name: ProcessInfo.thermalStateDidChangeNotification) { [precomputer, semanticSearch] in
             precomputer?.wake()
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
+            Task { await titles?.conditionsChanged() }
         }
         powerStateObserver = NotificationObserver(center: .default,
                                                   name: Notification.Name.NSProcessInfoPowerStateDidChange) { [precomputer] in
@@ -197,6 +213,7 @@ import CassiniWhistle
                                                      name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch] in
             warningFlag.set(true)
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
+            Task { await titles?.conditionsChanged() }
         }
         noteScreens = Self.noteScreens(library: library, voices: voices, processing: processing, playback: playback,
                                        recording: recording, exports: exports, trash: trash, router: router, errors: errors,
@@ -266,7 +283,8 @@ import CassiniWhistle
                                    settings: SettingsStore, notices: NoticeCenter,
                                    drafts: DraftNamesStore?,
                                    precomputer: (any RecordingPrecomputing)? = nil,
-                                   semanticSearch: SemanticSearchService? = nil) -> ProcessingStore {
+                                   beginAudioWork: @escaping @Sendable () async -> Void,
+                                   endAudioWork: @escaping @Sendable () async -> Void) -> ProcessingStore {
         let progress = JobProgress(battery: UIDeviceBattery(), uptimeMs: environment.transcriptionUptimeMs, onFinalization: { [settings] in settings.recordFinalization($0) })
         let checkpoints: any CheckpointStoring = library.noteStore.map { CheckpointFiles(notes: $0) } ?? NoLibraryWork()
         voices.drafts = drafts
@@ -276,15 +294,6 @@ import CassiniWhistle
             preemptPrecompute = { await precomputer.preempt() }
         } else {
             preemptPrecompute = nil
-        }
-        let beginAudioWork: (@Sendable () async -> Void)?
-        let endAudioWork: (@Sendable () async -> Void)?
-        if let semanticSearch {
-            beginAudioWork = { await semanticSearch.beginPreemption() }
-            endAudioWork = { await semanticSearch.endPreemption() }
-        } else {
-            beginAudioWork = nil
-            endAudioWork = nil
         }
         let coordinator = library.noteStore.map { notes in
             let job = TranscriptionJob(notes: notes, transcriber: environment.transcriber, analyzer: environment.analyzer,
@@ -419,6 +428,7 @@ import CassiniWhistle
                 }
             }
         }
+        Task { [titles] in await titles?.conditionsChanged() }
         libraryScreen.clockChanged()
         return Task { [noticeCenter, processing, platform = environment.platform] in
             await noticeCenter.refresh()
@@ -430,6 +440,7 @@ import CassiniWhistle
     func enterBackground() {
         appActiveFlag.set(false)
         if let precomputer { Task { await precomputer.preempt() } }
+        Task { [titles] in await titles?.conditionsChanged() }
         if let semanticSearch {
             let activeFlag = appActiveFlag
             Task {
@@ -498,6 +509,13 @@ import CassiniWhistle
 /// Thread-safe app foreground flag shared with `CAFPrefixPrecomputer` off the main actor.
 private final class AppActiveFlag: Sendable {
     private let flag = Mutex(true)
+    var isActive: Bool { flag.withLock { $0 } }
+    func set(_ value: Bool) { flag.withLock { $0 = value } }
+}
+
+/// Whether a recording is under way, shared with `TitleRefinementService` off the main actor.
+private final class RecordingFlag: Sendable {
+    private let flag = Mutex(false)
     var isActive: Bool { flag.withLock { $0 } }
     func set(_ value: Bool) { flag.withLock { $0 = value } }
 }
