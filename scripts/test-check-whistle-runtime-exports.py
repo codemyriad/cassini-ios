@@ -94,9 +94,9 @@ def facts(imports, linked=LINKED, platform='IOSSIMULATOR'):
 
 class LooseRuntimeTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix='cassini runtime ')
+        self.directory = tempfile.TemporaryDirectory(prefix='zirmeto runtime ')
         self.root = Path(self.directory.name) / 'RuntimeRoot'
-        self.binary = Path(self.directory.name) / 'CassiniWhistleRuntime'
+        self.binary = Path(self.directory.name) / 'ZirmetoWhistleRuntime'
         self.binary.write_bytes(b'framework')
         self.host = {'/usr/lib/system/libsystem_pthread.dylib': ({'_pthread_create'}, [])}
         self.write('usr/lib/libc++.1.dylib', fat((0x01000007, 3, b'x86'),
@@ -182,7 +182,7 @@ class LooseRuntimeTests(unittest.TestCase):
 
 class SharedCacheTests(unittest.TestCase):
     def test_exports_are_read_from_the_cache_and_its_subcaches(self):
-        with tempfile.TemporaryDirectory(prefix='cassini cache ') as directory:
+        with tempfile.TemporaryDirectory(prefix='zirmeto cache ') as directory:
             root = Path(directory) / 'RuntimeRoot'
             caches = root / 'System/Library/Caches/com.apple.dyld'
             caches.mkdir(parents=True)
@@ -223,7 +223,7 @@ class SharedCacheTests(unittest.TestCase):
 class ParsingTests(unittest.TestCase):
     def test_dyld_info_output(self):
         imports = checker.parse_imports(
-            '/x/CassiniWhistleRuntime [arm64]:\n    -imports:\n'
+            '/x/ZirmetoWhistleRuntime [arm64]:\n    -imports:\n'
             '      0x0000  __ZTVN10__cxxabiv117__class_type_infoE  (from libc++)\n'
             '      0x0001  _abort  (from libSystem)\n'
             '      0x0077  __Znwm  (from <weak-def-coalesce>)\n')
@@ -232,14 +232,14 @@ class ParsingTests(unittest.TestCase):
         with self.assertRaisesRegex(checker.Refused, 'unexpected dyld_info -imports line: 0x0002  _strlen_weak'):
             checker.parse_imports('/x/y [arm64]:\n    -imports:\n      0x0001  _abort  (from libSystem)\n'
                                   '      0x0002  _strlen_weak [weak-import] (from <flat-namespace>)\n')
-        linked = checker.parse_linked('/x/CassiniWhistleRuntime [arm64]:\n    -linked_dylibs:\n'
+        linked = checker.parse_linked('/x/ZirmetoWhistleRuntime [arm64]:\n    -linked_dylibs:\n'
                                       '        attributes       load path\n'
                                       '                         /usr/lib/libc++.1.dylib\n'
                                       '                         /usr/lib/libSystem.B.dylib\n')
         self.assertEqual(linked, LINKED)
         self.assertEqual([checker.leaf(path) for path in linked], ['libc++', 'libSystem'])
         with self.assertRaises(checker.Refused):
-            checker.parse_linked('/x/CassiniWhistleRuntime [arm64]:\n')
+            checker.parse_linked('/x/ZirmetoWhistleRuntime [arm64]:\n')
 
     def test_the_trie_reader_joins_edges_and_rejects_loops(self):
         self.assertEqual(checker.trie_names(nested_trie()), {'_memcpy', '_memset', '_abort'})

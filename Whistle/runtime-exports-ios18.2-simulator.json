@@ -8,7 +8,7 @@
     "ProductBuildVersion": "22C150"
   },
   "layout": "dylibs",
-  "binary": "DerivedData.noindex/Build/Products/Debug-iphonesimulator/Cassini.app/Frameworks/CassiniWhistleRuntime.framework/CassiniWhistleRuntime",
+  "binary": "DerivedData.noindex/Build/Products/Debug-iphonesimulator/Zirmeto.app/Frameworks/ZirmetoWhistleRuntime.framework/ZirmetoWhistleRuntime",
   "binarySha256": "7922c9fcfcc668be4998621f1822cf7e394c79d33b225dba4151f6e8bacc8501",
   "platform": "IOSSIMULATOR",
   "libraries": {

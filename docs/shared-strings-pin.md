@@ -1,21 +1,21 @@
 # Shared string source
 
-The current global shared catalog pin (updated in D-1470) is `codemyriad/cassini-ux`
-`692d5b63d3d0b105f27ead6674ea200f6835f216`, `strings/strings.json`, SHA-256
-`05ea3d1974f72105c636789bf2982b3a635aa88dfcb57e9cc26f2921906478e7`.
+The current global shared catalog pin (updated in D-1318) is `codemyriad/cassini-ux`
+`aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7`, `strings/strings.json`, SHA-256
+`0e29554ac503e4afaab7de9e14c4dde2ad403f1315e7b1e0e298b542114c91fe`.
 `contracts/shared-strings/UPSTREAM.json` is the global source pin and points to the complete, byte-identical catalog in
-`Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/strings/strings.json`; `contracts/wave5-strings/UPSTREAM.json`
+`Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/strings/strings.json`; `contracts/wave5-strings/UPSTREAM.json`
 and the resource bundle pin use the same commit and hash. The generators reject disagreement between them.
 
 `scripts/generate-status-badge-strings.py` emits the implemented badge and provenance selection: the ten existing shared badge /
 interrupted-position keys and the seven `states.phone.*` labels (`audioOnly`, `cantPlay`, `cantReadTranscript`,
 `couldntTranscribe`, `newerFormat`, `pausedAt`, `queued`), plus the two L-10 header subtitle templates. All six translations and named placeholders remain
-verbatim. The generated catalog is `Cassini/Resources/Strings/StatusBadge.xcstrings`, with literal lookup call sites
-only in `Cassini/Strings/StatusBadgeStrings.swift`. App language bundle selection remains in the existing
+verbatim. The generated catalog is `Zirmeto/Resources/Strings/StatusBadge.xcstrings`, with literal lookup call sites
+only in `Zirmeto/Strings/StatusBadgeStrings.swift`. App language bundle selection remains in the existing
 `StatusBadgeCopy` adapter.
 
 `scripts/generate-meeting-strings.py` emits the implemented Phase 1 meeting selection from the same pinned catalog into
-`Cassini/Resources/Strings/MeetingPhase1.xcstrings` and `Cassini/Strings/MeetingPhase1Copy.swift`: WP3 chrome
+`Zirmeto/Resources/Strings/MeetingPhase1.xcstrings` and `Zirmeto/Strings/MeetingPhase1Copy.swift`: WP3 chrome
 (`library.allMeetings`, `library.backToAllMeetings`, `meeting.find.placeholder`) and WP5 transcribing status, details,
 draft heading and compact speaker-match copy (`common.stop`, `transcribing.heading`, `transcribing.eta.minutes`,
 `transcribing.details.a11y`, `transcribing.stopAndKeepProgress`, `transcribing.transcriptSoFar`,
@@ -52,7 +52,7 @@ unchanged; no shared source was edited.
 D50.2/D50.3 Markdown export copy and S-5 vectors are pinned to cassini-ux `7cdb069fb0b71953feeeb7a6805c63835f968540`.
 The selected Markdown entries remain byte-identical to Android's selected catalog; the full source catalog SHA-256
 is `8b20048485bd928d2067806284c381ffb8033768ecf084387600517d0006690f`. Per-file hashes and selected ids are recorded in
-`Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/markdown/UPSTREAM.json`. No shared source was edited.
+`Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/markdown/UPSTREAM.json`. No shared source was edited.
 
 The Whistle fallback notice (#117) is vendored from cassini-ux `7cdb069fb0b71953feeeb7a6805c63835f968540`,
 `strings/strings.json` (SHA-256 `8b20048485bd928d2067806284c381ffb8033768ecf084387600517d0006690f`): entry
@@ -72,10 +72,10 @@ Wave 5 first-run hero and backup-gated privacy copy (`D-974`, `L-27`, `D98`) is 
 `contracts/wave5-strings/strings.json` alongside `contracts/wave5-strings/UPSTREAM.json`.
 `scripts/generate-wave5-strings.py` compiles the eight iOS Wave 5 IDs (`firstRun.hero.title`, `firstRun.hero.subtitle`,
 `firstRun.hero.phoneBackupQualifier`, `firstRun.hero.subtitlePhoneNote`, `privacy.onDevice.{iphone,ipad}.{withBackup,backupExcluded}`)
-into `Cassini/Resources/Strings/LibraryWave5.xcstrings` and `Cassini/Strings/LibraryWave5Copy.swift`, and the four Phase 2
+into `Zirmeto/Resources/Strings/LibraryWave5.xcstrings` and `Zirmeto/Strings/LibraryWave5Copy.swift`, and the four Phase 2
 Saved voices IDs (`D-1047`, `L-67`: `savedVoices.howToAdd`, `savedVoices.row.meetingCount`, `savedVoices.row.meta`,
-`savedVoices.row.stale`) into `Cassini/Resources/Strings/SavedVoicesPhase2.xcstrings` and
-`Cassini/Strings/SavedVoicesPhase2Copy.swift` across all six locales. It also synchronises the 18 Phase 2 entries
+`savedVoices.row.stale`) into `Zirmeto/Resources/Strings/SavedVoicesPhase2.xcstrings` and
+`Zirmeto/Strings/SavedVoicesPhase2Copy.swift` across all six locales. It also synchronises the 18 Phase 2 entries
 in Settings, Speakers, Trash and Failures from their shared IDs, retaining native lookup keys and compiling
 named placeholders to native format arguments.
 These include all 11 iOS additions from cassini-ux #44 and six existing phone entries now declared for iOS.
@@ -121,7 +121,7 @@ the coordinated import policy is verified byte-identical and the Markdown select
 
 D-1131 (D110, L-65) advances the complete shared catalogs (`contracts/shared-strings/UPSTREAM.json`,
 `contracts/wave5-strings/UPSTREAM.json`, `contracts/import-types/UPSTREAM.json`,
-`Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/UPSTREAM.json`, and the Markdown selection's
+`Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/UPSTREAM.json`, and the Markdown selection's
 `source_commit`) to `codemyriad/cassini-ux` `d9bf213a30179c395657e8d8ecd34fe2b987af1a` (SHA-256
 `fedf8cfa51992ded96fafb5d4f15af7e5d1700f877575b51caf0f5da6ad970fa`), adding the "Report a problem" copy in Settings › About
 and regenerating all compiled subsets across all six languages.

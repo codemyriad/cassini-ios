@@ -74,7 +74,7 @@ class FakeClock:
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="cassini events ")
+        self.temp = tempfile.TemporaryDirectory(prefix="zirmeto events ")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.log = self.root / "log"
@@ -93,7 +93,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(finish(process), 23)
 
     def test_fleet_slot_marker_does_not_bypass_shared_mac_flock_and_nested_ios_reuses_it(self):
-        lock = self.root / ".cassini-heavy.lock"
+        lock = self.root / ".zirmeto-heavy.lock"
         code = f'''set -euo pipefail
 root={str(ROOT)!r}
 heavy_lock={str(lock)!r}
@@ -104,12 +104,12 @@ die() {{ echo "$*" >&2; exit 1; }}
 trap release_heavy_lock EXIT
 take_heavy_lock
 # A nested iOS leg must reuse the parent lock, even with its own empty lock_pid.
-( export CASSINI_IOS_LOCK_HELD=1; lock_pid=""; take_heavy_lock; test -z "$lock_pid" )
+( export ZIRMETO_IOS_LOCK_HELD=1; lock_pid=""; take_heavy_lock; test -z "$lock_pid" )
 echo READY
 read -r finish
 '''
-        env = dict(os.environ, CASSINI_HEAVY_LOCK_HELD="1", TMPDIR=str(self.root))
-        env.pop("CASSINI_IOS_LOCK_HELD", None)
+        env = dict(os.environ, ZIRMETO_HEAVY_LOCK_HELD="1", TMPDIR=str(self.root))
+        env.pop("ZIRMETO_IOS_LOCK_HELD", None)
         process = subprocess.Popen(["/bin/bash", "-c", code], env=env, text=True,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
@@ -129,7 +129,7 @@ read -r finish
                 stream.close()
 
     def test_yield_heavy_lock_hands_off_to_queued_waiter_and_skips_when_busy_or_external(self):
-        lock = self.root / ".cassini-heavy.lock"
+        lock = self.root / ".zirmeto-heavy.lock"
         code = f'''set -euo pipefail
 root={str(ROOT)!r}
 heavy_lock={str(lock)!r}
@@ -146,7 +146,7 @@ take_heavy_lock
 first_iphone=udid-1; before="$lock_pid"; yield_heavy_lock_if_idle; test "$lock_pid" = "$before"
 first_iphone=""
 # External lock marker has empty lock_pid and must be a no-op.
-( export CASSINI_IOS_LOCK_HELD=1; lock_pid=""; yield_heavy_lock; test -z "$lock_pid" )
+( export ZIRMETO_IOS_LOCK_HELD=1; lock_pid=""; yield_heavy_lock; test -z "$lock_pid" )
 echo HELD
 read -r go
 yield_heavy_lock_if_idle
@@ -154,8 +154,8 @@ echo REACQUIRED
 read -r finish
 '''
         env = dict(os.environ, TMPDIR=str(self.root))
-        env.pop("CASSINI_IOS_LOCK_HELD", None)
-        env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+        env.pop("ZIRMETO_IOS_LOCK_HELD", None)
+        env.pop("ZIRMETO_HEAVY_LOCK_HELD", None)
         process = subprocess.Popen(["/bin/bash", "-c", code], env=env, text=True,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         waiter_code = (
@@ -199,7 +199,7 @@ read -r finish
                 (derived / "test-logs-ios18").mkdir(parents=True)
                 smoke_list = case_dir / "smoke.txt"
                 smoke_list.write_text("SmokeTests\n")
-                lock = case_dir / ".cassini-heavy.lock"
+                lock = case_dir / ".zirmeto-heavy.lock"
                 marker = case_dir / "prebuilt-check.txt"
                 check_script = case_dir / "check_prebuilt.py"
                 check_script.write_text(
@@ -212,11 +212,11 @@ read -r finish
                     "        fcntl.flock(handle, fcntl.LOCK_UN)\n"
                     "    except BlockingIOError:\n"
                     "        locked = True\n"
-                    "held = os.environ.get('CASSINI_IOS_LOCK_HELD', '')\n"
+                    "held = os.environ.get('ZIRMETO_IOS_LOCK_HELD', '')\n"
                     "pathlib.Path(marker_path).write_text(f'held={held}\\nlocked={locked}\\n')\n"
                     "pathlib.Path(leg_counts_path).write_text('iOS 18.2 hosted 1/1\\n')\n"
                 )
-                # Stub test.sh so prebuilt records CASSINI_IOS_LOCK_HELD and whether the flock is still held.
+                # Stub test.sh so prebuilt records ZIRMETO_IOS_LOCK_HELD and whether the flock is still held.
                 (fake_root / "scripts" / "test.sh").write_text(
                     "#!/bin/bash\n"
                     f"exec {shlex.quote(sys.executable)} {shlex.quote(str(check_script))} "
@@ -257,8 +257,8 @@ take_heavy_lock
 run_ios18_leg
 '''
                 env = dict(os.environ, TMPDIR=str(case_dir))
-                env.pop("CASSINI_IOS_LOCK_HELD", None)
-                env.pop("CASSINI_HEAVY_LOCK_HELD", None)
+                env.pop("ZIRMETO_IOS_LOCK_HELD", None)
+                env.pop("ZIRMETO_HEAVY_LOCK_HELD", None)
                 result = subprocess.run(["/bin/bash", "-c", code], env=env, text=True,
                                         capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -274,9 +274,9 @@ run_ios18_leg
     def test_ios_lockf_callers_use_the_same_reentrancy_marker(self):
         for name in ("screenshots.sh", "sherpa-bench.sh", "speaker-smoke.sh"):
             text = (ROOT / "scripts" / name).read_text()
-            self.assertIn('${CASSINI_IOS_LOCK_HELD:-}', text)
-            self.assertIn('exec env CASSINI_IOS_LOCK_HELD=1 CASSINI_HEAVY_LOCK_HELD=1 /usr/bin/lockf -k', text)
-            self.assertNotIn('${CASSINI_HEAVY_LOCK_HELD:-}', text)
+            self.assertIn('${ZIRMETO_IOS_LOCK_HELD:-}', text)
+            self.assertIn('exec env ZIRMETO_IOS_LOCK_HELD=1 ZIRMETO_HEAVY_LOCK_HELD=1 /usr/bin/lockf -k', text)
+            self.assertNotIn('${ZIRMETO_HEAVY_LOCK_HELD:-}', text)
 
     def test_simulator_cleanup_waits_for_owner_for_both_tier_names(self):
         scripts = self.root / "scripts"
@@ -306,7 +306,7 @@ else:
                     (self.root / name).unlink(missing_ok=True)
                 gate.write_text(source.replace('test.sh" simulator >', f'test.sh" {tier} >'))
                 marker = self.root / "owner.pid"
-                env = dict(os.environ, CASSINI_GATE_OWNER_FILE=str(marker))
+                env = dict(os.environ, ZIRMETO_GATE_OWNER_FILE=str(marker))
                 with events.Events() as queue:
                     queue.file(self.root)
                     owner = subprocess.Popen(["/bin/bash", str(gate), "owner"], env=env)
@@ -346,7 +346,7 @@ else:
         gate = scripts / "simulator-gate.sh"
         shutil.copy2(ROOT / "scripts/simulator-gate.sh", gate)
         marker = self.root / "owner.pid"
-        env = dict(os.environ, CASSINI_GATE_OWNER_FILE=str(marker))
+        env = dict(os.environ, ZIRMETO_GATE_OWNER_FILE=str(marker))
         # Real macOS Bash defers its TERM trap while this foreground child runs.
         fake = scripts / "test.sh"
         fake.write_text('''#!/bin/bash
@@ -410,11 +410,14 @@ for name in ('fixture-owner.pid', 'child.pid', 'grandchild.pid'):
         # Include a space in the helper's path, as ps prints argv without quoting it.
         helper = self.root / "test-events.py"
         shutil.copy2(HELPER, helper)
-        lock = self.root / ".cassini-heavy.lock"
+        lock = self.root / ".zirmeto-heavy.lock"
         (self.root / "grandchild.py").write_text(
             "import os, pathlib, signal\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-            "pathlib.Path('grandchild.pid').write_text(str(os.getpid()))\n"
+            # The directory watcher can wake as soon as the file is created.
+            # Publish the PID only after write_text has closed the complete file.
+            "pathlib.Path('grandchild.tmp').write_text(str(os.getpid()))\n"
+            "os.replace('grandchild.tmp', 'grandchild.pid')\n"
             "while True: signal.pause()\n")
         (self.root / "child.py").write_text(
             "import os, pathlib, subprocess, sys\n"
@@ -423,10 +426,10 @@ for name in ('fixture-owner.pid', 'child.pid', 'grandchild.pid'):
         (self.root / "owner.py").write_text(
             "import os, pathlib, signal, subprocess, sys\n"
             f"p = subprocess.Popen([sys.executable, '-I', {str(helper)!r}, 'hold',\n"
-            "    '.cassini-heavy.lock', str(os.getpid()), 'held', 'regression'])\n"
+            "    '.zirmeto-heavy.lock', str(os.getpid()), 'held', 'regression'])\n"
             "pathlib.Path('holder.pid').write_text(str(p.pid))\n"
             "subprocess.run([sys.executable, '-I', 'test-events.py', 'lock-ready',\n"
-            "    str(p.pid), '.cassini-heavy.lock', 'held', '30'], check=True)\n"
+            "    str(p.pid), '.zirmeto-heavy.lock', 'held', '30'], check=True)\n"
             "subprocess.Popen([sys.executable, '-I', 'child.py'])\n"
             "signal.pause()\n")
         stopper = None

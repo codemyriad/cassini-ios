@@ -106,7 +106,7 @@ def bundle(cache, offline=False):
     platform = env["PLATFORM_NAME"]
     architectures = set(env["ARCHS"].split())
     app = Path(env["TARGET_BUILD_DIR"]) / env["WRAPPER_NAME"]
-    framework = app / "Frameworks/CassiniWhistleRuntime.framework"
+    framework = app / "Frameworks/ZirmetoWhistleRuntime.framework"
     resources = app / "Whistle"
     if architectures != {"arm64"} or platform not in {"iphoneos", "iphonesimulator"}:
         # There is no pinned x86_64 artifact. Never pretend another architecture can load arm64.
@@ -119,7 +119,7 @@ def bundle(cache, offline=False):
     kind = "ios-sim-arm64" if platform == "iphonesimulator" else "ios-arm64"
     executable = app / env["EXECUTABLE_NAME"]
     app_links = subprocess.check_output(["otool", "-L", executable], text=True)
-    if "CassiniWhistleRuntime.framework" in app_links:
+    if "ZirmetoWhistleRuntime.framework" in app_links:
         raise ValueError("Whistle must be lazy-loaded after privacy checks, never linked for app launch")
     archive = fetch(cache, kind + "/libneedle.a", offline)
     fetch(cache, kind + "/needle.h", offline)
@@ -130,14 +130,14 @@ def bundle(cache, offline=False):
     with tempfile.TemporaryDirectory(prefix="whistle-", dir=framework.parent) as staging:
         staged = Path(staging) / framework.name
         staged.mkdir()
-        binary = staged / "CassiniWhistleRuntime"
+        binary = staged / "ZirmetoWhistleRuntime"
         exports = Path(staging) / "exports.txt"
         exports.write_text("".join("_" + name + "\n" for name in EXPORTS))
         target = "arm64-apple-ios" + DEPLOYMENT_TARGET + ("-simulator" if platform == "iphonesimulator" else "")
         run(["xcrun", "clang++", "-target", target, "-isysroot", sdk, "-dynamiclib",
              "-Wl,-undefined,error", "-Wl,-no_weak_imports", "-Wl,-force_load," + str(archive),
              "-Wl,-exported_symbols_list," + str(exports), "-install_name",
-             "@rpath/CassiniWhistleRuntime.framework/CassiniWhistleRuntime", "-lc++", "-o", binary])
+             "@rpath/ZirmetoWhistleRuntime.framework/ZirmetoWhistleRuntime", "-lc++", "-o", binary])
         imports = subprocess.check_output(["nm", "-uj", binary], text=True).splitlines()
         check_imports(kind, imports)
         build = subprocess.check_output(["xcrun", "vtool", "-show-build", binary], text=True)
@@ -146,13 +146,13 @@ def bundle(cache, offline=False):
         dependencies = subprocess.check_output(["otool", "-L", binary], text=True)
         print(dependencies, flush=True)
         linked = {line.strip().split(" ")[0] for line in dependencies.splitlines()[1:]}
-        allowed = {"@rpath/CassiniWhistleRuntime.framework/CassiniWhistleRuntime",
+        allowed = {"@rpath/ZirmetoWhistleRuntime.framework/ZirmetoWhistleRuntime",
                    "/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib"}
         if linked - allowed:
             raise ValueError(f"Whistle unreviewed runtime dependency: {sorted(linked - allowed)}")
         (staged / "Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleExecutable": binary.name, "CFBundleIdentifier": "io.codemyriad.cassini.whistle.runtime",
-            "CFBundleName": "CassiniWhistleRuntime", "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleExecutable": binary.name, "CFBundleIdentifier": "io.codemyriad.zirmeto.whistle.runtime",
+            "CFBundleName": "ZirmetoWhistleRuntime", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundlePackageType": "FMWK", "CFBundleVersion": "1", "CFBundleShortVersionString": "3.3.0",
             "MinimumOSVersion": DEPLOYMENT_TARGET, "CFBundleSupportedPlatforms": ["iPhoneSimulator" if kind == "ios-sim-arm64" else "iPhoneOS"],
         }))
@@ -165,7 +165,7 @@ def bundle(cache, offline=False):
         # Pre-Apple build/export fingerprint, not an installed-runtime check: Apple can encrypt the image.
         # iOS validates the distributed framework's code signature when loading the app-bundled image.
         manifest = {"engineRevision": PINS["engineRevision"], "modelSha256": PINS["artifacts"]["whistle.cact"]["sha256"],
-                    "runtimeIdentity": identity(binary.read_bytes()), "identitySchema": "cassini-whistle-sections-v1", "target": kind, "minimumOS": DEPLOYMENT_TARGET, "sourceArchiveMinimumOS": SOURCE_ARCHIVE_MINIMUM_OS}
+                    "runtimeIdentity": identity(binary.read_bytes()), "identitySchema": "zirmeto-whistle-sections-v1", "target": kind, "minimumOS": DEPLOYMENT_TARGET, "sourceArchiveMinimumOS": SOURCE_ARCHIVE_MINIMUM_OS}
         verify(archive, PINS["artifacts"][kind + "/libneedle.a"])
         shutil.rmtree(framework, ignore_errors=True)
         shutil.move(staged, framework)
@@ -176,7 +176,7 @@ def bundle(cache, offline=False):
         verify(resources / "silero-vad-6.3.onnx", PINS["artifacts"]["silero-vad-6.3.onnx"])
         (resources / "manifest.json").write_text(json.dumps(manifest, sort_keys=True) + "\n")
     fixtures = app / "WhistleTests"
-    if env["CONFIGURATION"] == "Debug" or env.get("CASSINI_WHISTLE_LAB_FIXTURES") == "1":
+    if env["CONFIGURATION"] == "Debug" or env.get("ZIRMETO_WHISTLE_LAB_FIXTURES") == "1":
         fixtures.mkdir(exist_ok=True)
         shutil.copyfile(fetch(cache, "jfk.wav", offline), fixtures / "jfk.wav")
         verify(fixtures / "jfk.wav", PINS["artifacts"]["jfk.wav"])

@@ -15,14 +15,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct CassiniEmbedder {
+struct ZirmetoEmbedder {
     const OrtApi *api;
     OrtEnv *env;
     OrtSession *session;
     OrtMemoryInfo *memory;
 };
 
-static int checked(CassiniEmbedder *e, OrtStatus *status, char *error, size_t capacity) {
+static int checked(ZirmetoEmbedder *e, OrtStatus *status, char *error, size_t capacity) {
     if (!status) return 1;
     if (error && capacity > 0) {
         snprintf(error, capacity, "%s", e->api->GetErrorMessage(status));
@@ -31,11 +31,11 @@ static int checked(CassiniEmbedder *e, OrtStatus *status, char *error, size_t ca
     return 0;
 }
 
-int cassini_embedder_runtime_available(void) {
+int zirmeto_embedder_runtime_available(void) {
     return 1;
 }
 
-void cassini_embedder_destroy(CassiniEmbedder *e) {
+void zirmeto_embedder_destroy(ZirmetoEmbedder *e) {
     if (!e) return;
     if (e->memory) e->api->ReleaseMemoryInfo(e->memory);
     if (e->session) e->api->ReleaseSession(e->session);
@@ -43,12 +43,12 @@ void cassini_embedder_destroy(CassiniEmbedder *e) {
     free(e);
 }
 
-CassiniEmbedder *cassini_embedder_create(const char *model_path, char *error, size_t capacity) {
+ZirmetoEmbedder *zirmeto_embedder_create(const char *model_path, char *error, size_t capacity) {
     if (!model_path || !*model_path) {
         if (error && capacity > 0) snprintf(error, capacity, "Empty model path");
         return NULL;
     }
-    CassiniEmbedder *e = calloc(1, sizeof *e);
+    ZirmetoEmbedder *e = calloc(1, sizeof *e);
     if (!e) {
         if (error && capacity > 0) snprintf(error, capacity, "Out of memory");
         return NULL;
@@ -61,7 +61,7 @@ CassiniEmbedder *cassini_embedder_create(const char *model_path, char *error, si
 
     OrtSessionOptions *options = NULL;
     #define CHECK(expr) if (!checked(e, (expr), error, capacity)) goto options_fail
-    CHECK(e->api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "cassini-embedder", &e->env));
+    CHECK(e->api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "zirmeto-embedder", &e->env));
     CHECK(e->api->DisableTelemetryEvents(e->env));
     CHECK(e->api->CreateSessionOptions(&options));
     CHECK(e->api->SetIntraOpNumThreads(options, 1));
@@ -74,13 +74,13 @@ CassiniEmbedder *cassini_embedder_create(const char *model_path, char *error, si
 options_fail:
     if (options) e->api->ReleaseSessionOptions(options);
 fail:
-    cassini_embedder_destroy(e);
+    zirmeto_embedder_destroy(e);
     return NULL;
     #undef CHECK
 }
 
-int cassini_embedder_run(
-    CassiniEmbedder *e,
+int zirmeto_embedder_run(
+    ZirmetoEmbedder *e,
     const int64_t *input_ids,
     const int64_t *attention_mask,
     size_t seq_len,
@@ -150,13 +150,13 @@ done:
 }
 
 #else
-struct CassiniEmbedder { int unused; };
+struct ZirmetoEmbedder { int unused; };
 
-int cassini_embedder_runtime_available(void) {
+int zirmeto_embedder_runtime_available(void) {
     return 0;
 }
 
-CassiniEmbedder *cassini_embedder_create(const char *model_path, char *error, size_t capacity) {
+ZirmetoEmbedder *zirmeto_embedder_create(const char *model_path, char *error, size_t capacity) {
     (void)model_path;
     if (error && capacity > 0) {
         snprintf(error, capacity, "ONNX Runtime is only linked on iOS");
@@ -164,8 +164,8 @@ CassiniEmbedder *cassini_embedder_create(const char *model_path, char *error, si
     return NULL;
 }
 
-int cassini_embedder_run(
-    CassiniEmbedder *embedder,
+int zirmeto_embedder_run(
+    ZirmetoEmbedder *embedder,
     const int64_t *input_ids,
     const int64_t *attention_mask,
     size_t seq_len,
@@ -180,7 +180,7 @@ int cassini_embedder_run(
     return 0;
 }
 
-void cassini_embedder_destroy(CassiniEmbedder *embedder) {
+void zirmeto_embedder_destroy(ZirmetoEmbedder *embedder) {
     (void)embedder;
 }
 #endif

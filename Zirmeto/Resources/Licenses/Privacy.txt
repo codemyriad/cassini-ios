@@ -1,0 +1,63 @@
+# Privacy
+
+Zirmeto for iOS keeps your recordings, transcripts and voiceprints on your device. Zirmeto does not upload them. Zirmeto has no accounts, no advertising, no analytics and no crash reports. The app connects to the internet only to download its models, and only after you agree.
+
+## The data that Zirmeto keeps
+
+Zirmeto keeps your data in its private app storage (Application Support). Other apps cannot read this storage. Each note has its own folder, `Zirmeto/<noteId>/`. The `<noteId>` is a random identifier.
+
+- Audio: your recordings and the audio files that you import or open with Zirmeto. A recording is `capture.caf` while it records, then `audio.m4a`. Imported audio keeps its own file type.
+- Transcripts: the words and their times, the speaker labels, the speaker names that you give, the bookmarks and the title, in `note.json`. `provenance.json` records which models made the transcript.
+- Unfinished transcription: the words found so far and how far the transcription got, in `work/`. Zirmeto deletes this folder when the transcription ends, when you start again, or when it deletes the note.
+- Voiceprints: a voiceprint is a list of numbers that Zirmeto calculates from the voice of one speaker. Zirmeto uses voiceprints to recognise the people that you name. They are kept in `PrivateVoices/` only, outside the note folders.
+- Settings and state: your choices in Settings (the speech recognition model, the speech language on iOS 26 and later, automatic transcription, identifying speakers and naming voices automatically), your model download decisions and their time, and some one-time notices, in the app's preferences. The queue of transcriptions is in `jobs.json`.
+- Models: the downloaded models, in `ZirmetoModels/models/<model>/<revision>/`, each with the model host's notices (`NOTICE.txt`). They contain no personal data. On iOS 26 and later, iOS keeps Apple's speech models itself.
+
+When you import a file, or open a file with Zirmeto from a different app, Zirmeto copies the file into its storage. The original file stays where it is.
+
+## Network
+
+Zirmeto connects to the internet only to download models. It sends no audio, transcripts, voiceprints, names or settings.
+
+Zirmeto downloads no model before you agree. The "Transcribe on this device" screen lists the models it needs and the size of each download from the model host; on iOS 26 and later, Apple's speech models are listed without a size. The first download starts only when you tap "Download and transcribe", "Download and identify speakers" or "Download". If you tap "Not now — keep the audio", Zirmeto downloads nothing.
+
+- Speech recognition (Parakeet Ultra and its speech detector, Silero VAD): `dist.gocassini.com`, Zirmeto's model host. Zirmeto includes the Whistle speech model, which needs no download. On iOS 26 and later, on a device where neither Whistle nor a downloaded Parakeet Ultra can be used, Zirmeto uses Apple's on-device speech models instead: iOS downloads them from Apple and keeps them, and Zirmeto asks iOS to install the model for the speech language you choose.
+- Telling speakers apart (NVIDIA Nemotron-3-Diarization): `dist.gocassini.com`
+- Recognising saved voices (3D-Speaker CAM++): `dist.gocassini.com`
+
+Before a download, Zirmeto reads the list of models (`manifest.json`) and the model host's notices (`NOTICE.txt`) from the same host. Zirmeto downloads only the model revisions that this version of Zirmeto names; it never follows a newer entry of the list.
+
+Zirmeto downloads models only from this host, only over HTTPS, and follows a redirect only to it, at most five times:
+
+- `dist.gocassini.com`
+
+The models are also checked: each downloaded file and the file that Zirmeto unpacks from it must match their pinned sizes and SHA-256 hashes before Zirmeto installs them.
+
+A host receives the IP address of your device, the name of the file, and Zirmeto's name and version with the iOS version and Zirmeto's build number, for example `CassiniTalk/0.1.0 (iOS 26.1; build 2)`, and your language preferences, which iOS adds to every request; nothing that names you or your device. The privacy policy of each host applies to these data. Zirmeto sends no cookies and no account data.
+
+Before Zirmeto uses a downloaded model for the first time after it starts, it checks the SHA-256 hash of every file again. A model that fails this check is deleted and has to be downloaded again.
+
+Zirmeto includes the Whistle speech model and its engine in the app. Whistle runs on this device and downloads nothing. Internal test builds also keep memory diagnostics, which contain only memory, thermal and outcome numbers, with no audio, transcript text or recording identifiers.
+
+## Permissions
+
+- Microphone: Zirmeto uses the microphone only while you record. A Live Activity shows the recording on the Lock Screen.
+- Notifications: Zirmeto tells you when a transcription ends or needs you, and when a recording stops because storage is running out or the microphone stopped working. The notification for a finished transcription shows the note's title.
+
+## Backup
+
+Your notes (recordings, transcripts and speaker names) and saved voices (voiceprints) are kept in protected app storage and are included in your iCloud or computer backups by default when system backups are enabled. Zirmeto itself never uploads them.
+
+In Settings → Moving and backup, the main backup switch controls both notes and saved voices (turning it off marks both to be left out of iCloud Backup via `NSURLIsExcludedFromBackupKey`), while the saved-voices switch additionally excludes voiceprints when backups are enabled. iOS treats backup exclusion as guidance rather than a guarantee: a direct device-to-device Quick Start transfer to a new iPhone or iPad may still copy excluded files. Turning a backup option off stops future backups and does not delete backups already stored. Downloaded models are always marked to be left out of backups.
+
+## Copies that you save
+
+Zirmeto writes a file outside its storage only when you tell it to, through the share sheet. A Zirmeto document or an audio file has the audio, the transcripts, the speaker names and the title; the transcript as text, subtitles or JSON has the words, their times and the speaker names. These files contain no voiceprints. Zirmeto cannot delete a copy that you saved or sent to somebody. "Copy text" on a passage puts its text on the clipboard.
+
+## Deletion
+
+When you move a note to Recently Deleted, Zirmeto keeps it for 30 days. You can restore it during this time. Zirmeto deletes it when it opens on or after the 30th day. "Delete now" deletes one note immediately, and "Empty" deletes them all.
+
+When Zirmeto deletes a note, it deletes its audio, its transcripts, its unfinished transcription and its voiceprints, and it removes the note's samples from your saved voices. A saved voice that only this note taught is forgotten with it. To remove any other saved voice, use "Forget" in Saved voices. "Forget everyone" deletes all voiceprints. After a voice is forgotten, the speaker names in your notes stay.
+
+If you delete Zirmeto, iOS deletes all Zirmeto data, including the downloaded models. On iOS 26 and later, Apple's speech models are managed by iOS, not by Zirmeto.

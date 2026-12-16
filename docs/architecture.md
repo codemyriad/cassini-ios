@@ -1,6 +1,6 @@
 # Architecture
 
-Cassini for iOS is a SwiftUI app over seven modules, the library targets of the one root Swift package
+Zirmeto for iOS is a SwiftUI app over seven modules, the library targets of the one root Swift package
 (`Package.swift`; the folders under `Packages/` have no manifest of their own), plus a Debug-only module of fakes. The
 modules hold every rule that Android unit-tests, so `swift test`, run from the repository root, covers them on the
 Mac. The app target only composes the packages,
@@ -9,52 +9,52 @@ adapts them to the device, and renders. [Differences from Android](differences.m
 ## Modules
 
 ```
-Cassini (app: composition, adapters, views) ───────────────┐      CassiniActivity (Live Activity widget)
+Zirmeto (app: composition, adapters, views) ───────────────┐      ZirmetoActivity (Live Activity widget)
   │            │              │                            │        │
-  │            │              │                            │        └─ CassiniShared (activity attributes and
+  │            │              │                            │        └─ ZirmetoShared (activity attributes and
   │            │              │                            │           intents, compiled into both targets)
   ▼            ▼              ▼                            ▼
-CassiniInference   CassiniAudio    CassiniEngineTesting (fakes of the ports; empty in Release)
+ZirmetoInference   ZirmetoAudio    ZirmetoEngineTesting (fakes of the ports; empty in Release)
   │ Parakeet, Whistle, │ CAF repair,    │
   │ Apple Speech, spk  │ libopus        │
-  ├──▶ CassiniWhistle  │                │
+  ├──▶ ZirmetoWhistle  │                │
   │      (CWhistleDSP) │                │
-  ├──▶ CassiniSherpa   │                │
+  ├──▶ ZirmetoSherpa   │                │
   ▼                    │                ▼
-CassiniEngine ◀────────┼──────── stores, coordinators, screen models, ports
+ZirmetoEngine ◀────────┼──────── stores, coordinators, screen models, ports
   │                    │
   ▼                    │
-CassiniNotebook        │         model, pure rules, file formats
+ZirmetoNotebook        │         model, pure rules, file formats
   │                    │
   ▼                    ▼
-CassiniCore ─────────────────── the portable Ogg Opus document (read, verify, seal), over CZlib
+ZirmetoCore ─────────────────── the portable Ogg Opus document (read, verify, seal), over CZlib
 ```
 
-Every arrow points at a dependency. The app imports the library modules it composes. `CassiniEngineTesting` is linked in every
+Every arrow points at a dependency. The app imports the library modules it composes. `ZirmetoEngineTesting` is linked in every
 build for the UI-test launches, and is empty in Release, where every source is compiled out.
 
 | Module | What it holds |
 |---|---|
-| `CassiniCore` (`Sources/CassiniCore`) | The cassini-format document: Ogg Opus pages, the comment packet, verification, seal, relabel and retitle, `WordBodyBudget`, `SpeakerMerges`. It is tested against the format's conformance vectors. |
-| `CassiniNotebook` | The note model (`Note`, versions, speakers, bookmarks, jobs) and every pure rule: search and previews, day groups, row statuses, the Note screen's modes and state, banners (`BannerKind`) and notice facts, progress tracking, checkpoints, recording policy, speaker naming and matching, trash arithmetic, and the text, subtitle and JSON exports. It also has the file formats: `NoteRepository`, `JobRepository`, `VoiceLibrary`, `SettingsKeys` and `DurableFile`. |
-| `CassiniEngine` | The stateful parts, which work through ports: `NoteStore` and `JobStore` (actors), `LibraryStore`, `VoicesStore`, `SettingsStore`, the `TranscriptionCoordinator` and the `TranscriptionJob`, `RecordingController`, `PlaybackController`, `TrashService`, `NoticeCenter`, `ModelInstalls`, `ImportService` and `ExportService`, the screen models (`LibraryScreenModel`, `NoteScreenModel`, `NameSpeakerModel`, `RecordingScreenModel`, `SettingsModel`,
+| `ZirmetoCore` (`Sources/ZirmetoCore`) | The cassini-format document: Ogg Opus pages, the comment packet, verification, seal, relabel and retitle, `WordBodyBudget`, `SpeakerMerges`. It is tested against the format's conformance vectors. |
+| `ZirmetoNotebook` | The note model (`Note`, versions, speakers, bookmarks, jobs) and every pure rule: search and previews, day groups, row statuses, the Note screen's modes and state, banners (`BannerKind`) and notice facts, progress tracking, checkpoints, recording policy, speaker naming and matching, trash arithmetic, and the text, subtitle and JSON exports. It also has the file formats: `NoteRepository`, `JobRepository`, `VoiceLibrary`, `SettingsKeys` and `DurableFile`. |
+| `ZirmetoEngine` | The stateful parts, which work through ports: `NoteStore` and `JobStore` (actors), `LibraryStore`, `VoicesStore`, `SettingsStore`, the `TranscriptionCoordinator` and the `TranscriptionJob`, `RecordingController`, `PlaybackController`, `TrashService`, `NoticeCenter`, `ModelInstalls`, `ImportService` and `ExportService`, the screen models (`LibraryScreenModel`, `NoteScreenModel`, `NameSpeakerModel`, `RecordingScreenModel`, `SettingsModel`,
 `ModelDownloadModel`, `LicensesModel`), navigation (`Route`, `ScreenStack`, `DeepLinks`) and `Startup`. |
-| `CassiniEngineTesting` | Fakes of every port (`FakeTranscriber`, `FakeAnalyzer`, `FakeCapture`, `FakeClock`, …). Each source is under `#if DEBUG`, so a Release build links an empty module. |
-| `CassiniInference` | The adapters to the recognition engines: `ParakeetTranscriber` (Parakeet Ultra over the `SpeechDecoding`/`SpeechDetecting` ports, on its own inference thread), `AppleSpeechTranscriber` (`SpeechAnalyzer`, iOS 26 and later only: the fallback where neither Whistle nor a verified Ultra can run), `UnavailableSpeechTranscriber` (its stand-in below iOS 26, which refuses every job) and `SpeakerAnalyzer` (Android's streaming Sortformer and CAM++ over the native runtime, from the pinned catalog through `PinnedModelInstaller`), with `ZstdDecompressor` for the diarizer's seekable Zstandard download. |
-| `CassiniSherpa` | The only importer of the sherpa-onnx C API (`SherpaOnnxC`, iOS only: the release `v1.13.7-cassini-mobile.1`, or the local build with `CASSINI_SHERPA_LOCAL=1`): `ParakeetDecoder` and `SileroDetector`, which conform to CassiniEngine's ports, and `SherpaRuntime.speech`, the factory the app passes to `ParakeetTranscriber`. Without the runtime its objects throw `notLinked`. |
-| `CassiniWhistle` | The lazy, private bundled Whistle/Needle C API wrapper over `CWhistleDSP` (linked lazily without loading a native framework at app launch) and its bundled resources. |
-| `CassiniAudio` | Audio work that needs AVFoundation or libopus: inspection, CAF repair and Opus encode and decode (through `COpusBridge`). |
-| `Cassini` (app) | `AppEnvironment`, `AppGraph` (which binds each screen model's `Ports` to the stores, e.g. `NoteScreens`), the `Router`, the adapters (`AVCaptureAdapter`, `AVPlaybackAdapter`, `ActivityKitAdapter`, `UNNotifier`, `UIKitBackgroundRunner`, …), the thin app stores (`ProcessingStore`, `RecordingStore`, `PlaybackStore`, `ImportStore`, `ExportStore`, `NoticesStore`), the views and the string catalogs. |
+| `ZirmetoEngineTesting` | Fakes of every port (`FakeTranscriber`, `FakeAnalyzer`, `FakeCapture`, `FakeClock`, …). Each source is under `#if DEBUG`, so a Release build links an empty module. |
+| `ZirmetoInference` | The adapters to the recognition engines: `ParakeetTranscriber` (Parakeet Ultra over the `SpeechDecoding`/`SpeechDetecting` ports, on its own inference thread), `AppleSpeechTranscriber` (`SpeechAnalyzer`, iOS 26 and later only: the fallback where neither Whistle nor a verified Ultra can run), `UnavailableSpeechTranscriber` (its stand-in below iOS 26, which refuses every job) and `SpeakerAnalyzer` (Android's streaming Sortformer and CAM++ over the native runtime, from the pinned catalog through `PinnedModelInstaller`), with `ZstdDecompressor` for the diarizer's seekable Zstandard download. |
+| `ZirmetoSherpa` | The only importer of the sherpa-onnx C API (`SherpaOnnxC`, iOS only: the release `v1.13.7-cassini-mobile.1`, or the local build with `ZIRMETO_SHERPA_LOCAL=1`): `ParakeetDecoder` and `SileroDetector`, which conform to ZirmetoEngine's ports, and `SherpaRuntime.speech`, the factory the app passes to `ParakeetTranscriber`. Without the runtime its objects throw `notLinked`. |
+| `ZirmetoWhistle` | The lazy, private bundled Whistle/Needle C API wrapper over `CWhistleDSP` (linked lazily without loading a native framework at app launch) and its bundled resources. |
+| `ZirmetoAudio` | Audio work that needs AVFoundation or libopus: inspection, CAF repair and Opus encode and decode (through `COpusBridge`). |
+| `Zirmeto` (app) | `AppEnvironment`, `AppGraph` (which binds each screen model's `Ports` to the stores, e.g. `NoteScreens`), the `Router`, the adapters (`AVCaptureAdapter`, `AVPlaybackAdapter`, `ActivityKitAdapter`, `UNNotifier`, `UIKitBackgroundRunner`, …), the thin app stores (`ProcessingStore`, `RecordingStore`, `PlaybackStore`, `ImportStore`, `ExportStore`, `NoticesStore`), the views and the string catalogs. |
 
 ## Layering
 
-- **Ports.** `CassiniEngine/Ports` declares everything that touches the device: `Transcribing`, `SpeakerAnalyzing`,
+- **Ports.** `ZirmetoEngine/Ports` declares everything that touches the device: `Transcribing`, `SpeakerAnalyzing`,
   `AudioCapture`, `AudioPlayback`, `AudioProcessing`, `BackgroundRunner`, `LiveActivityPort`, `Notifier`,
   `StorageProbe`, `FileImporting`, `AppClock` and `TranscriptionJobRunning`. The engine depends only on these
-  protocols. `CassiniInference` and the app's adapters implement them for the device (the app's
-  `LocalAudioProcessing`, for one, does its work with `CassiniAudio`, which knows nothing of the engine), and
-  `CassiniEngineTesting` implements them for tests.
-- **Rules before effects.** A screen's logic is a pure reducer in CassiniNotebook (`NoteScreenState`,
+  protocols. `ZirmetoInference` and the app's adapters implement them for the device (the app's
+  `LocalAudioProcessing`, for one, does its work with `ZirmetoAudio`, which knows nothing of the engine), and
+  `ZirmetoEngineTesting` implements them for tests.
+- **Rules before effects.** A screen's logic is a pure reducer in ZirmetoNotebook (`NoteScreenState`,
   `SpeakerNaming`, `LibraryMapping`, `RecordingBanner`, …). Each reducer returns effects, and an engine screen model
   carries them out through its `Ports`, closures `AppGraph` binds to the stores (as `LibraryScreenModel.Ports` and
   `NoteScreenModel.Ports`), so `swift test` covers the effects too. A `TranscribeOutcome` becomes the model download
@@ -70,7 +70,7 @@ build for the UI-test launches, and is empty in Release, where every source is c
   at a time. `uiTesting(arguments:)` (Debug only) gives a separate library, a clock fixed at Thursday 8 October 2026
   09:41 UTC, en_US formatting and fakes (`--parakeet` makes the fake transcriber stand for Ultra).
   `AppGraph` builds the stores from an environment and puts them into the SwiftUI environment. The hosted tests build
-  the same graph over a temporary folder (`CassiniTests/TestGraph.swift`).
+  the same graph over a temporary folder (`ZirmetoTests/TestGraph.swift`).
 
 ## State ownership and concurrency
 
@@ -101,7 +101,7 @@ imports wait for `startup.ready()`.
 
 1. `load`: the UI-test seed (Debug), then rebuilding bare note directories from their audio, then reading the notes,
    the saved voices and the notice facts.
-2. `recover`: repairing captures that were live when Cassini closed (`CAFRepair`), sealing them plain or unplayable.
+2. `recover`: repairing captures that were live when Zirmeto closed (`CAFRepair`), sealing them plain or unplayable.
 3. `reconcile`: bringing `jobs.json` in line with the notes. A job that was running is queued again, or paused by the
    system under a stored `system` hold. Notes that claimed a job they do not have are set back.
 4. `voiceLinks`: deleting the voiceprints of notes that no longer exist.
@@ -113,7 +113,7 @@ launch is opened.
 
 ## Persistence
 
-Everything lives under Application Support/Cassini, which has protection until the first unlock, so a recording
+Everything lives under Application Support/Zirmeto, which has protection until the first unlock, so a recording
 continues after the screen locks.
 
 ```
@@ -123,7 +123,7 @@ continues after the screen locks.
   <note id>/
     note.json                   the note (schema 2): title, transcript passages and versions, speakers, bookmarks, ...
     capture.caf | audio.m4a     the recording (PCM while capturing, M4A after Stop)
-    source.<ext>                an imported file; document.opus for an imported Cassini document
+    source.<ext>                an imported file; document.opus for an imported Zirmeto document
     playback.caf                the decoded copy of imported Opus
     provenance.json             each on-device run's record, oldest first
     work/checkpoint.json(.bak)  saved progress of a stopped or interrupted transcription
@@ -133,7 +133,7 @@ continues after the screen locks.
 
 Every metadata file is written through `DurableFile`. It writes a temporary file, flushes it with `F_FULLFSYNC`,
 renames it into place and flushes the directory. A `note.json` that cannot be decoded is kept as
-`note.json.corrupt-<ms>`, and its audio becomes a recovered note. A file from a newer Cassini is left alone, and that
+`note.json.corrupt-<ms>`, and its audio becomes a recovered note. A file from a newer Zirmeto is left alone, and that
 note is counted as unreadable. A permanent delete renames the note's folder to `<id>.purging` before removing it.
 Preferences are in `UserDefaults`, under Android's key names (`SettingsKeys`).
 
@@ -144,7 +144,7 @@ Preferences are in `UserDefaults`, under Android's key names (`SettingsKeys`).
    Without consent, the model download screen opens. With consent, the job is written to `jobs.json` as `queued`, in
    `seq` order.
 2. **Drain.** The coordinator claims the next queued job unless the queue is held. Before the first claim it asks for
-   background time: `BGContinuedProcessingTask` when Cassini is on screen on iOS 26 or later, else (and always on
+   background time: `BGContinuedProcessingTask` when Zirmeto is on screen on iOS 26 or later, else (and always on
    iOS 18, `PlatformFacts.continuedProcessing`) `beginBackgroundTask`. The job runs
    only once that time is held.
 3. **Run.** `TranscriptionJob` reads any checkpoint (`NoteWorkFolders`), checks it against the audio's `length:mtime`
@@ -183,6 +183,6 @@ controls. Starting a recording closes the player.
 
 ## Build
 
-`project.yml` (XcodeGen) defines the app, the `CassiniActivity` extension, the hosted tests and the UI tests. The
+`project.yml` (XcodeGen) defines the app, the `ZirmetoActivity` extension, the hosted tests and the UI tests. The
 packages come from the root `Package.swift`. `Package.resolved` pins Zstandard and swift-opus. `scripts/test.sh`
 builds once into `DerivedData.noindex` and runs the tiers. [Validation](validation.md) describes them.

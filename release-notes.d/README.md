@@ -1,4 +1,4 @@
-# Fragments for people using Cassini
+# Fragments for people using Zirmeto
 
 Each change someone can notice adds one new `release-notes.d/short-slug.md`:
 

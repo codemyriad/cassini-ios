@@ -73,7 +73,7 @@ def inventory(out, files, locale, region):
         width, height = struct.unpack(">II", data[16:24])
         rows.append(dict(path=relative.as_posix(), file=relative.as_posix(), screen=file.stem[3:], label=label, board=board,
                          scheme=scheme, lang=locale, device=device, locale=region, seed=seed,
-                         test=f"CassiniUITests/ScreenshotTests/{test}" if test else None, pixel_width=width, pixel_height=height))
+                         test=f"ZirmetoUITests/ScreenshotTests/{test}" if test else None, pixel_width=width, pixel_height=height))
     keys = [(r["screen"], r["scheme"], r["lang"], r["device"]) for r in rows]
     if not rows or len(keys) != len(set(keys)):
         raise ValueError("empty or duplicate screenshot inventory")
@@ -98,11 +98,11 @@ def main():
                                            runtime_version=next(r["version"] for r in runtime_info if r["identifier"] == runtime),
                                            runtime_build=next(r["buildversion"] for r in runtime_info if r["identifier"] == runtime))
     manifest = dict(version=1, app="ios", source_sha=capture("git", "-C", str(root), "rev-parse", "HEAD"),
-                    renderer_sha=os.environ.get("CASSINI_SHOTS_RENDERER_SHA"),
-                    run_id=os.environ.get("CASSINI_SHOTS_RUN_ID"), runner_label=f"macOS-{platform.machine()}",
+                    renderer_sha=os.environ.get("ZIRMETO_SHOTS_RENDERER_SHA"),
+                    run_id=os.environ.get("ZIRMETO_SHOTS_RUN_ID"), runner_label=f"macOS-{platform.machine()}",
                     image_version=f"macOS {platform.mac_ver()[0]}", xcode=capture("xcodebuild", "-version"),
                     devices=selected, clock="2026-10-08T09:41:00Z", timezone="UTC", max_pixel_dimension=1200,
-                    quantized=os.environ.get("CASSINI_SHOTS_QUANTIZE", "0") != "0", shots=rows)
+                    quantized=os.environ.get("ZIRMETO_SHOTS_QUANTIZE", "0") != "0", shots=rows)
     temporary = out / "shots.json.tmp"
     temporary.write_text(json.dumps(manifest, indent=2) + "\n")
     temporary.replace(out / "shots.json")

@@ -2,7 +2,7 @@
 """Build, package, upload, and run D-1126 HandsetQualificationTests on AWS Device Farm (D89).
 
 Usage:
-  AWS_PROFILE=cassini-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
+  AWS_PROFILE=zirmeto-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
       --device-arn <ARN> --pool-name <POOL_NAME> --name d1126-iphone11-5min --filter HandsetQualificationTests/test02PairedEquivalenceAnd5MinMetrics
 
 Enforces the D89 $160/month deny ceiling before scheduling any new run.
@@ -70,8 +70,8 @@ def build_for_device(derived: Path) -> tuple[Path, Path]:
     run(["xcodegen", "generate"])
     run([
         "xcodebuild", "build-for-testing",
-        "-project", "Cassini.xcodeproj",
-        "-scheme", "Cassini",
+        "-project", "Zirmeto.xcodeproj",
+        "-scheme", "Zirmeto",
         "-destination", "generic/platform=iOS",
         "-configuration", "Debug",
         "-derivedDataPath", str(derived),
@@ -80,8 +80,8 @@ def build_for_device(derived: Path) -> tuple[Path, Path]:
         "CODE_SIGN_IDENTITY=",
     ])
     products = derived / "Build/Products/Debug-iphoneos"
-    app = products / "Cassini.app"
-    xctest = app / "PlugIns/CassiniTests.xctest"
+    app = products / "Zirmeto.app"
+    xctest = app / "PlugIns/ZirmetoTests.xctest"
     if not app.is_dir() or not xctest.is_dir():
         raise SystemExit(f"Expected {app} and {xctest} after build-for-testing")
     return app, xctest
@@ -89,27 +89,27 @@ def build_for_device(derived: Path) -> tuple[Path, Path]:
 
 def package_artifacts(app: Path, xctest: Path, out_dir: Path, qual_config: dict) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    # Copy app & inject CassiniHandsetQual.json into CassiniTests.xctest
+    # Copy app & inject ZirmetoHandsetQual.json into ZirmetoTests.xctest
     stage = out_dir / "stage"
     if stage.exists():
         shutil.rmtree(stage)
     payload = stage / "Payload"
     payload.mkdir(parents=True)
-    staged_app = payload / "Cassini.app"
+    staged_app = payload / "Zirmeto.app"
     shutil.copytree(app, staged_app, symlinks=True)
 
-    staged_xctest = staged_app / "PlugIns/CassiniTests.xctest"
-    (staged_xctest / "CassiniHandsetQual.json").write_text(json.dumps(qual_config, indent=2) + "\n")
+    staged_xctest = staged_app / "PlugIns/ZirmetoTests.xctest"
+    (staged_xctest / "ZirmetoHandsetQual.json").write_text(json.dumps(qual_config, indent=2) + "\n")
 
-    ipa = out_dir / "Cassini.ipa"
+    ipa = out_dir / "Zirmeto.ipa"
     if ipa.exists():
         ipa.unlink()
     run(["zip", "-qry", str(ipa), "Payload"], cwd=stage)
 
-    test_zip = out_dir / "CassiniTests.xctest.zip"
+    test_zip = out_dir / "ZirmetoTests.xctest.zip"
     if test_zip.exists():
         test_zip.unlink()
-    run(["zip", "-qry", str(test_zip), "CassiniTests.xctest"], cwd=staged_app / "PlugIns")
+    run(["zip", "-qry", str(test_zip), "ZirmetoTests.xctest"], cwd=staged_app / "PlugIns")
     return ipa, test_zip
 
 
@@ -174,7 +174,7 @@ def extract_reports(df, run_arn: str, out_dir: Path) -> list[dict]:
                             body = urllib.request.urlopen(art["url"], timeout=120).read().decode("utf-8", errors="replace")
                             safe = f"{suite['name']}-{test['name']}-{art['name']}".replace("/", "_")
                             (out_dir / safe).write_text(body)
-                            marker = "CASSINI_HANDSET_QUAL_BEGIN:"
+                            marker = "ZIRMETO_HANDSET_QUAL_BEGIN:"
                             idx = 0
                             while True:
                                 start = body.find(marker, idx)
@@ -182,7 +182,7 @@ def extract_reports(df, run_arn: str, out_dir: Path) -> list[dict]:
                                     break
                                 nl = body.find("\n", start)
                                 name = body[start + len(marker):nl].strip()
-                                end_marker = f"CASSINI_HANDSET_QUAL_END:{name}"
+                                end_marker = f"ZIRMETO_HANDSET_QUAL_END:{name}"
                                 end = body.find(end_marker, nl)
                                 if end == -1:
                                     break
@@ -235,7 +235,7 @@ def validate_filter_and_config(test_filter: str, qual_cfg: dict) -> list[tuple[s
     expanded_methods: set[str] = set()
     for token in raw_parts:
         parts = token.split("/")
-        if parts == ["HandsetQualificationTests"] or parts == ["CassiniTests", "HandsetQualificationTests"]:
+        if parts == ["HandsetQualificationTests"] or parts == ["ZirmetoTests", "HandsetQualificationTests"]:
             expanded_methods.add("test01RealCAFLiveReaderAndInterruptionLifecycle")
             expanded_methods.add("test02PairedEquivalenceAnd5MinMetrics")
             if qual_cfg.get("runLongParakeet"):
@@ -244,7 +244,7 @@ def validate_filter_and_config(test_filter: str, qual_cfg: dict) -> list[tuple[s
                 expanded_methods.add("test04ThirtyMinuteContinuousWhistle")
         elif (
             (len(parts) == 2 and parts[0] == "HandsetQualificationTests")
-            or (len(parts) == 3 and parts[0] == "CassiniTests" and parts[1] == "HandsetQualificationTests")
+            or (len(parts) == 3 and parts[0] == "ZirmetoTests" and parts[1] == "HandsetQualificationTests")
         ):
             method = parts[-1]
             if method not in KNOWN_TEST_METHODS:
@@ -257,7 +257,7 @@ def validate_filter_and_config(test_filter: str, qual_cfg: dict) -> list[tuple[s
         else:
             raise SystemExit(
                 f"Unsupported test selector {token!r}; "
-                "expected [CassiniTests/]HandsetQualificationTests[/<method>]."
+                "expected [ZirmetoTests/]HandsetQualificationTests[/<method>]."
             )
 
     if "test03ThirtyMinuteContinuousParakeet" in explicit_methods and not qual_cfg.get("runLongParakeet"):
@@ -350,8 +350,8 @@ def main() -> None:
 
     derived = ROOT / "DerivedData.noindex/devicefarm"
     if args.skip_build:
-        app = derived / "Build/Products/Debug-iphoneos/Cassini.app"
-        xctest = app / "PlugIns/CassiniTests.xctest"
+        app = derived / "Build/Products/Debug-iphoneos/Zirmeto.app"
+        xctest = app / "PlugIns/ZirmetoTests.xctest"
     else:
         app, xctest = build_for_device(derived)
 

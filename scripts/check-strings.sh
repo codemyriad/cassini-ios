@@ -3,18 +3,18 @@
 #
 #   scripts/check-strings.sh
 #
-# Checks every table in Cassini/Resources/Strings, and Cassini/Resources/InfoPlist.xcstrings (the permission prompts):
+# Checks every table in Zirmeto/Resources/Strings, and Zirmeto/Resources/InfoPlist.xcstrings (the permission prompts):
 #   - every key has a value in each of the app's languages (it, fr, es, pt-BR, pt-PT besides the English source), each
 #     in state "translated" (not "new" or "needs_review"), and no key is marked stale;
 #   - a plural has exactly the language's CLDR categories (en: one, other; it, fr, es, pt: one, many, other);
 #   - each translation takes the English arguments with the same types, in any order (%2$@ before %1$lld is fine). A
 #     `one` form may leave out the count only where `one` is the number 1 alone (it, es, pt-PT: "un file"); in French
 #     and Brazilian Portuguese `one` also covers 0, so it keeps it;
-#   - "Cassini" (and "Cassini talk") stays as it is in every language (D45, D50);
+#   - "Zirmeto" stays as it is in every language (D45, D50);
 #   - every key is used by the sources (`xcstringstool extract`), and every string the sources ask a table for is in it;
 #   - no source asks for a string outside the tables (the default Localizable table), so every literal on screen is
 #     in a catalog;
-#   - InfoPlist's keys are usage descriptions that Cassini/Resources/Info.plist has, with its text as the English.
+#   - InfoPlist's keys are usage descriptions that Zirmeto/Resources/Info.plist has, with its text as the English.
 # scripts/test.sh fast runs it before swift test.
 set -euo pipefail
 
@@ -35,11 +35,11 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 sources=()
-while IFS= read -r file; do sources+=("$file"); done < <(find "$root/Cassini" "$root/CassiniShared" "$root/CassiniActivity" -name '*.swift' | sort)
+while IFS= read -r file; do sources+=("$file"); done < <(find "$root/Zirmeto" "$root/ZirmetoShared" "$root/ZirmetoActivity" -name '*.swift' | sort)
 xcrun xcstringstool extract --modern-localizable-strings --SwiftUI "${sources[@]}" --output-directory "$work" > /dev/null
-plutil -convert json -o "$work/Info.json" "$root/Cassini/Resources/Info.plist"
+plutil -convert json -o "$work/Info.json" "$root/Zirmeto/Resources/Info.plist"
 
-/usr/bin/python3 -I - "$root/Cassini/Resources/Strings" "$work" "$root/Cassini/Resources/InfoPlist.xcstrings" "$work/Info.json" "$root/contracts/wave5-strings/strings.json" <<'PY'
+/usr/bin/python3 -I - "$root/Zirmeto/Resources/Strings" "$work" "$root/Zirmeto/Resources/InfoPlist.xcstrings" "$work/Info.json" "$root/contracts/wave5-strings/strings.json" <<'PY'
 import glob, json, os, re, sys
 
 tables_dir, extracted_dir, info_catalog, info_plist, shared_catalog = sys.argv[1:6]
@@ -52,7 +52,7 @@ LANGUAGES = {"it": "Italian", "fr": "French", "es": "Spanish", "pt-BR": "Brazili
              "pt-PT": "European Portuguese"}
 PLURALS = {"en": {"one", "other"}, **{language: {"one", "many", "other"} for language in LANGUAGES}}
 ONE_IS_ONLY_1 = {"it", "es", "pt-PT"}
-NEVER_TRANSLATED = ["Cassini talk", "Cassini"]
+NEVER_TRANSLATED = ["Zirmeto"]
 
 # The sources' keys per table. Lightweight extraction cannot tell an interpolation's type, so it writes %arg where the
 # catalog has %@ or %lld; keys are compared with every placeholder written as %arg.
@@ -126,7 +126,7 @@ def check_entry(name, key, entry):
                 problems.append(f"{label} takes {taken}, English {reference}: “{value}”")
             for word in NEVER_TRANSLATED:
                 if word in english_text:
-                    if word not in value:
+                    if not re.search(r"\b" + re.escape(word) + r"\b", value):
                         problems.append(f"{label} drops “{word}”: “{value}”")
                     break
 

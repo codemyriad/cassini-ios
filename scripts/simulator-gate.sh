@@ -2,7 +2,7 @@
 # Workflow boundary: cleanup must wait for the test owner, even if its step shell was cancelled.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-owner_file="${CASSINI_GATE_OWNER_FILE:?the workflow must provide a run-specific owner file}"
+owner_file="${ZIRMETO_GATE_OWNER_FILE:?the workflow must provide a run-specific owner file}"
 case "${1:-}" in
     run)
         "$root/scripts/test.sh" clean

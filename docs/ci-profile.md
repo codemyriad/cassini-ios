@@ -92,7 +92,7 @@ the comparison above deliberately uses identical source on both sides.
 
 ## Next two cuts: serial simulator residency
 
-For a run explicitly forced to one phone then iPad (`CASSINI_UI_WORKERS=0`), delay the first simulator boot until
+For a run explicitly forced to one phone then iPad (`ZIRMETO_UI_WORKERS=0`), delay the first simulator boot until
 app build work has finished. A simulator has no tests to execute during that build interval. Existing
 owned UI clones are shut down first; no other worktree or benchmark/screenshot clone is part of this handoff.
 Normal concurrent scheduling retains its early boot.
@@ -101,7 +101,7 @@ When the existing memory policy runs iPad tests after the phone, shut down the i
 This also applies when the automatic memory budget selects serial execution. A permitted crash retry boots its
 phone again, releasing the idle iPad first. Shutdown uses the existing bounded process runner and fails closed if
 memory cannot be handed back; no test, assertion, retry eligibility, timeout or status requirement is removed.
-`CASSINI_KEEP_SIMS=1` cannot keep an idle phone resident beside a serial iPad run.
+`ZIRMETO_KEEP_SIMS=1` cannot keep an idle phone resident beside a serial iPad run.
 
 Fixture regressions record actual device states at build/test invocations, verify every selected phone/iPad case,
 keep a longer worktree prefix and benchmark clone untouched, exercise automatic serial selection, reject failed
@@ -123,7 +123,7 @@ The coordinator moved the native comparisons from the overloaded rented Mac to t
 baseline `84af997` and candidate `f7d3abe`. One `~/.scw-heavy.lock` covers the experiment. A49s warm build is
 excluded. The wrapper records device states at build/test events and forwards the original tool arguments.
 
-Each run selects `CassiniUITests/testEmptyLibraryAndSettings` and
+Each run selects `ZirmetoUITests/testEmptyLibraryAndSettings` and
 `WideScreenTests/testIPadNoteContentIsCappedAndCentred`: two planned phone cases (one device skip) and one iPad
 case, with unchanged assertions and bounds. All six runs passed with identical planned coverage.
 

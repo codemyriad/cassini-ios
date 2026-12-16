@@ -14,8 +14,8 @@ runs:
           exit 1
         fi
         printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
-        printf 'CASSINI_LOCK_MINUTES=%s\n' "${CASSINI_LOCK_MINUTES:-90}" >> "$GITHUB_ENV"
-        printf 'CASSINI_KEEP_SIMS=%s\n' "${CASSINI_KEEP_SIMS:-0}" >> "$GITHUB_ENV"
+        printf 'ZIRMETO_LOCK_MINUTES=%s\n' "${ZIRMETO_LOCK_MINUTES:-90}" >> "$GITHUB_ENV"
+        printf 'ZIRMETO_KEEP_SIMS=%s\n' "${ZIRMETO_KEEP_SIMS:-0}" >> "$GITHUB_ENV"
         export DEVELOPER_DIR="$developer_dir"
         command -v xcodegen
         xcodebuild -version

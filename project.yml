@@ -1,4 +1,4 @@
-name: Cassini
+name: Zirmeto
 configs:
   Debug: debug
   Release: release
@@ -8,7 +8,7 @@ options:
   deploymentTarget:
     iOS: '18.0'
 packages:
-  Cassini:
+  Zirmeto:
     path: .
 settings:
   base:
@@ -18,44 +18,44 @@ settings:
     DEVELOPMENT_TEAM: '4LS8W738Y3'
   configs:
     Internal:
-      SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) CASSINI_INTERNAL_TESTFLIGHT'
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) ZIRMETO_INTERNAL_TESTFLIGHT'
 targets:
-  Cassini:
+  Zirmeto:
     type: application
     platform: iOS
-    # CassiniShared is also compiled into the CassiniActivity widget extension.
-    sources: [Cassini, CassiniShared]
+    # ZirmetoShared is also compiled into the ZirmetoActivity widget extension.
+    sources: [Zirmeto, ZirmetoShared]
     dependencies:
-      - target: CassiniActivity
-      - package: Cassini
-        product: CassiniCore
-      - package: Cassini
-        product: CassiniNotebook
-      - package: Cassini
-        product: CassiniEngine
-      - package: Cassini
-        product: CassiniAudio
-      - package: Cassini
-        product: CassiniInference
-      - package: Cassini
-        product: CassiniWhistle
-      - package: Cassini
-        product: CassiniCohere
-      # The sherpa-onnx runtime: the release xcframeworks, or the local build with CASSINI_SHERPA_LOCAL=1 (Package.swift).
-      - package: Cassini
-        product: CassiniSherpa
-      # iOS 26's on-device model (AppleTitles.swift). Weak, so Cassini still launches on iOS 18.
+      - target: ZirmetoActivity
+      - package: Zirmeto
+        product: ZirmetoCore
+      - package: Zirmeto
+        product: ZirmetoNotebook
+      - package: Zirmeto
+        product: ZirmetoEngine
+      - package: Zirmeto
+        product: ZirmetoAudio
+      - package: Zirmeto
+        product: ZirmetoInference
+      - package: Zirmeto
+        product: ZirmetoWhistle
+      - package: Zirmeto
+        product: ZirmetoCohere
+      # The sherpa-onnx runtime: the release xcframeworks, or the local build with ZIRMETO_SHERPA_LOCAL=1 (Package.swift).
+      - package: Zirmeto
+        product: ZirmetoSherpa
+      # iOS 26's on-device model (AppleTitles.swift). Weak, so Zirmeto still launches on iOS 18.
       - sdk: FoundationModels.framework
         weak: true
       # Imported only in Debug builds, for UI-test launches.
-      - package: Cassini
-        product: CassiniEngineTesting
+      - package: Zirmeto
+        product: ZirmetoEngineTesting
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.codemyriad.cassini
-        INFOPLIST_FILE: Cassini/Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: io.codemyriad.zirmeto
+        INFOPLIST_FILE: Zirmeto/Resources/Info.plist
         # A higher memory limit where the device allows it, for the on-device models.
-        CODE_SIGN_ENTITLEMENTS: Cassini/Cassini.entitlements
+        CODE_SIGN_ENTITLEMENTS: Zirmeto/Zirmeto.entitlements
         MARKETING_VERSION: '0.1.0'
         CURRENT_PROJECT_VERSION: '4'
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
@@ -66,12 +66,12 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           set -eu
-          /usr/bin/python3 "$SRCROOT/scripts/bundle-whistle.py" --cache "${CASSINI_WHISTLE_CACHE:-$SRCROOT/.tools/whistle}"
+          /usr/bin/python3 "$SRCROOT/scripts/bundle-whistle.py" --cache "${ZIRMETO_WHISTLE_CACHE:-$SRCROOT/.tools/whistle}"
       - name: Bundle the pinned private Cohere (transcribe.cpp) runtime
         basedOnDependencyAnalysis: false
         script: |
           set -eu
-          /usr/bin/python3 "$SRCROOT/scripts/bundle-cohere.py" --cache "${CASSINI_COHERE_CACHE:-$SRCROOT/.tools/cohere}"
+          /usr/bin/python3 "$SRCROOT/scripts/bundle-cohere.py" --cache "${ZIRMETO_COHERE_CACHE:-$SRCROOT/.tools/cohere}"
       # SherpaOnnxC and onnxruntime are static xcframeworks, linked into the app binary. Xcode still embeds a stub
       # framework for each, which the app never loads and whose Info.plist minimum OS need not match its binary:
       # App Store Connect rejected build 3 for that (90208). Drop them before the app is signed.
@@ -85,57 +85,58 @@ targets:
           done
           rmdir "$frameworks" 2>/dev/null || true
   # The recording's Live Activity (Lock Screen and Dynamic Island).
-  CassiniActivity:
+  ZirmetoActivity:
     type: app-extension
     platform: iOS
     sources:
-      - CassiniActivity
-      - CassiniShared
-      - path: Cassini/Resources/Strings/Recording.xcstrings
-      - path: Cassini/Resources/Strings/MeetingPhase1.xcstrings
+      - ZirmetoActivity
+      - ZirmetoShared
+      - path: Zirmeto/Resources/Strings/Recording.xcstrings
+      - path: Zirmeto/Resources/Strings/MeetingPhase1.xcstrings
     dependencies:
-      - package: Cassini
-        product: CassiniNotebook
+      - package: Zirmeto
+        product: ZirmetoNotebook
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.codemyriad.cassini.activity
-        INFOPLIST_FILE: CassiniActivity/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: io.codemyriad.zirmeto.activity
+        INFOPLIST_FILE: ZirmetoActivity/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ZirmetoActivity/ZirmetoActivity.entitlements
         MARKETING_VERSION: '0.1.0'
         CURRENT_PROJECT_VERSION: '4'
         SWIFT_EMIT_LOC_STRINGS: YES
-  CassiniUITests:
+  ZirmetoUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [CassiniUITests, Tests/CassiniCoreTests/RowScrollGeometry.swift]
+    sources: [ZirmetoUITests, Tests/ZirmetoCoreTests/RowScrollGeometry.swift]
     dependencies:
-      - target: Cassini
+      - target: Zirmeto
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-  CassiniTests:
+  ZirmetoTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [CassiniTests]
+    sources: [ZirmetoTests]
     dependencies:
-      - target: Cassini
-      - package: Cassini
-        product: CassiniCore
-      - package: Cassini
-        product: CassiniNotebook
-      - package: Cassini
-        product: CassiniEngine
-      - package: Cassini
-        product: CassiniEngineTesting
-      - package: Cassini
-        product: CassiniAudio
-      - package: Cassini
-        product: CassiniInference
-      - package: Cassini
-        product: CassiniSherpa
-      - package: Cassini
-        product: CassiniWhistle
-      - package: Cassini
-        product: CassiniCohere
+      - target: Zirmeto
+      - package: Zirmeto
+        product: ZirmetoCore
+      - package: Zirmeto
+        product: ZirmetoNotebook
+      - package: Zirmeto
+        product: ZirmetoEngine
+      - package: Zirmeto
+        product: ZirmetoEngineTesting
+      - package: Zirmeto
+        product: ZirmetoAudio
+      - package: Zirmeto
+        product: ZirmetoInference
+      - package: Zirmeto
+        product: ZirmetoSherpa
+      - package: Zirmeto
+        product: ZirmetoWhistle
+      - package: Zirmeto
+        product: ZirmetoCohere
       # AppleTitlesTests.swift imports it. Weak, as in the app, so the tests still load on iOS 18.
       - sdk: FoundationModels.framework
         weak: true
@@ -143,21 +144,21 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  Cassini:
+  Zirmeto:
     build:
       targets:
-        Cassini: all
-        CassiniUITests: [test]
-        CassiniTests: [test]
+        Zirmeto: all
+        ZirmetoUITests: [test]
+        ZirmetoTests: [test]
     test:
       # English copy assertions must not inherit the simulator host's region (for example en_FR).
       language: en
       region: US
-      targets: [CassiniTests, CassiniUITests]
-  CassiniInternal:
+      targets: [ZirmetoTests, ZirmetoUITests]
+  ZirmetoInternal:
     build:
       targets:
-        Cassini: all
+        Zirmeto: all
     run:
       config: Internal
     archive:

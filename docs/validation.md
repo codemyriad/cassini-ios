@@ -2,14 +2,14 @@
 
 The automated checks below run on an Apple Silicon Mac with Xcode 27 and the iOS 27 simulators (iPhone 17 and iPad
 Pro 13-inch (M5)). The counts were taken on 13 October 2026 with `scripts/test.sh all`, from the logs in
-`DerivedData.noindex/test-logs`. `CASSINI_RUNTIME` runs the simulator tiers on another installed runtime (the
+`DerivedData.noindex/test-logs`. `ZIRMETO_RUNTIME` runs the simulator tiers on another installed runtime (the
 `scripts/test.sh` header), with logs in `DerivedData.noindex/test-logs-ios<version>`. The iOS 18 leg of `all`
-(`CASSINI_IOS18`, [README](../README.md#the-ios-18-leg)) runs the same build on the iOS 18.2 runtime (22C150; Apple
+(`ZIRMETO_IOS18`, [README](../README.md#the-ios-18-leg)) runs the same build on the iOS 18.2 runtime (22C150; Apple
 no longer offers 18.6). It runs the hosted tests and the UI smoke list `scripts/ios18-smoke-tests.txt`, or with `full`
 every UI test. `ios18_default=smoke` is on by default in `scripts/test.sh` (the historical 13 October 2026 counts below
 were taken before the iOS 18 leg was enabled). On 10 November 2026 (at
 bc7bb8e) the full leg passed on iOS 18.2: hosted 98/98 (7 skipped), iPhone 102/102, iPad 12/12. Earlier that day the
-leg ran on the iOS 26.0 runtime instead (`CASSINI_IOS18_RUNTIME=26 scripts/test.sh ios18`, with the iOS 18 facts given
+leg ran on the iOS 26.0 runtime instead (`ZIRMETO_IOS18_RUNTIME=26 scripts/test.sh ios18`, with the iOS 18 facts given
 to every UI launch): hosted 95/95 (7 skipped) and the smoke list 16/16, 3.5 minutes after the build. A real device is
 still needed for the checks in the [device checklist](#device-checklist).
 
@@ -32,10 +32,10 @@ command below runs from the repository root, not from a folder under `Packages/`
 | Tier | What runs | Count |
 |---|---|---|
 | `fast` | `scripts/check-strings.sh`, then `swift test` over the packages | 1,567 tests: 1,558 Swift Testing tests in 198 suites and 9 XCTest cases; the real-model test is skipped unless enabled |
-| `app` | The hosted unit tests (`CassiniTests`) in the app on a simulator | 82, of which the 6 real-model ones skip unless `scripts/sherpa-bench.sh` or `scripts/speaker-smoke.sh` names their models |
-| `ui` | The UI tests (`CassiniUITests`) on up to three iPhone clones, and the `testIPad*` tests on an iPad clone | 91 test methods: 72 run on the iPhones, the 8 `testIPad*` tests on the iPad, and the 11 `ScreenshotTests` skip |
+| `app` | The hosted unit tests (`ZirmetoTests`) in the app on a simulator | 82, of which the 6 real-model ones skip unless `scripts/sherpa-bench.sh` or `scripts/speaker-smoke.sh` names their models |
+| `ui` | The UI tests (`ZirmetoUITests`) on up to three iPhone clones, and the `testIPad*` tests on an iPad clone | 91 test methods: 72 run on the iPhones, the 8 `testIPad*` tests on the iPad, and the 11 `ScreenshotTests` skip |
 | `all` | All three; the package tests run beside the build. Then the iOS 18 leg, when it is on | |
-| `ios18` | Build, then only the iOS 18 leg: the hosted tests and the UI smoke list (`CASSINI_IOS18=full`: every UI test and the iPad's) on the iOS 18 runtime | full leg on iOS 18.2 at bc7bb8e: hosted 98/98 (7 skipped), iPhone 102/102, iPad 12/12; on iOS 26.0 with the iOS 18 facts: hosted 95/95 (7 skipped), UI 16/16 |
+| `ios18` | Build, then only the iOS 18 leg: the hosted tests and the UI smoke list (`ZIRMETO_IOS18=full`: every UI test and the iPad's) on the iOS 18 runtime | full leg on iOS 18.2 at bc7bb8e: hosted 98/98 (7 skipped), iPhone 102/102, iPad 12/12; on iOS 26.0 with the iOS 18 facts: hosted 95/95 (7 skipped), UI 16/16 |
 
 ### `fast`: the string catalogs and the package tests
 
@@ -46,39 +46,39 @@ command below runs from the repository root, not from a folder under `Packages/`
   - arguments that differ from the English in number or type. A translation may reorder them with `%1$@`. A `one` form
     may drop the count only where `one` means 1 alone, which excludes French and Brazilian Portuguese, where it also
     covers 0;
-  - a translation that drops "Cassini";
+  - a translation that drops "Zirmeto";
   - stale or missing keys, and any literal on screen that is not in a table.
-- **CassiniCore** (85). The format's own tests, and the published cassini-format conformance vectors. Set
-  `CASSINI_CONFORMANCE` to a checkout's `spec/conformance`, or keep `../cassini-format` beside the repository, which
-  `scripts/test.sh` finds. With `CASSINI_CONFORMANCE_REQUIRED=1`, which `scripts/test-remote.sh` sets, missing vectors
+- **ZirmetoCore** (85). The format's own tests, and the published cassini-format conformance vectors. Set
+  `ZIRMETO_CONFORMANCE` to a checkout's `spec/conformance`, or keep `../cassini-format` beside the repository, which
+  `scripts/test.sh` finds. With `ZIRMETO_CONFORMANCE_REQUIRED=1`, which `scripts/test-remote.sh` sets, missing vectors
   fail the run instead of being skipped.
-- **CassiniNotebook** (502). The pure rules ported from Android's `:core` and view-model tests: search, previews, day groups
+- **ZirmetoNotebook** (502). The pure rules ported from Android's `:core` and view-model tests: search, previews, day groups
   and row statuses; the Note screen's modes, state, follow and draft rules; transcript turns and tints; banners and
   notice facts; progress, battery projection, checkpoints (including Android's checkpoint golden) and memory
   preflight; recording policy and banners; speaker attribution, naming, matching and saved voices; trash arithmetic;
   the TXT, SRT and WebVTT exports byte for byte against Android's goldens; the note schema and its migration; durable
   writes.
-- **CassiniEngine** (462, and 9 XCTest cases). The stores, coordinators and screen models over fakes of every port:
+- **ZirmetoEngine** (462, and 9 XCTest cases). The stores, coordinators and screen models over fakes of every port:
   the transcription queue (enqueue and admission rules, drain, hand-off, background time, cancel, launch reconcile,
   trash), the transcription job (windows, checkpoints, resume, refusals, speaker step), recording (capture, storage
   floor, finish, recovery, the screen model), the Note screen and Name a speaker models, saved voices and naming over
   real files, playback, trash and purge order, notices, import and export, model installs and consent, settings and
   licences, navigation and deep links.
-- **CassiniInference**. The file reader behind both transcribers, `ParakeetTranscriber` over a fake native runtime
+- **ZirmetoInference**. The file reader behind both transcribers, `ParakeetTranscriber` over a fake native runtime
   (windows on the inference thread, the detector and its fetch only online, the detector's high-passed input across
   windows and after a resume, consent and install, the revision directory and sizes, the per-session check, memory,
   resume, cancel), the speaker
   model installer and manifest, the licence assets, and the opt-in real-model test (below).
-  `CassiniTests/ParakeetJobTests` runs a real Ultra job on the simulator through `scripts/sherpa-bench.sh`, and
-  `CassiniTests/DCVectorTests` runs D26.1's shared DC vector through the real detector and Ultra (it needs the
-  coordination checkout's `ux-draft`, or `CASSINI_DC_VECTOR`).
-- **CassiniAudio** (12). CAF repair, Opus encode and decode, a portable document written over the app's own Opus, and
+  `ZirmetoTests/ParakeetJobTests` runs a real Ultra job on the simulator through `scripts/sherpa-bench.sh`, and
+  `ZirmetoTests/DCVectorTests` runs D26.1's shared DC vector through the real detector and Ultra (it needs the
+  coordination checkout's `ux-draft`, or `ZIRMETO_DC_VECTOR`).
+- **ZirmetoAudio** (12). CAF repair, Opus encode and decode, a portable document written over the app's own Opus, and
   the waveform's AC level.
 
 ### `app`: the hosted tests
 
 The app's adapters and composition, in the app on a simulator, over an `AppGraph` with a temporary library
-(`CassiniTests/TestGraph.swift`): the real audio pipeline (CAF inspection, M4A compression, import integrity, malformed
+(`ZirmetoTests/TestGraph.swift`): the real audio pipeline (CAF inspection, M4A compression, import integrity, malformed
 audio, recovery), the graph's launch work, the Library over a thousand notes, playback through the app's player,
 recording, trash, a speaker analysis racing Forget everyone, notifications and deep links, the date forms, notices, exports and the share sheet's files, the Router,
 the rendering of a three-hour transcript, the copy of every banner, and `ContrastTests`, which checks every colour pair
@@ -94,7 +94,7 @@ End to end on the simulator, through UI-test launches with named seeds, a fixed 
   its end, Document info, and Cancel during a download (`NoteScreenTests`);
 - flows ported from Android: `NoteFlowTests` (transcribe, read, seek, versions, exports), `AcceptanceWalkTests`
   (record, transcribe, read, name, export, trash, restore), `SpeakerNamingFlowTests`, `ModelDownloadFlowTests`,
-  `SettingsFlowTests`, recording, trash and undo (`CassiniUITests`);
+  `SettingsFlowTests`, recording, trash and undo (`ZirmetoUITests`);
 - the text limits (`TextLimitTests`), the accessibility audits, including clipping at the AX5 text size
   (`AccessibilityAuditTests`), and wide windows on iPad (`WideScreenTests`).
 
@@ -102,11 +102,11 @@ End to end on the simulator, through UI-test launches with named seeds, a fixed 
 
 ### Real-model check (opt-in)
 
-`CassiniTests/SpeakerJobTests` runs a real job with Parakeet Ultra, streaming Sortformer and CAM++ on the arm64
+`ZirmetoTests/SpeakerJobTests` runs a real job with Parakeet Ultra, streaming Sortformer and CAM++ on the arm64
 simulator, over a two-speaker FLEURS mix (A, B, A). It tells the speakers apart window by window, saves A as a voice
 from its CAM++ print, and checks that Transcribe again names A with Android's thresholds. It is skipped unless the
 environment names the models and the mix (every iOS build links the native runtime); `scripts/speaker-smoke.sh`
-fetches both and runs it with `CassiniTests/SpeakerSmokeTests`, which check the wrappers on their own. This is a smoke test of
+fetches both and runs it with `ZirmetoTests/SpeakerSmokeTests`, which check the wrappers on their own. This is a smoke test of
 real inference, not a diarization-error-rate benchmark or a voice-matching calibration. Model weights and recordings
 are never committed.
 
@@ -120,7 +120,7 @@ An unsigned Release build for a generic device checks that the app builds withou
 
 ```sh
 xcodegen generate
-xcodebuild -project Cassini.xcodeproj -scheme Cassini -configuration Release \
+xcodebuild -project Zirmeto.xcodeproj -scheme Zirmeto -configuration Release \
   -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
@@ -135,12 +135,12 @@ the kill-and-resume items.
 ### Live Activity
 
 - Record, then lock the phone. The Lock Screen shows the recording with its running time. Pause from the Lock Screen:
-  the time stops and the button becomes Resume. Resume, then Stop from the Lock Screen: the note opens in Cassini
+  the time stops and the button becomes Resume. Resume, then Stop from the Lock Screen: the note opens in Zirmeto
   with the audio saved.
 - The Dynamic Island shows the recording, and a tap returns to the Recording screen.
 - Minimise a recording, return through the Library's card and through the Live Activity, then minimise and finish
   from there. Each path leads back to the Library or opens the note.
-- Kill Cassini while recording (Xcode's Stop), relaunch and start a new recording. Only the new recording's Live
+- Kill Zirmeto while recording (Xcode's Stop), relaunch and start a new recording. Only the new recording's Live
   Activity shows, and an old one's Pause and Finish do nothing to the new recording.
 
 ### Long background capture
@@ -154,11 +154,11 @@ the kill-and-resume items.
 
 ### Background transcription (`BGContinuedProcessingTask`, iOS 26 and later)
 
-- Queue three notes from the screen, then leave Cassini. The system shows "Transcribing “title”" with progress and
+- Queue three notes from the screen, then leave Zirmeto. The system shows "Transcribing “title”" with progress and
   Stop, and the title changes for each next note. All three finish in the background.
 - Press the system's Stop. The job pauses by the system, the queue is held, and the notification "Transcription
   paused by iOS" offers Resume. Resume continues from the checkpoint, not from the start.
-- Start a transcription while Cassini is already in the background (an import from another app). It gets only the
+- Start a transcription while Zirmeto is already in the background (an import from another app). It gets only the
   short background time, and when that ends the job pauses with its progress kept.
 
 ### iOS 18 device
@@ -170,29 +170,29 @@ as 1 ([Whistle/README.md](../Whistle/README.md)). On an iPhone XR or XS, or any 
 - Install a TestFlight build. Whistle transcribes the controlled English sample (the Whistle README's distribution
   acceptance), and the `WhistleBundle` log shows the CPU features read as atomics and rcpc true.
 - Settings shows no speech language row and no "Managed by iOS".
-- Queue a note longer than a few minutes from the screen, then leave Cassini. No system progress indicator appears;
+- Queue a note longer than a few minutes from the screen, then leave Zirmeto. No system progress indicator appears;
   after about 30 s the job pauses, "Transcription paused by iOS" is posted, and Resume continues from the checkpoint.
-- On a device with 4 GB or more, start the Parakeet download from Settings and leave Cassini. It stops with "iOS
+- On a device with 4 GB or more, start the Parakeet download from Settings and leave Zirmeto. It stops with "iOS
   stopped the download. Try again to continue where it stopped."; Try again continues from the bytes kept.
 - On an iPad (7th generation) on iPadOS 18, if one is available: Whistle is unavailable, Transcribe is disabled, and
   recording, playback and export work.
 
 ### Kill and resume
 
-- Kill Cassini from the app switcher at about 50 % of a long transcription, then relaunch. The note shows paused
+- Kill Zirmeto from the app switcher at about 50 % of a long transcription, then relaunch. The note shows paused
   progress, and Resume continues from the last checkpoint (at most 30 seconds of audio earlier).
-- Kill Cassini while recording, then relaunch. The recording is listed with a playable duration, and the "recording
-  recovered" notice shows. The Live Activity is gone, at the latest once Cassini has relaunched.
-- Kill Cassini with three notes queued and one running. After relaunch the running one resumes first, then the others
+- Kill Zirmeto while recording, then relaunch. The recording is listed with a playable duration, and the "recording
+  recovered" notice shows. The Live Activity is gone, at the latest once Zirmeto has relaunched.
+- Kill Zirmeto with three notes queued and one running. After relaunch the running one resumes first, then the others
   in order.
 
 ### Notifications
 
-- With Cassini in the background, a finished transcription posts "Transcribed: <title>", and a failure posts
+- With Zirmeto in the background, a finished transcription posts "Transcribed: <title>", and a failure posts
   "Couldn’t transcribe <title>". A tap opens the note, also from a cold start.
 - With previews hidden (Settings › Notifications › Show Previews › Never), the Lock Screen shows "A note was
   transcribed" and never the title.
-- Deny notifications in Settings. The "Notifications are off" banner shows in Settings, and Turn on opens Cassini's
+- Deny notifications in Settings. The "Notifications are off" banner shows in Settings, and Turn on opens Zirmeto's
   notification settings.
 
 ### Bluetooth and audio routes

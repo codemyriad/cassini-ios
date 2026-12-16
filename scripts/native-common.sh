@@ -36,7 +36,7 @@ fetch() {
     mv "$out.part" "$out"
 }
 
-# Where the local runtime lives. Package.swift reads these paths when CASSINI_SHERPA_LOCAL is set; .tools/ is
+# Where the local runtime lives. Package.swift reads these paths when ZIRMETO_SHERPA_LOCAL is set; .tools/ is
 # gitignored.
 sherpa_local=.tools/sherpa
 sherpa_xcframework=$sherpa_local/SherpaOnnxC.xcframework

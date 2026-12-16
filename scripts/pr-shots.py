@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Vendored unchanged from codemyriad/cassini-ux tools/pr-shots/pr-shots.py @ 5e0c34e0f1bb390298dabdf4eedc494e933fd329
+# Adapted comment markers for Zirmeto from codemyriad/cassini-ux tools/pr-shots/pr-shots.py @ 5e0c34e0f1bb390298dabdf4eedc494e933fd329
 """W0.8 screenshot comparisons. Diff is read-only; only the coordinator publishes."""
 
 import argparse
@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from PIL import Image, ImageChops, ImageOps
 
-START, END = "<!-- cassini-shots:start -->", "<!-- cassini-shots:end -->"
+START, END = "<!-- zirmeto-shots:start -->", "<!-- zirmeto-shots:end -->"
 KEY = re.compile(r"[a-z0-9][a-z0-9.-]{0,159}")
 SHA = re.compile(r"[0-9a-f]{40}")
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]+")

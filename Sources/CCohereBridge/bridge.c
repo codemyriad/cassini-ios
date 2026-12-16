@@ -1,4 +1,4 @@
-#include "CassiniCohereBridge.h"
+#include "ZirmetoCohereBridge.h"
 #include "../vendor/transcribe.h"
 
 #include <dlfcn.h>
@@ -19,7 +19,7 @@ typedef int (*fn_n_words)(const struct transcribe_session *);
 typedef void (*fn_word_init)(struct transcribe_word *);
 typedef transcribe_status (*fn_get_word)(const struct transcribe_session *, int, struct transcribe_word *);
 
-struct cassini_cohere_context {
+struct zirmeto_cohere_context {
     void * handle;
     struct transcribe_model * model;
     struct transcribe_session * session;
@@ -39,7 +39,7 @@ struct cassini_cohere_context {
     fn_get_word get_word;
 };
 
-static bool resolve_symbols(struct cassini_cohere_context * ctx) {
+static bool resolve_symbols(struct zirmeto_cohere_context * ctx) {
     void * h = ctx->handle;
 #define LOAD_SYM(field, name) do { \
     ctx->field = dlsym(h, #name); \
@@ -61,17 +61,17 @@ static bool resolve_symbols(struct cassini_cohere_context * ctx) {
     return true;
 }
 
-int cassini_cohere_open(const char * library_path,
+int zirmeto_cohere_open(const char * library_path,
                         const char * model_path,
                         int n_threads,
                         bool prefer_metal,
-                        cassini_cohere_context ** out_ctx) {
+                        zirmeto_cohere_context ** out_ctx) {
     if (!library_path || !model_path || !out_ctx) {
         return TRANSCRIBE_ERR_INVALID_ARG;
     }
     *out_ctx = NULL;
 
-    struct cassini_cohere_context * ctx = calloc(1, sizeof(*ctx));
+    struct zirmeto_cohere_context * ctx = calloc(1, sizeof(*ctx));
     if (!ctx) {
         return TRANSCRIBE_ERR_OOM;
     }
@@ -129,11 +129,11 @@ int cassini_cohere_open(const char * library_path,
     return TRANSCRIBE_OK;
 }
 
-int cassini_cohere_run(cassini_cohere_context * ctx,
+int zirmeto_cohere_run(zirmeto_cohere_context * ctx,
                        const float * pcm,
                        int n_samples,
                        const char * language,
-                       cassini_cohere_result * out_result) {
+                       zirmeto_cohere_result * out_result) {
     if (!ctx || !out_result || (n_samples > 0 && !pcm)) {
         return TRANSCRIBE_ERR_INVALID_ARG;
     }
@@ -166,7 +166,7 @@ int cassini_cohere_run(cassini_cohere_context * ctx,
 
     int count = ctx->n_words(ctx->session);
     if (count > 0) {
-        out_result->words = calloc((size_t)count, sizeof(cassini_cohere_word));
+        out_result->words = calloc((size_t)count, sizeof(zirmeto_cohere_word));
         if (!out_result->words) {
             free(out_result->full_text);
             out_result->full_text = NULL;
@@ -184,7 +184,7 @@ int cassini_cohere_run(cassini_cohere_context * ctx,
             if (!copy) {
                 out_result->word_count = written;
                 pthread_mutex_unlock(&ctx->lock);
-                cassini_cohere_result_free(out_result);
+                zirmeto_cohere_result_free(out_result);
                 return TRANSCRIBE_ERR_OOM;
             }
             out_result->words[written].t0_ms = w.t0_ms;
@@ -199,7 +199,7 @@ int cassini_cohere_run(cassini_cohere_context * ctx,
     return TRANSCRIBE_OK;
 }
 
-void cassini_cohere_result_free(cassini_cohere_result * result) {
+void zirmeto_cohere_result_free(zirmeto_cohere_result * result) {
     if (!result) return;
     free(result->full_text);
     if (result->words) {
@@ -211,7 +211,7 @@ void cassini_cohere_result_free(cassini_cohere_result * result) {
     memset(result, 0, sizeof(*result));
 }
 
-void cassini_cohere_close(cassini_cohere_context * ctx) {
+void zirmeto_cohere_close(zirmeto_cohere_context * ctx) {
     if (!ctx) return;
     pthread_mutex_lock(&ctx->lock);
     if (ctx->session) {

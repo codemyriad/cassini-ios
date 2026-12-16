@@ -5,10 +5,10 @@ import PackageDescription
 // Runtime 1.27.1 as static xcframeworks from the fork's release v1.13.7-cassini-mobile.1 (the ONNX Runtime zip is a
 // mirror of csukuangfj's, the same bytes). The lock is scripts/native-dependencies.json, and
 // scripts/verify-native-runtime.sh compares each released target with it, so each stays on one line.
-// CASSINI_SHERPA_LOCAL=1 links the xcframeworks that scripts/build-sherpa-xcframework.sh writes to the gitignored
+// ZIRMETO_SHERPA_LOCAL=1 links the xcframeworks that scripts/build-sherpa-xcframework.sh writes to the gitignored
 // .tools/sherpa instead. Both binaries are iOS-only dependencies: `swift test` on macOS links no native code, though
 // SwiftPM downloads the two release zips once to resolve the package (about 41 MB, then cached).
-let sherpaLocal = !["", "0"].contains(Context.environment["CASSINI_SHERPA_LOCAL"] ?? "")
+let sherpaLocal = !["", "0"].contains(Context.environment["ZIRMETO_SHERPA_LOCAL"] ?? "")
 let iOSOnly = TargetDependencyCondition.when(platforms: [.iOS])
 let sherpaBinaries: [Target] = sherpaLocal ? [
     .binaryTarget(name: "SherpaOnnxC", path: ".tools/sherpa/SherpaOnnxC.xcframework"),
@@ -18,31 +18,31 @@ let sherpaBinaries: [Target] = sherpaLocal ? [
     .binaryTarget(name: "onnxruntime", url: "https://github.com/codemyriad/sherpa-onnx/releases/download/v1.13.7-cassini-mobile.1/onnxruntime-ios-static-xcframework-1.27.1.xcframework.zip", checksum: "985deaff345c7bcfbe4979b2daeec09d7a745b1e9cb73f37f4077364eb578e62")
 ]
 let sherpaTarget: Target = .target(
-    name: "CassiniSherpa",
-    dependencies: ["CassiniEngine", "CassiniNotebook",
+    name: "ZirmetoSherpa",
+    dependencies: ["ZirmetoEngine", "ZirmetoNotebook",
                    .target(name: "SherpaOnnxC", condition: iOSOnly), .target(name: "onnxruntime", condition: iOSOnly)],
-    path: "Packages/CassiniSherpa/Sources/CassiniSherpa",
+    path: "Packages/ZirmetoSherpa/Sources/ZirmetoSherpa",
     linkerSettings: [.linkedLibrary("c++", .when(platforms: [.iOS])),
                      .linkedFramework("CoreML", .when(platforms: [.iOS])),
                      .linkedFramework("Accelerate", .when(platforms: [.iOS]))])
 
 let package = Package(
-    name: "Cassini",
+    name: "Zirmeto",
     platforms: [.iOS("18.0"), .macOS("26.0")],
     products: [
-        .library(name: "CassiniCore", targets: ["CassiniCore"]),
-        .library(name: "CassiniNotebook", targets: ["CassiniNotebook"]),
-        .library(name: "CassiniEngine", targets: ["CassiniEngine"]),
+        .library(name: "ZirmetoCore", targets: ["ZirmetoCore"]),
+        .library(name: "ZirmetoNotebook", targets: ["ZirmetoNotebook"]),
+        .library(name: "ZirmetoEngine", targets: ["ZirmetoEngine"]),
         // Fakes for tests and UI-test launches. Every source is under `#if DEBUG`, so a Release build links an empty module.
-        .library(name: "CassiniEngineTesting", targets: ["CassiniEngineTesting"]),
-        .library(name: "CassiniInference", targets: ["CassiniInference"]),
+        .library(name: "ZirmetoEngineTesting", targets: ["ZirmetoEngineTesting"]),
+        .library(name: "ZirmetoInference", targets: ["ZirmetoInference"]),
         // The lazy, private bundled Needle C API; no native framework is linked into the app at launch.
-        .library(name: "CassiniWhistle", targets: ["CassiniWhistle"]),
+        .library(name: "ZirmetoWhistle", targets: ["ZirmetoWhistle"]),
         // The lazy, private bundled transcribe.cpp C API; no native framework is linked into the app at launch.
-        .library(name: "CassiniCohere", targets: ["CassiniCohere"]),
-        .library(name: "CassiniAudio", targets: ["CassiniAudio"]),
+        .library(name: "ZirmetoCohere", targets: ["ZirmetoCohere"]),
+        .library(name: "ZirmetoAudio", targets: ["ZirmetoAudio"]),
         // The only importer of SherpaOnnxC, which iOS builds link (see above); on macOS it has no native code.
-        .library(name: "CassiniSherpa", targets: ["CassiniSherpa"])
+        .library(name: "ZirmetoSherpa", targets: ["ZirmetoSherpa"])
     ],
     // Zstandard decompresses the seekable .zst of every model file from the model host (`ZstdDecompressor`); Android
     // links zstd-jni with the same release.
@@ -58,37 +58,37 @@ let package = Package(
                                  .linkedFramework("CoreML", .when(platforms: [.iOS])),
                                  .linkedFramework("Accelerate", .when(platforms: [.iOS]))]),
         .target(name: "CCohereBridge", path: "Sources/CCohereBridge", publicHeadersPath: "include"),
-        .target(name: "CassiniCohere", dependencies: ["CCohereBridge", "CassiniEngine", "CassiniNotebook"],
-                path: "Packages/CassiniCohere/Sources/CassiniCohere"),
-        .testTarget(name: "CassiniCohereTests", dependencies: ["CassiniCohere", "CassiniEngine", "CassiniNotebook"],
-                    path: "Packages/CassiniCohere/Tests/CassiniCohereTests"),
-        .target(name: "CassiniWhistle", dependencies: ["CWhistleDSP", "CassiniNotebook"],
-                path: "Packages/CassiniWhistle/Sources/CassiniWhistle", resources: [.process("Resources")]),
-        .testTarget(name: "CassiniWhistleTests", dependencies: ["CassiniWhistle"],
-                    path: "Packages/CassiniWhistle/Tests/CassiniWhistleTests"),
-        .testTarget(name: "CassiniAudioTests", dependencies: ["CassiniAudio", "CassiniCore"], path: "Packages/CassiniAudio/Tests/CassiniAudioTests"),
+        .target(name: "ZirmetoCohere", dependencies: ["CCohereBridge", "ZirmetoEngine", "ZirmetoNotebook"],
+                path: "Packages/ZirmetoCohere/Sources/ZirmetoCohere"),
+        .testTarget(name: "ZirmetoCohereTests", dependencies: ["ZirmetoCohere", "ZirmetoEngine", "ZirmetoNotebook"],
+                    path: "Packages/ZirmetoCohere/Tests/ZirmetoCohereTests"),
+        .target(name: "ZirmetoWhistle", dependencies: ["CWhistleDSP", "ZirmetoNotebook"],
+                path: "Packages/ZirmetoWhistle/Sources/ZirmetoWhistle", resources: [.process("Resources")]),
+        .testTarget(name: "ZirmetoWhistleTests", dependencies: ["ZirmetoWhistle"],
+                    path: "Packages/ZirmetoWhistle/Tests/ZirmetoWhistleTests"),
+        .testTarget(name: "ZirmetoAudioTests", dependencies: ["ZirmetoAudio", "ZirmetoCore"], path: "Packages/ZirmetoAudio/Tests/ZirmetoAudioTests"),
         .target(name: "COpusBridge", dependencies: [.product(name: "Copus", package: "swift-opus")]),
-        .target(name: "CassiniAudio", dependencies: ["CassiniCore", "COpusBridge"], path: "Packages/CassiniAudio/Sources/CassiniAudio"),
-        .testTarget(name: "CassiniInferenceTests", dependencies: ["CassiniAudio", "CassiniInference", "CassiniEngine", "CassiniEngineTesting", "CassiniNotebook", "CassiniCore", "CassiniWhistle", .product(name: "libzstd", package: "zstd")], path: "Packages/CassiniInference/Tests/CassiniInferenceTests"),
+        .target(name: "ZirmetoAudio", dependencies: ["ZirmetoCore", "COpusBridge"], path: "Packages/ZirmetoAudio/Sources/ZirmetoAudio"),
+        .testTarget(name: "ZirmetoInferenceTests", dependencies: ["ZirmetoAudio", "ZirmetoInference", "ZirmetoEngine", "ZirmetoEngineTesting", "ZirmetoNotebook", "ZirmetoCore", "ZirmetoWhistle", .product(name: "libzstd", package: "zstd")], path: "Packages/ZirmetoInference/Tests/ZirmetoInferenceTests"),
         .target(name: "CEmbeddingORT", dependencies: [.target(name: "onnxruntime", condition: iOSOnly)],
                 path: "Sources/CEmbeddingORT", publicHeadersPath: "include",
                 linkerSettings: [.linkedLibrary("c++", .when(platforms: [.iOS])),
                                  .linkedFramework("Foundation", .when(platforms: [.iOS])),
                                  .linkedFramework("CoreML", .when(platforms: [.iOS])),
                                  .linkedFramework("Accelerate", .when(platforms: [.iOS]))]),
-        .target(name: "CassiniInference", dependencies: ["CassiniCore", "CassiniEngine", "CassiniNotebook", "CassiniWhistle", "CEmbeddingORT", .product(name: "libzstd", package: "zstd")], path: "Packages/CassiniInference/Sources/CassiniInference"),
+        .target(name: "ZirmetoInference", dependencies: ["ZirmetoCore", "ZirmetoEngine", "ZirmetoNotebook", "ZirmetoWhistle", "CEmbeddingORT", .product(name: "libzstd", package: "zstd")], path: "Packages/ZirmetoInference/Sources/ZirmetoInference"),
         .target(name: "CZlib", path: "Sources/CZlib", publicHeadersPath: ".", linkerSettings: [.linkedLibrary("z")]),
-        .target(name: "CassiniCore", dependencies: ["CZlib"]),
-        .testTarget(name: "CassiniCoreTests", dependencies: ["CassiniCore"], resources: [.copy("Resources/zip")]),
-        .target(name: "CassiniNotebook", dependencies: ["CassiniCore"], path: "Packages/CassiniNotebook/Sources/CassiniNotebook",
+        .target(name: "ZirmetoCore", dependencies: ["CZlib"]),
+        .testTarget(name: "ZirmetoCoreTests", dependencies: ["ZirmetoCore"], resources: [.copy("Resources/zip"), .copy("Resources/identity")]),
+        .target(name: "ZirmetoNotebook", dependencies: ["ZirmetoCore"], path: "Packages/ZirmetoNotebook/Sources/ZirmetoNotebook",
                 resources: [.copy("Resources/lid.176.ftz")]),
-        .testTarget(name: "CassiniNotebookTests", dependencies: ["CassiniNotebook", "CassiniCore", "CassiniWhistle"], path: "Packages/CassiniNotebook/Tests/CassiniNotebookTests",
+        .testTarget(name: "ZirmetoNotebookTests", dependencies: ["ZirmetoNotebook", "ZirmetoCore", "ZirmetoWhistle"], path: "Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests",
                     resources: [.copy("Resources/transcription-parity"), .copy("Resources/export"), .copy("Resources/head-start"), .copy("Resources/interjections"), .copy("Resources/markdown"), .copy("Resources/marked-moments"), .copy("Resources/semantic-search"), .copy("Resources/status-badges")]),
-        .target(name: "CassiniEngine", dependencies: ["CassiniCore", "CassiniNotebook"], path: "Packages/CassiniEngine/Sources/CassiniEngine", resources: [.copy("Resources/import-types.json"), .copy("Resources/local-llm-tiers.json")]),
-        .target(name: "CassiniEngineTesting", dependencies: ["CassiniCore", "CassiniEngine", "CassiniNotebook"], path: "Packages/CassiniEngine/Sources/CassiniEngineTesting"),
-        .testTarget(name: "CassiniEngineTests", dependencies: ["CassiniAudio", "CassiniCore", "CassiniEngine", "CassiniEngineTesting", "CassiniNotebook"], path: "Packages/CassiniEngine/Tests/CassiniEngineTests",
+        .target(name: "ZirmetoEngine", dependencies: ["ZirmetoCore", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Sources/ZirmetoEngine", resources: [.copy("Resources/import-types.json"), .copy("Resources/local-llm-tiers.json")]),
+        .target(name: "ZirmetoEngineTesting", dependencies: ["ZirmetoCore", "ZirmetoEngine", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Sources/ZirmetoEngineTesting"),
+        .testTarget(name: "ZirmetoEngineTests", dependencies: ["ZirmetoAudio", "ZirmetoCore", "ZirmetoEngine", "ZirmetoEngineTesting", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Tests/ZirmetoEngineTests",
                     resources: [.copy("Resources/cross-app-vectors"), .copy("Resources/language-tag"), .copy("Resources/model-host")]),
         sherpaTarget,
-        .testTarget(name: "CassiniSherpaTests", dependencies: ["CassiniSherpa", "CassiniEngine", "CassiniNotebook"], path: "Packages/CassiniSherpa/Tests/CassiniSherpaTests")
+        .testTarget(name: "ZirmetoSherpaTests", dependencies: ["ZirmetoSherpa", "ZirmetoEngine", "ZirmetoNotebook"], path: "Packages/ZirmetoSherpa/Tests/ZirmetoSherpaTests")
     ] + sherpaBinaries
 )

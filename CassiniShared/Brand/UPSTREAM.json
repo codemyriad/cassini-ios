@@ -1,9 +1,0 @@
-{
-  "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "692d5b63d3d0b105f27ead6674ea200f6835f216",
-  "path": "brand/tokens.json",
-  "sha256": "9d3d10d88db5d86d18a1cd099df36ca1c00234344fa383d28283992b734c6358",
-  "files": {
-    "brand/mark/saturn-nav.svg": "38b639fe49123ee236239a523183815505c33b826b135f63b65d691df7caf61e"
-  }
-}

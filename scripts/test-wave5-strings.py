@@ -22,7 +22,7 @@ class Wave5StringGenerationTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         for rel in (generator.STRINGS_PIN, generator.SOURCE, *(
-                Path(f'Cassini/Resources/Strings/{table}.xcstrings') for table in generator.PHASE2_TABLES)):
+                Path(f'Zirmeto/Resources/Strings/{table}.xcstrings') for table in generator.PHASE2_TABLES)):
             target = self.root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, target)
@@ -61,7 +61,7 @@ class Wave5StringGenerationTests(unittest.TestCase):
 
 
         for table, keys in generator.PHASE2_TABLES.items():
-            path = Path(f'Cassini/Resources/Strings/{table}.xcstrings')
+            path = Path(f'Zirmeto/Resources/Strings/{table}.xcstrings')
             compiled = json.loads(output[path])['strings']
             for key, shared_id in keys.items():
                 entry = entries[shared_id]
@@ -99,7 +99,7 @@ class Wave5StringGenerationTests(unittest.TestCase):
             target = self.root / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-        path = self.root / 'Cassini/Resources/Strings/Trash.xcstrings'
+        path = self.root / 'Zirmeto/Resources/Strings/Trash.xcstrings'
         catalog = json.loads(path.read_text())
         key = 'Meetings you delete stay here for 30 days.'
         catalog['strings'][key]['localizations']['fr']['stringUnit']['value'] = 'Local translation drift'

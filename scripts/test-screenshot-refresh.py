@@ -83,8 +83,8 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
         self.assertIn("using: composite", text)
         self.assertIn("/Applications/Xcode_27.0.app/Contents/Developer", text)
         self.assertIn("DEVELOPER_DIR=", text)
-        self.assertIn("CASSINI_LOCK_MINUTES=", text)
-        self.assertIn("CASSINI_KEEP_SIMS=", text)
+        self.assertIn("ZIRMETO_LOCK_MINUTES=", text)
+        self.assertIn("ZIRMETO_KEEP_SIMS=", text)
         self.assertIn("command -v xcodegen", text)
         self.assertIn("xcodebuild -version", text)
         self.assertIn("xcrun simctl list runtimes", text)
@@ -107,9 +107,9 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
                 "with open(sys.argv[1], 'w', encoding='utf-8') as f:\n"
                 "    json.dump({\n"
                 "        'args': sys.argv[2:],\n"
-                "        'prefix': os.environ.get('CASSINI_SIM_PREFIX', ''),\n"
-                "        'lock': os.environ.get('CASSINI_LOCK_MINUTES', ''),\n"
-                "        'keep': os.environ.get('CASSINI_KEEP_SIMS', ''),\n"
+                "        'prefix': os.environ.get('ZIRMETO_SIM_PREFIX', ''),\n"
+                "        'lock': os.environ.get('ZIRMETO_LOCK_MINUTES', ''),\n"
+                "        'keep': os.environ.get('ZIRMETO_KEEP_SIMS', ''),\n"
                 "    }, f)\n"
                 "PY\n"
                 f"exit {screenshots_rc}\n",
@@ -118,7 +118,7 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
             fake_test.write_text(
                 "#!/bin/bash\n"
                 "set -euo pipefail\n"
-                f"printf '%s|%s\\n' \"$*\" \"${{CASSINI_SIM_PREFIX:-}}\" >> {str(clean_log)!r}\n",
+                f"printf '%s|%s\\n' \"$*\" \"${{ZIRMETO_SIM_PREFIX:-}}\" >> {str(clean_log)!r}\n",
                 encoding="utf-8",
             )
             fake_shots.chmod(0o755)
@@ -127,8 +127,8 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
             env = {
                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                 "HOME": os.environ.get("HOME", tmp),
-                "CASSINI_SCREENSHOTS_SCRIPT": str(fake_shots),
-                "CASSINI_TEST_SCRIPT": str(fake_test),
+                "ZIRMETO_SCREENSHOTS_SCRIPT": str(fake_shots),
+                "ZIRMETO_TEST_SCRIPT": str(fake_test),
             }
             if extra_env:
                 env.update(extra_env)
@@ -168,9 +168,9 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
     def test_wrapper_respects_keep_sims_and_custom_prefix(self):
         result, data = self._run_refresh_wrapper(
             extra_env={
-                "CASSINI_SIM_PREFIX": "ts-custom-prefix",
-                "CASSINI_KEEP_SIMS": "1",
-                "CASSINI_LOCK_MINUTES": "45",
+                "ZIRMETO_SIM_PREFIX": "ts-custom-prefix",
+                "ZIRMETO_KEEP_SIMS": "1",
+                "ZIRMETO_LOCK_MINUTES": "45",
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -217,8 +217,8 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
             (repo / "docs/screenshots/light/obsolete.png").write_bytes(b"stale-png")
             (repo / "scripts").mkdir(parents=True)
             (repo / "scripts/screenshot-refresh.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
-            (repo / "Cassini").mkdir(parents=True)
-            (repo / "Cassini/App.swift").write_text("// initial\n", encoding="utf-8")
+            (repo / "Zirmeto").mkdir(parents=True)
+            (repo / "Zirmeto/App.swift").write_text("// initial\n", encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "initial screenshots")
 
@@ -227,8 +227,8 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
             self.assertFalse(clean_state["run"])
 
             # Land a UI-facing commit after the screenshots.
-            (repo / "Cassini/App.swift").write_text("// ui tweak\n", encoding="utf-8")
-            git("add", "Cassini/App.swift")
+            (repo / "Zirmeto/App.swift").write_text("// ui tweak\n", encoding="utf-8")
+            git("add", "Zirmeto/App.swift")
             git("commit", "-m", "ui tweak")
 
             stale_state = gate.check(str(repo), app)
@@ -280,15 +280,15 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
             (repo / "docs/screenshots/light/01-library.png").write_bytes(b"v1-png")
             (repo / "scripts").mkdir(parents=True)
             (repo / "scripts/screenshot-refresh.sh").write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
-            (repo / "Cassini").mkdir(parents=True)
-            (repo / "Cassini/App.swift").write_text("// v1\n", encoding="utf-8")
+            (repo / "Zirmeto").mkdir(parents=True)
+            (repo / "Zirmeto/App.swift").write_text("// v1\n", encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "initial screenshots")
             rendered_sha = git("rev-parse", "HEAD")
 
             # A UI commit lands on main while the refresh rendered at rendered_sha is in flight.
-            (repo / "Cassini/App.swift").write_text("// v2 ui change\n", encoding="utf-8")
-            git("add", "Cassini/App.swift")
+            (repo / "Zirmeto/App.swift").write_text("// v2 ui change\n", encoding="utf-8")
+            git("add", "Zirmeto/App.swift")
             git("commit", "-m", "ui change during refresh")
             ui_sha = git("rev-parse", "HEAD")
 

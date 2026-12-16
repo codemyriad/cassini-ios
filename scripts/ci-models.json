@@ -1,5 +1,5 @@
 {
-  "comment": "The models of ModelCatalog (Packages/CassiniEngine/Sources/CassiniEngine/Models/ModelCatalog.swift) for scripts/fetch-ci-models.py, as dist.gocassini.com publishes them (manifest schema 2 of 2026-10-27), in the shape of Android's scripts/ci-models.json without its marker fields. Each file is downloaded as its own seekable Zstandard object, checked with both SHA-256 values and decompressed; each model directory also gets the host's NOTICE.txt. ModelCatalogTests.theCiModelListIsTheCatalog makes sure that this file and the catalog agree.",
+  "comment": "The models of ModelCatalog (Packages/ZirmetoEngine/Sources/ZirmetoEngine/Models/ModelCatalog.swift) for scripts/fetch-ci-models.py, as dist.gocassini.com publishes them (manifest schema 2 of 2026-10-27), in the shape of Android's scripts/ci-models.json without its marker fields. Each file is downloaded as its own seekable Zstandard object, checked with both SHA-256 values and decompressed; each model directory also gets the host's NOTICE.txt. ModelCatalogTests.theCiModelListIsTheCatalog makes sure that this file and the catalog agree.",
   "manifest": "https://dist.gocassini.com/manifest.json",
   "notice": "https://dist.gocassini.com/NOTICE.txt",
   "models": [

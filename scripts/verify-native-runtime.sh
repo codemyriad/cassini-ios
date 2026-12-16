@@ -4,12 +4,12 @@
 #   scripts/verify-native-runtime.sh [--quiet]
 #
 # Checks:
-#   - Package.swift: the local binary targets (CASSINI_SHERPA_LOCAL=1) point at the paths scripts/native-common.sh
+#   - Package.swift: the local binary targets (ZIRMETO_SHERPA_LOCAL=1) point at the paths scripts/native-common.sh
 #     names, and both released binary targets (url:, the default) carry the URL and checksum the lock pins for them;
 #   - the lock: the sherpa-onnx source is the codemyriad fork at a full commit, ONNX Runtime is 1.27.1, and both
 #     binaries are assets of one codemyriad/sherpa-onnx release;
 #   - when a build is present in .tools/sherpa (scripts/build-sherpa-xcframework.sh): the zip's SwiftPM checksum is the
-#     lock's (unless the lock still says PENDING), both slices (ios-arm64, ios-arm64-simulator) export the C API Cassini
+#     lock's (unless the lock still says PENDING), both slices (ios-arm64, ios-arm64-simulator) export the C API Zirmeto
 #     calls (recognizer, VAD, and the streaming Sortformer diarizer and CAM++ extractor Android's speaker path uses,
 #     compiled in rather than the "not enabled" stubs), the header has tokens_arr and the streaming diarization calls,
 #     no espeak-ng, piper or TTS model code is linked in (TTS is off; the C API keeps its SherpaOnnx*OfflineTts* entry

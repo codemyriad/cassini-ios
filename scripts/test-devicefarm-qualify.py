@@ -164,7 +164,7 @@ class DeviceFarmBudgetGuardTests(unittest.TestCase):
                 both_disabled,
             )
         # Class selectors expand to include test02, so --no-parakeet --no-whistle must also be rejected.
-        for class_filter in ("HandsetQualificationTests", "CassiniTests/HandsetQualificationTests"):
+        for class_filter in ("HandsetQualificationTests", "ZirmetoTests/HandsetQualificationTests"):
             with self.assertRaises(SystemExit) as ctx:
                 MOD.validate_filter_and_config(class_filter, both_disabled)
             self.assertIn("test02PairedEquivalenceAnd5MinMetrics", str(ctx.exception))

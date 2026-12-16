@@ -9,10 +9,10 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 STRINGS_PIN = Path('contracts/wave5-strings/UPSTREAM.json')
 SOURCE = Path('contracts/wave5-strings/strings.json')
-OUTPUT = Path('Cassini/Resources/Strings/LibraryWave5.xcstrings')
-LOOKUP = Path('Cassini/Strings/LibraryWave5Copy.swift')
-SAVED_VOICES_OUTPUT = Path('Cassini/Resources/Strings/SavedVoicesPhase2.xcstrings')
-SAVED_VOICES_LOOKUP = Path('Cassini/Strings/SavedVoicesPhase2Copy.swift')
+OUTPUT = Path('Zirmeto/Resources/Strings/LibraryWave5.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/LibraryWave5Copy.swift')
+SAVED_VOICES_OUTPUT = Path('Zirmeto/Resources/Strings/SavedVoicesPhase2.xcstrings')
+SAVED_VOICES_LOOKUP = Path('Zirmeto/Strings/SavedVoicesPhase2Copy.swift')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 PROPERTIES = {
     'firstRun.hero.title': 'heroTitle',
@@ -48,7 +48,7 @@ SAVED_VOICES_IDS = set(SAVED_VOICES_PROPERTIES) | SAVED_VOICES_PLURALS | {SAVED_
 # Keep existing native lookup keys stable while deriving all Phase 2 values from the shared catalog.
 PHASE2_TABLES = {
     'Speakers': {
-        'Cassini stops recognising all %lld saved voices and deletes the voiceprints from every meeting. Names already in your meetings stay.': 'android.savedVoices.forgetEveryone.body',
+        'Zirmeto stops recognising all %lld saved voices and deletes the voiceprints from every meeting. Names already in your meetings stay.': 'android.savedVoices.forgetEveryone.body',
         'Deletes the voiceprints of every meeting. Names already in your meetings stay.': 'ios.savedVoices.forgetAllData.body',
         # D98 backup-aware Remember copy is maintained in Speakers.xcstrings directly until cassini-ux updates
         # ios.speakers.{remember,suggest}Voice.description*.
@@ -105,16 +105,16 @@ def _library_outputs(pin, all_entries):
                 raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// D105 first-run hero and D98 Settings privacy copy, resolved using the current app language.',
         'enum LibraryWave5Copy {',
@@ -190,16 +190,16 @@ def _saved_voices_outputs(pin, all_entries):
                     raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
                 locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// Shared Phase 2 Saved voices copy (`L-67`), resolved using the current app language.',
         'enum SavedVoicesPhase2Copy {',
@@ -276,7 +276,7 @@ def _phase2_outputs(root, pin, all_entries):
     by_id = {entry['id']: entry for entry in selected}
     result = {}
     for table, keys in PHASE2_TABLES.items():
-        path = Path(f'Cassini/Resources/Strings/{table}.xcstrings')
+        path = Path(f'Zirmeto/Resources/Strings/{table}.xcstrings')
         catalog = json.loads((root / path).read_text())
         for key, shared_id in keys.items():
             entry = by_id[shared_id]
@@ -309,7 +309,7 @@ def _phase2_outputs(root, pin, all_entries):
                     value = entry['en'] if language == 'en' else translation['text']
                     locales[language] = {'stringUnit': {'state': 'translated', 'value': compile_value(value)}}
             catalog['strings'][key] = {
-                'comment': f'Generated from cassini-ux {pin["commit"]}, {shared_id}.',
+                'comment': f'Generated from shared UX revision {pin["commit"]}, {shared_id}.',
                 'extractionState': 'manual',
                 'localizations': locales,
             }

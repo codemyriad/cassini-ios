@@ -3,7 +3,7 @@
 
 Run as an Xcode post-build phase (like scripts/bundle-whistle.py). Builds static transcribe.cpp + ggml
 archives into the cache (`.tools/cohere`) for arm64 iOS 18.0 (device with embedded Metal shaders + CPU;
-simulator with CPU), links them into `Frameworks/CassiniCohereRuntime.framework` exporting only the
+simulator with CPU), links them into `Frameworks/ZirmetoCohereRuntime.framework` exporting only the
 `transcribe_*` C API symbols, checks `vtool -show-build` for `minos 18.0`, and signs the framework.
 """
 import argparse
@@ -125,7 +125,7 @@ def find_cmake() -> str:
     for candidate in (shutil.which("cmake"), "/opt/homebrew/bin/cmake", "/usr/local/bin/cmake"):
         if candidate and os.access(candidate, os.X_OK):
             return candidate
-    raise FileNotFoundError("cmake not found; install cmake to build CassiniCohereRuntime")
+    raise FileNotFoundError("cmake not found; install cmake to build ZirmetoCohereRuntime")
 
 
 def run(command) -> None:
@@ -219,7 +219,7 @@ def bundle(cache: Path, offline: bool = False) -> None:
     platform = env["PLATFORM_NAME"]
     architectures = set(env["ARCHS"].split())
     app = Path(env["TARGET_BUILD_DIR"]) / env["WRAPPER_NAME"]
-    framework = app / "Frameworks/CassiniCohereRuntime.framework"
+    framework = app / "Frameworks/ZirmetoCohereRuntime.framework"
     resources = app / "Cohere"
     if architectures != {"arm64"} or platform not in {"iphoneos", "iphonesimulator"}:
         shutil.rmtree(framework, ignore_errors=True)
@@ -232,7 +232,7 @@ def bundle(cache: Path, offline: bool = False) -> None:
     kind = "ios-sim-arm64" if platform == "iphonesimulator" else "ios-arm64"
     executable = app / env["EXECUTABLE_NAME"]
     app_links = subprocess.check_output(["otool", "-L", str(executable)], text=True)
-    if "CassiniCohereRuntime.framework" in app_links:
+    if "ZirmetoCohereRuntime.framework" in app_links:
         raise ValueError("Cohere runtime must be lazy-loaded via dlopen, never linked at app launch")
 
     archives = build_archives(cache, kind, sdk, offline=offline)
@@ -240,7 +240,7 @@ def bundle(cache: Path, offline: bool = False) -> None:
     with tempfile.TemporaryDirectory(prefix="cohere-", dir=framework.parent) as staging:
         staged = Path(staging) / framework.name
         staged.mkdir()
-        binary = staged / "CassiniCohereRuntime"
+        binary = staged / "ZirmetoCohereRuntime"
         exports = Path(staging) / "exports.txt"
         exports.write_text("".join("_" + name + "\n" for name in EXPORTS))
         target = "arm64-apple-ios" + DEPLOYMENT_TARGET + ("-simulator" if kind == "ios-sim-arm64" else "")
@@ -251,7 +251,7 @@ def bundle(cache: Path, offline: bool = False) -> None:
             "-dynamiclib",
             "-Wl,-undefined,error",
             "-Wl,-exported_symbols_list," + str(exports),
-            "-install_name", "@rpath/CassiniCohereRuntime.framework/CassiniCohereRuntime",
+            "-install_name", "@rpath/ZirmetoCohereRuntime.framework/ZirmetoCohereRuntime",
         ]
         for archive in archives:
             link_cmd.append("-Wl,-force_load," + str(archive))
@@ -266,8 +266,8 @@ def bundle(cache: Path, offline: bool = False) -> None:
 
         (staged / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleExecutable": binary.name,
-            "CFBundleIdentifier": "io.codemyriad.cassini.cohere.runtime",
-            "CFBundleName": "CassiniCohereRuntime",
+            "CFBundleIdentifier": "io.codemyriad.zirmeto.cohere.runtime",
+            "CFBundleName": "ZirmetoCohereRuntime",
             "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundlePackageType": "FMWK",
             "CFBundleVersion": "1",

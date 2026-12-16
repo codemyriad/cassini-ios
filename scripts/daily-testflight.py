@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
+import zipfile
 import re
 import shutil
 import subprocess
@@ -29,8 +31,9 @@ from testflight_notes import (FALLBACK_NOTES, collect_fragments, github_release_
 NOTES_FORMAT = 'user-fragments-v1'
 
 REPOSITORY = 'codemyriad/cassini-ios'
-APP = '6828353567'
-GROUP = '9f906eb9-750a-47be-957f-097af350dac1'
+# Fresh registration only. No fallback to a previous release destination.
+APP = os.environ.get('ZIRMETO_ASC_APP_ID', '')
+GROUP = os.environ.get('ZIRMETO_ASC_GROUP_ID', '')
 ORIGIN = 'https://api.appstoreconnect.apple.com'
 SLOTS = (9, 14, 20)
 CI_WAIT_SECONDS = 45 * 60
@@ -192,12 +195,14 @@ class Apple:
             raise RuntimeError(f'ASC {method} failed with HTTP {error.code}') from None
 
     def guard(self):
-        if self.request('/v1/apps/' + APP)['data']['attributes']['bundleId'] != 'io.codemyriad.cassini':
+        if not re.fullmatch(r'[0-9]+', APP) or not re.fullmatch(r'[a-fA-F0-9-]{36}', GROUP):
+            raise RuntimeError('Configure the new Zirmeto ASC app and internal group before delivery')
+        if self.request('/v1/apps/' + APP)['data']['attributes']['bundleId'] != 'io.codemyriad.zirmeto':
             raise RuntimeError('Wrong ASC app')
         attributes = self.request('/v1/betaGroups/' + GROUP)['data']['attributes']
-        if not (attributes['name'] == 'cassini' and attributes['isInternalGroup']
+        if not (attributes['name'] == 'zirmeto' and attributes['isInternalGroup']
                 and attributes['hasAccessToAllBuilds'] and not attributes.get('publicLinkEnabled', False)):
-            raise RuntimeError('Existing internal cassini group no longer has automatic build access')
+            raise RuntimeError('Existing internal zirmeto group no longer has automatic build access')
 
     def builds(self):
         endpoint = '/v1/builds?' + urllib.parse.urlencode({'filter[app]': APP,
@@ -299,7 +304,24 @@ def delivery_uuid(stdout, stderr):
     return None  # wait_processing supports the app/version/build route in this same invocation.
 
 
+def verify_destination(ipa):
+    # altool derives the destination from the IPA, independently of the ASC API guard.
+    expected = {
+        'Payload/Zirmeto.app/Info.plist': 'io.codemyriad.zirmeto',
+        'Payload/Zirmeto.app/PlugIns/ZirmetoActivity.appex/Info.plist': 'io.codemyriad.zirmeto.activity',
+    }
+    with zipfile.ZipFile(ipa) as archive:
+        plists = [name for name in archive.namelist()
+                  if re.fullmatch(r'Payload/[^/]+[.]app/(PlugIns/[^/]+[.]appex/)?Info[.]plist', name)]
+        if sorted(plists) != sorted(expected) or any(
+                plistlib.loads(archive.read(path)).get('CFBundleIdentifier') != bundle
+                for path, bundle in expected.items()):
+            raise RuntimeError('Unexpected IPA delivery destination')
+
+
 def upload(apple, ipa, output):
+    apple.guard()
+    verify_destination(ipa)
     args = ['xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
             *apple.auth(), '--output-format', 'json']
     try:
@@ -337,7 +359,7 @@ def refresh_control(config, arguments, lock):
 
 def notify_failure(message, inbox_path):
     print(message, file=sys.stderr)
-    if os.environ.get('CASSINI_RELEASE_STDERR_RELAY') == '1':
+    if os.environ.get('ZIRMETO_RELEASE_STDERR_RELAY') == '1':
         return  # The Aqua bridge forwards stderr to launchd's coordinator inbox.
     try:
         if os.path.samestat(os.fstat(sys.stderr.fileno()), inbox_path.stat()):
@@ -507,8 +529,8 @@ def publish(config, state_path, source, apple=None, *, clock=time.monotonic, sle
     gui_env = dict(os.environ, TMPDIR=str(output/'tmp') + '/', GUIRUN_TIMEOUT='14400')
     with (output/'archive-export.log').open('w') as log:
         subprocess.run([sys.executable, str(checkout/'scripts/run-in-gui.py'),
-            'lockf', '-k', '-t', '3600', str(Path.home()/'.cassini-heavy.lock'),
-            'env', 'CASSINI_HEAVY_LOCK_HELD=1', sys.executable,
+            'lockf', '-k', '-t', '3600', str(Path.home()/'.zirmeto-heavy.lock'),
+            'env', 'ZIRMETO_HEAVY_LOCK_HELD=1', sys.executable,
             str(checkout/'scripts/testflight-archive.py'), str(output/'context.json')],
             stdout=log, stderr=subprocess.STDOUT, check=True, timeout=18000, env=gui_env)
     artifact = json.loads((output/'artifact.json').read_text())
@@ -523,6 +545,7 @@ def publish(config, state_path, source, apple=None, *, clock=time.monotonic, sle
             digest.update(chunk)
     if digest.hexdigest() != artifact['sha256']:
         raise RuntimeError('IPA changed after signature verification')
+    verify_destination(ipa)
     apple.guard()
     if int(next_build(apple.builds(), version, {})) > int(build):
         raise RuntimeError('Another upload consumed the next number during archive; no upload attempted')
@@ -557,7 +580,7 @@ def publish(config, state_path, source, apple=None, *, clock=time.monotonic, sle
         return
     record_release(state, pending, build_id)
     save(state_path, state)
-    print(f'[iOS] TestFlight {version} ({build}) released from {head}; internal cassini group')
+    print(f'[iOS] TestFlight {version} ({build}) released from {head}; internal zirmeto group')
 
 
 def main():
@@ -612,7 +635,7 @@ def main():
         # No exception output from Apple token generation is included; the token stays in memory.
         message = '[iOS] daily test release failed: ' + str(error).replace('\n', ' ')
         inbox_path = Path((config or {}).get('notification_file',
-            str(Path.home()/'dev/cassini-coordination/DAILY-TEST-RELEASES-IOS.log'))).expanduser()
+            str(Path.home()/'dev/zirmeto-coordination/DAILY-TEST-RELEASES-IOS.log'))).expanduser()
         notify_failure(message, inbox_path)
         return 1
 

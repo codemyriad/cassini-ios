@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/codemyriad/cassini-ux",
+  "commit": "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7",
+  "files": {
+    "transcription-mode-vectors.json": {
+      "path": "vectors/head-start/transcription-mode-vectors.json",
+      "sha256": "7405309d1d73d596939997417104e8855f5154bdfaae3eab9b631d5eb1836aad"
+    },
+    "mobile-prefix-checkpoint-vectors.json": {
+      "path": "vectors/head-start/mobile-prefix-checkpoint-vectors.json",
+      "sha256": "7b6a5920653d054617b640d13dcb0e9608fd16016866343b42cd14e68c1c751b"
+    }
+  }
+}

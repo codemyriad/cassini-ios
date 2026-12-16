@@ -23,7 +23,7 @@ class UpstreamTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.folder = self.root / 'CassiniShared/Brand'
+        self.folder = self.root / 'ZirmetoShared/Brand'
         self.folder.mkdir(parents=True)
         self.raw = b'{"tokens": {}}\n'
         self.pin = dict(repository='https://github.com/codemyriad/cassini-ux', path='brand/tokens.json',
@@ -105,9 +105,9 @@ class UpstreamTests(unittest.TestCase):
             ('schedule', 'codemyriad/cassini-ios', None, True),
             ('workflow_dispatch', 'codemyriad/cassini-ios', None, True),
             ('pull_request', 'codemyriad/cassini-ios', 'codemyriad/cassini-ios', True),
-            ('pull_request', 'codemyriad/cassini-ios', 'outsider/cassini-ios', False),
+            ('pull_request', 'codemyriad/cassini-ios', 'outsider/zirmeto-ios', False),
             ('pull_request', 'codemyriad/cassini-ios', None, False),
-            ('push', 'outsider/cassini-ios', None, False),
+            ('push', 'outsider/zirmeto-ios', None, False),
             ('issue_comment', 'codemyriad/cassini-ios', 'codemyriad/cassini-ios', False),
         ]:
             with self.subTest(event=event, repository=repository, head=head):

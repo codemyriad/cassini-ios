@@ -48,7 +48,7 @@ def run(argv):
               "~/bin/gui-tmux.command, then retry.", file=sys.stderr)
         return 69
 
-    root = Path(tempfile.mkdtemp(prefix="cassini-guirun-"))
+    root = Path(tempfile.mkdtemp(prefix="zirmeto-guirun-"))
     output = root / "out"
     output.touch(mode=0o600)
     done = root / "done"

@@ -57,7 +57,7 @@ The iOS 18 combined accessibility audit has a separately documented baseline fai
 
 `SearchSpokenWordsTests` reproduces the search defects against the baseline and covers label-only matches, genuinely spoken names across a cached rename, inline-reply source mapping, a phrase crossing an inline label, paragraph-spanning snippets, and an eleven-hour transcript’s CPU scaling.
 
-The isolated worktree has no sibling cassini-format checkout. Validation therefore fetches the public `32f37a6200c88bdd4d23c1f44497f1761f3401da` vectors into the ignored build area and sets `CASSINI_CONFORMANCE` to that `spec/conformance` directory, with conformance required. The complete fast tier passes with independent schema validation enabled. The D84 integration check explicitly distinguishes labelled viewer text from spoken-only search text.
+The isolated worktree has no sibling cassini-format checkout. Validation therefore fetches the public `32f37a6200c88bdd4d23c1f44497f1761f3401da` vectors into the ignored build area and sets `ZIRMETO_CONFORMANCE` to that `spec/conformance` directory, with conformance required. The complete fast tier passes with independent schema validation enabled. The D84 integration check explicitly distinguishes labelled viewer text from spoken-only search text.
 
 ## iOS 18 XCTest logging crash
 

@@ -5,7 +5,7 @@ remain automatic, precise audit material. TestFlight’s What to Test comes only
 [user fragments](../release-notes.d/README.md), never from developer titles. Test notes are English and under
 500 characters, including headings and overflow text. With no user-visible changes, publish:
 
-> Fixes and improvements under the hood. Nothing changes in how you use Cassini.
+> Fixes and improvements under the hood. Nothing changes in how you use Zirmeto.
 
 Preview pending fragments with `python3 scripts/testflight_notes.py .`. `--published ledger.json` accepts a
 JSON filename-to-SHA-256 map for an operator preview. CI checks all repository fragments without private state
@@ -24,7 +24,7 @@ GitHub release. No new public distribution path is added.
 ## Stable releases
 
 Stable notes are an editing task, not automatic concatenation. Gather every change since the last stable notes;
-sort it into highlights, improvements, fixes, action required, or leave out. Group by the part of Cassini the
+sort it into highlights, improvements, fixes, action required, or leave out. Group by the part of Zirmeto the
 reader recognizes. Say what changed for them, with one concrete outcome per sentence. Leave out development
 work and fixes to bugs nobody received. Use a number only when it helps a person decide. Anything they must do,
 a changed default or new requirement goes under “Before you update”, including what happens if they do nothing.

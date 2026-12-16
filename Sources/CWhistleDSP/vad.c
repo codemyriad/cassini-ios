@@ -12,37 +12,37 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-struct CassiniVAD {
+struct ZirmetoVAD {
  const OrtApi *api; OrtEnv *env; OrtSession *session; OrtMemoryInfo *memory;
  float state[256], context[64];
 };
-static int checked(CassiniVAD *v, OrtStatus *status, char *error, size_t capacity) {
+static int checked(ZirmetoVAD *v, OrtStatus *status, char *error, size_t capacity) {
  if (!status) return 1;
  snprintf(error, capacity, "%s", v->api->GetErrorMessage(status)); v->api->ReleaseStatus(status); return 0;
 }
-void cassini_vad_destroy(CassiniVAD *v) {
+void zirmeto_vad_destroy(ZirmetoVAD *v) {
  if (!v) return;
  if (v->memory) v->api->ReleaseMemoryInfo(v->memory);
  if (v->session) v->api->ReleaseSession(v->session);
  if (v->env) v->api->ReleaseEnv(v->env);
  free(v);
 }
-void cassini_vad_save(const CassiniVAD *v, float *state) {
+void zirmeto_vad_save(const ZirmetoVAD *v, float *state) {
  memcpy(state, v->state, sizeof v->state); memcpy(state + 256, v->context, sizeof v->context);
 }
-void cassini_vad_restore(CassiniVAD *v, const float *state) {
+void zirmeto_vad_restore(ZirmetoVAD *v, const float *state) {
  memcpy(v->state, state, sizeof v->state); memcpy(v->context, state + 256, sizeof v->context);
 }
-void cassini_vad_reset(CassiniVAD *v) { memset(v->state, 0, sizeof v->state); memset(v->context, 0, sizeof v->context); }
-CassiniVAD *cassini_vad_create(const char *model, char *error, size_t capacity) {
- CassiniVAD *v = calloc(1, sizeof *v); if (!v) return NULL;
+void zirmeto_vad_reset(ZirmetoVAD *v) { memset(v->state, 0, sizeof v->state); memset(v->context, 0, sizeof v->context); }
+ZirmetoVAD *zirmeto_vad_create(const char *model, char *error, size_t capacity) {
+ ZirmetoVAD *v = calloc(1, sizeof *v); if (!v) return NULL;
  const OrtApiBase *base = OrtGetApiBase();
  if (!base || strcmp(base->GetVersionString(), "1.27.1") || !(v->api = base->GetApi(ORT_API_VERSION))) {
   snprintf(error, capacity, "Expected pinned iOS ONNX Runtime 1.27.1"); goto fail;
  }
  OrtSessionOptions *options = NULL;
  #define CHECK(expr) if (!checked(v, (expr), error, capacity)) goto options_fail
- CHECK(v->api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "cassini", &v->env));
+ CHECK(v->api->CreateEnv(ORT_LOGGING_LEVEL_ERROR, "zirmeto", &v->env));
  CHECK(v->api->DisableTelemetryEvents(v->env));
  CHECK(v->api->CreateSessionOptions(&options));
  CHECK(v->api->SetIntraOpNumThreads(options, 1)); CHECK(v->api->SetInterOpNumThreads(options, 1));
@@ -50,10 +50,10 @@ CassiniVAD *cassini_vad_create(const char *model, char *error, size_t capacity) 
  CHECK(v->api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &v->memory));
  v->api->ReleaseSessionOptions(options); return v;
  options_fail: if (options) v->api->ReleaseSessionOptions(options);
- fail: cassini_vad_destroy(v); return NULL;
+ fail: zirmeto_vad_destroy(v); return NULL;
  #undef CHECK
 }
-int cassini_vad_probability(CassiniVAD *v, const float *frame, float *probability, char *error, size_t capacity) {
+int zirmeto_vad_probability(ZirmetoVAD *v, const float *frame, float *probability, char *error, size_t capacity) {
  float input[576]; memcpy(input, v->context, sizeof v->context); memcpy(input + 64, frame, 512 * sizeof(float));
  int64_t rate = 16000, input_shape[] = {1,576}, state_shape[] = {2,1,128};
  OrtValue *inputs[3] = {0}, *outputs[2] = {0}; int ok = 0;
@@ -72,11 +72,11 @@ int cassini_vad_probability(CassiniVAD *v, const float *frame, float *probabilit
 }
 
 #else
-struct CassiniVAD { int unused; };
-CassiniVAD *cassini_vad_create(const char *model, char *error, size_t capacity) { return NULL; }
-int cassini_vad_probability(CassiniVAD *v, const float *f, float *p, char *e, size_t n) { return 0; }
-void cassini_vad_save(const CassiniVAD *v, float *state) {}
-void cassini_vad_restore(CassiniVAD *v, const float *state) {}
-void cassini_vad_reset(CassiniVAD *v) {}
-void cassini_vad_destroy(CassiniVAD *v) {}
+struct ZirmetoVAD { int unused; };
+ZirmetoVAD *zirmeto_vad_create(const char *model, char *error, size_t capacity) { return NULL; }
+int zirmeto_vad_probability(ZirmetoVAD *v, const float *f, float *p, char *e, size_t n) { return 0; }
+void zirmeto_vad_save(const ZirmetoVAD *v, float *state) {}
+void zirmeto_vad_restore(ZirmetoVAD *v, const float *state) {}
+void zirmeto_vad_reset(ZirmetoVAD *v) {}
+void zirmeto_vad_destroy(ZirmetoVAD *v) {}
 #endif

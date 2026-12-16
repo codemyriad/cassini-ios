@@ -7,9 +7,9 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path('Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges')
-OUTPUT = Path('Cassini/Resources/Strings/StatusBadge.xcstrings')
-LOOKUP = Path('Cassini/Strings/StatusBadgeStrings.swift')
+SOURCE = Path('Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges')
+OUTPUT = Path('Zirmeto/Resources/Strings/StatusBadge.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/StatusBadgeStrings.swift')
 STRINGS_PIN = Path('contracts/shared-strings/UPSTREAM.json')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 IDS = ({'states.badge.' + key for key in ('recording', 'importing', 'saving', 'transcribing', 'needsAttention',
@@ -52,14 +52,14 @@ def render(root=ROOT):
                     if form.replace('{n}', str(count)) != value.replace('{n}', str(count)):
                         raise ValueError(f'New plural needs runtime count selection: {entry["id"]} {language}/{category}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
-        strings[entry['id']] = {'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}; named placeholders stay verbatim.',
+        strings[entry['id']] = {'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}; named placeholders stay verbatim.',
                                 'extractionState': 'manual', 'localizations': locales}
     return (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'}, ensure_ascii=False, indent=2) + '\n').encode()
 
 
 def render_lookup(root=ROOT):
     pin = json.loads((root / SOURCE / 'UPSTREAM.json').read_text())
-    lines = [f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+    lines = [f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
              'import Foundation', '', '/// Literal call sites keep Xcode extraction and the compiled catalog in agreement.',
              'enum StatusBadgeStrings {',
              '    static func template(_ id: String, bundle: Bundle, locale: Locale) -> String {',

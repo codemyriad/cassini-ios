@@ -1,0 +1,498 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Zirmeto can’t play this audio, so there is nothing to transcribe.": {
+      "comment": "A Transcribe was refused: the audio cannot be decoded",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto can’t play this audio, so there is nothing to transcribe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto no puede reproducir este audio, así que no hay nada que transcribir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto ne peut pas lire cet audio, donc il n’y a rien à transcrire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto non riesce a riprodurre questo audio, quindi non c’è niente da trascrivere."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Zirmeto não consegue reproduzir este áudio, então não há nada para transcrever."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Zirmeto não consegue reproduzir este áudio, por isso não há nada para transcrever."
+          }
+        }
+      }
+    },
+    "Zirmeto needs a one-time download. After that, recognising words and telling voices apart happen on this device, even offline. Your audio stays here.": {
+      "comment": "Model download screen body",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto needs a one-time download. After that, recognising words and telling voices apart happen on this device, even offline. Your audio stays here."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto necesita una única descarga. Después, reconoce las palabras y distingue las voces en este dispositivo, incluso sin conexión. Tu audio se queda aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto a besoin d’un téléchargement unique. Ensuite, la reconnaissance des mots et la distinction des voix se font sur cet appareil, même hors ligne. Votre audio reste ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto ha bisogno di un unico download. Dopo, il riconoscimento delle parole e la distinzione delle voci avvengono su questo dispositivo, anche offline. Il tuo audio resta qui."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Zirmeto precisa de um download único. Depois disso, o reconhecimento de palavras e a distinção entre vozes acontecem neste dispositivo, mesmo offline. Seu áudio fica aqui."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Zirmeto precisa de uma transferência única. Depois disso, o reconhecimento de palavras e a distinção de vozes acontecem neste dispositivo, mesmo sem ligação. O áudio fica aqui."
+          }
+        }
+      }
+    },
+    "Zirmeto recognises speech in %@. To transcribe another language, change it in Settings › Speech language.": {
+      "comment": "On the consent screen of devices that use Apple’s speech models. %@ is the speech language’s name, e.g. Italian (Italy). ‘Settings › Speech language’ names the screen and the setting.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zirmeto recognises speech in %@. To transcribe another language, change it in Settings › Speech language."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma que reconoce Zirmeto: %@. Para transcribir otro idioma, cámbialo en Ajustes › Idioma hablado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langue reconnue par Zirmeto : %@. Pour transcrire une autre langue, modifiez-la dans Réglages › Langue parlée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingua riconosciuta da Zirmeto: %@. Per trascrivere un’altra lingua, cambiala in Impostazioni › Lingua del parlato."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma reconhecido pelo Zirmeto: %@. Para transcrever outro idioma, altere-o em Ajustes › Idioma da fala."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma reconhecido pelo Zirmeto: %@. Para transcrever outro idioma, altere-o em Definições › Idioma da fala."
+          }
+        }
+      }
+    },
+    "Download": {
+      "comment": "Model download button without a note",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferir"
+          }
+        }
+      }
+    },
+    "Download and identify speakers": {
+      "comment": "Model download button with a note waiting for Identify speakers",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download and identify speakers"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar e identificar hablantes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger et identifier les intervenants"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica e distingui le voci"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar e identificar locutores"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferir e identificar oradores"
+          }
+        }
+      }
+    },
+    "Restore this recording from Recently Deleted to transcribe it.": {
+      "comment": "A Transcribe was refused: the note is in Recently Deleted",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this recording from Recently Deleted to transcribe it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura esta grabación desde Eliminado recientemente para transcribirla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurez cet enregistrement depuis Supprimés récemment pour le transcrire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina questa registrazione da Eliminati di recente per trascriverla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaure esta gravação de Apagados para transcrevê-la."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaure esta gravação de Apagados recentemente para a transcrever."
+          }
+        }
+      }
+    },
+    "The transcription queue was saved by a newer version of Zirmeto, or can’t be read. Update Zirmeto to transcribe.": {
+      "comment": "A Transcribe was refused: the stored queue cannot be used",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The transcription queue was saved by a newer version of Zirmeto, or can’t be read. Update Zirmeto to transcribe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cola de transcripción la guardó una versión más reciente de Zirmeto o no se puede leer. Actualiza Zirmeto para transcribir."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La file de transcription a été sauvegardée par une version plus récente de Zirmeto, ou est illisible. Mettez à jour Zirmeto pour transcrire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La coda di trascrizione è stata salvata da una versione più recente di Zirmeto, o non si può leggere. Aggiorna Zirmeto per trascrivere."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fila de transcrição foi salva por uma versão mais recente do Zirmeto ou não pode ser lida. Atualize o Zirmeto para transcrever."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fila de transcrição foi guardada por uma versão mais recente do Zirmeto ou não pode ser lida. Atualize o Zirmeto para transcrever."
+          }
+        }
+      }
+    },
+    "This recording is still being saved. Try again in a moment.": {
+      "comment": "A Transcribe was refused: the recording is still being written",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording is still being saved. Try again in a moment."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta grabación aún se está guardando. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement est encore en cours de sauvegarde. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa registrazione è ancora in salvataggio. Riprova tra un momento."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação ainda está sendo salva. Tente novamente em instantes."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação ainda está a ser guardada. Tente novamente daqui a pouco."
+          }
+        }
+      }
+    },
+    "This recording no longer exists.": {
+      "comment": "A Transcribe was refused: the note is gone",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording no longer exists."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta grabación ya no existe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement n’existe plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa registrazione non esiste più."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação não existe mais."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação já não existe."
+          }
+        }
+      }
+    },
+    "This recording was saved by a newer version of Zirmeto. Update Zirmeto to transcribe it.": {
+      "comment": "A Transcribe was refused: the note's format is newer",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This recording was saved by a newer version of Zirmeto. Update Zirmeto to transcribe it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta grabación la guardó una versión más reciente de Zirmeto. Actualiza Zirmeto para transcribirla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement a été sauvegardé par une version plus récente de Zirmeto. Mettez à jour Zirmeto pour le transcrire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa registrazione è stata salvata da una versione più recente di Zirmeto. Aggiorna Zirmeto per trascriverla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação foi salva por uma versão mais recente do Zirmeto. Atualize o Zirmeto para transcrevê-la."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação foi guardada por uma versão mais recente do Zirmeto. Atualize o Zirmeto para a transcrever."
+          }
+        }
+      }
+    },
+    "Transcribing “%@”": {
+      "comment": "The system's progress while a note is transcribed",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribing “%@”"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcribiendo “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription de « %@ »"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trascrizione di “%@”"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcrevendo “%@”"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transcrever «%@»"
+          }
+        }
+      }
+    },
+    "Your audio stays on this device": {
+      "comment": "Subtitle of the system's progress while a note is transcribed",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your audio stays on this device"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu audio se queda en este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre audio reste sur cet appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo audio resta su questo dispositivo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu áudio fica neste dispositivo"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O áudio fica neste dispositivo"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

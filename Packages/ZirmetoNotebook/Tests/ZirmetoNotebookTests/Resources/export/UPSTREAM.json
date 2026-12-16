@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/codemyriad/cassini-ux",
+  "commit": "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7",
+  "sha256": {
+    "vectors/export/MARKDOWN.md": "3ecce007ed77c15aac00c8b21d0ae09118905f2c9f40951d4cdd36a3ff9b6343",
+    "vectors/export/README.md": "0d4a40711feaa38e06f3d22320715d69a57edbfd7cd3c8dc4689072203c59c3c",
+    "vectors/export/budget-review.md": "a25e0ee9bd9f49d2184b8a6705aaa80aa9550a79e5f5d80099d5dcfcab289f67",
+    "vectors/export/export-vectors.json": "698e445c11c1c81c333f54074efd6770a06bbb353559db6527d5c115b8cc30ba",
+    "vectors/export/markdown-cases.json": "f9ce458f68f1a33421ecdd53b4df086a10b215896a158794d2077cca3356c089"
+  }
+}

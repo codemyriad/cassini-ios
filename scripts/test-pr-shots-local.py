@@ -34,14 +34,14 @@ from pathlib import Path
 sys.dont_write_bytecode=True
 out=Path(sys.argv[sys.argv.index('--output')+1]);out.mkdir(parents=True)
 sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-capture=(Path.cwd()/'CassiniUITests/ScreenshotTests.swift').read_text()
+capture=(Path.cwd()/'ZirmetoUITests/ScreenshotTests.swift').read_text()
 assert (Path.cwd()/'navigation.txt').read_text() in capture
 logs=Path.cwd()/'DerivedData.noindex/screenshots';logs.mkdir(parents=True,exist_ok=True)
 (logs/'fixture.log').write_text('renderer diagnostic')
 if os.environ.get('WAIT_RENDER'):
  Path(os.environ['READY']).write_text(str(os.getpid()));signal.pause()
 if sha==os.environ.get('FAIL_SHA'):sys.exit(7)
-m=dict(source_sha=sha,renderer_sha=os.environ['CASSINI_SHOTS_RENDERER_SHA'],capture=capture,lock=os.environ.get('CASSINI_HEAVY_LOCK') or str(Path.home()/'.cassini-heavy.lock'),xcode='fixture Xcode',image_version='fixture OS',devices=dict(prefix=os.environ['CASSINI_SIM_PREFIX']),quantize=os.environ['CASSINI_SHOTS_QUANTIZE'])
+m=dict(source_sha=sha,renderer_sha=os.environ['ZIRMETO_SHOTS_RENDERER_SHA'],capture=capture,lock=os.environ.get('ZIRMETO_HEAVY_LOCK') or str(Path.home()/'.zirmeto-heavy.lock'),xcode='fixture Xcode',image_version='fixture OS',devices=dict(prefix=os.environ['ZIRMETO_SIM_PREFIX']),quantize=os.environ['ZIRMETO_SHOTS_QUANTIZE'])
 files=[]
 for name in re.findall(r'// shot ([a-z0-9-]+)',capture):
  for scheme,level in [('light',255),('dark',0)]:
@@ -58,7 +58,7 @@ from pathlib import Path
 assert sys.argv[1:]==['clean']
 if os.environ.get('WAIT_CLEAN'):
  Path(os.environ['CLEAN_READY']).touch();assert sys.stdin.buffer.read(1)==b'x'
-Path(os.environ['CLEAN_LOG']).write_text(os.environ['CASSINI_SIM_PREFIX'])
+Path(os.environ['CLEAN_LOG']).write_text(os.environ['ZIRMETO_SIM_PREFIX'])
 sys.exit(3 if os.environ.get('FAIL_CLEAN') else 0)
 '''
 
@@ -74,7 +74,7 @@ class RenderTests(unittest.TestCase):
         scripts = self.repo / "scripts"; scripts.mkdir()
         for name, source in (("screenshots.sh", RENDER), ("test.sh", CLEAN), ("screenshot-manifest.py", (ROOT/'scripts/screenshot-manifest.py').read_text())):
             file = scripts / name; file.write_text(source); file.chmod(0o755)
-        captures = self.repo / 'CassiniUITests'; captures.mkdir()
+        captures = self.repo / 'ZirmetoUITests'; captures.mkdir()
         (captures / 'ScreenshotTests.swift').write_text('// base capture old navigation\n// shot 01-library')
         (self.repo/'navigation.txt').write_text('old navigation')
         self.git("add", "."); self.git("commit", "-qm", "base")
@@ -83,9 +83,9 @@ class RenderTests(unittest.TestCase):
         (self.repo/'navigation.txt').write_text('new navigation')
         self.git("commit", "-qam", "head")
         self.env = dict(os.environ, CLEAN_LOG=str(self.root / "clean"), READY=str(self.root / "ready"), CLEAN_READY=str(self.root/'clean-ready'))
-        self.env.pop("CASSINI_HEAVY_LOCK_HELD", None)
-        self.env.pop("CASSINI_IOS_LOCK_HELD", None)
-        self.env.pop('CASSINI_HEAVY_LOCK', None)
+        self.env.pop("ZIRMETO_HEAVY_LOCK_HELD", None)
+        self.env.pop("ZIRMETO_IOS_LOCK_HELD", None)
+        self.env.pop('ZIRMETO_HEAVY_LOCK', None)
         self.command = [sys.executable, str(ROOT / "scripts/pr-shots-local.py"), "--head", str(self.repo),
                         "--base", "HEAD~1", "--out", str(self.root / "output")]
 
@@ -99,7 +99,7 @@ class RenderTests(unittest.TestCase):
         # Fault controls can kill the wrapper before it removes its private registration.
         for line in self.git('worktree','list','--porcelain').splitlines():
             if line.startswith('worktree ') and Path(line[9:]).resolve()!=self.repo.resolve():
-                path=Path(line[9:]);self.assertTrue(path.parent.name.startswith('cassini-prshots-'))
+                path=Path(line[9:]);self.assertTrue(path.parent.name.startswith('zirmeto-prshots-'))
                 self.git('worktree','remove','--force','--force',str(path));shutil.rmtree(path.parent,ignore_errors=True)
 
     def check_cleanup(self):
@@ -110,7 +110,7 @@ class RenderTests(unittest.TestCase):
         return subprocess.run(self.command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
 
     def test_rejects_enclosing_ios_lock_and_legacy_fleet_marker(self):
-        for marker in ("CASSINI_IOS_LOCK_HELD", "CASSINI_HEAVY_LOCK_HELD"):
+        for marker in ("ZIRMETO_IOS_LOCK_HELD", "ZIRMETO_HEAVY_LOCK_HELD"):
             with self.subTest(marker=marker):
                 self.env[marker] = "1"
                 result = self.run_tool()
@@ -133,10 +133,10 @@ class RenderTests(unittest.TestCase):
 
     def test_default_repo_lock_and_explicit_host_override(self):
         for override in (None, str(self.root/'host.lock')):
-            if override: self.env['CASSINI_HEAVY_LOCK'] = override
+            if override: self.env['ZIRMETO_HEAVY_LOCK'] = override
             result=self.run_tool(); self.assertEqual(result.returncode,0,result.stdout)
             for side in ('before','after'):
-                self.assertEqual(json.loads((self.root/'output'/side/'shots.json').read_text())['lock'],override or str(Path.home()/'.cassini-heavy.lock'))
+                self.assertEqual(json.loads((self.root/'output'/side/'shots.json').read_text())['lock'],override or str(Path.home()/'.zirmeto-heavy.lock'))
             self.check_cleanup(); shutil.rmtree(self.root/'output')
 
     def test_legacy_base_gets_only_missing_tools(self):
@@ -150,7 +150,7 @@ class RenderTests(unittest.TestCase):
 
     def test_real_canonical_diff_preserves_old_navigation_and_reports_added_shots(self):
         shutil.copy2(ROOT/'scripts/pr-shots.py',self.repo/'scripts/pr-shots.py')
-        file=self.repo/'CassiniUITests/ScreenshotTests.swift';file.write_text(file.read_text()+'\n// shot 10-first-run')
+        file=self.repo/'ZirmetoUITests/ScreenshotTests.swift';file.write_text(file.read_text()+'\n// shot 10-first-run')
         self.git('add','.'); self.git('commit','-qm','new navigation and shot')
         self.command[self.command.index('--base')+1]='HEAD~2'
         self.command += ['--pr','125']
@@ -276,11 +276,11 @@ class ManifestTests(unittest.TestCase):
         for file in ('pr-shots.sh','pr-shots-local.py','pr-shots.py','screenshot-manifest.py','screenshots.sh','test-pr-shots-local.py'):
             self.assertTrue(any(fnmatch.fnmatch('scripts/'+file,pattern) for pattern in patterns),file)
 
-    def test_vendor_is_exact_pinned_shared_script_below_provenance_header(self):
+    def test_adapted_renderer_matches_pin_below_provenance_header(self):
         lines = (ROOT/'scripts/pr-shots.py').read_bytes().splitlines(keepends=True)
         self.assertIn(b'5e0c34e0f1bb390298dabdf4eedc494e933fd329', lines[1])
         self.assertEqual(hashlib.sha256(lines[0]+b''.join(lines[2:])).hexdigest(),
-                         'd4898061024ba464e88c66dc12563d1a61aaa5d6675ccc22e3af62aa2314c994')
+                         'ee5ed9f240a7fcd96510f84d948ad3b720d5611cc7f2b996287d0d3a4c3e55bd')
 
     def test_missing_pair_and_dark_image_mislabelled_light_refuse(self):
         from PIL import Image
