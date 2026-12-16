@@ -862,8 +862,9 @@ These features exist only on iOS. They were kept by decision.
   - `AppleTitles` runs it once no recording or transcription is under way and Cassini is open. A transcription that
     ended in the background gets its title when the app comes back.
   - It needs Apple Intelligence to be available, and a transcript language that both the model (`supportsLocale`) and
-    Cassini's check for vague titles know: English, Italian, French, German, Spanish, Portuguese, Japanese, Korean or
-    Chinese. When the recognizer does not say the language, the words decide.
+    Cassini's check for vague titles know: English, Italian, French, German, Spanish or Portuguese. Japanese, Korean
+    and Chinese notes keep their title until the check can tell their words apart. When the recognizer does not say the
+    language, the words decide.
   - The model reads at most 1,200 code points, from four places in the transcript, without background voices or speaker
     names. Sampling is greedy, with at most 32 tokens of answer.
   - `AppleTitleCheck` takes a title only when it names at least two topics of that excerpt and nothing else. It refuses

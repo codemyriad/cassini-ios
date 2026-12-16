@@ -136,6 +136,9 @@ targets:
         product: CassiniWhistle
       - package: Cassini
         product: CassiniCohere
+      # AppleTitlesTests.swift imports it. Weak, as in the app, so the tests still load on iOS 18.
+      - sdk: FoundationModels.framework
+        weak: true
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

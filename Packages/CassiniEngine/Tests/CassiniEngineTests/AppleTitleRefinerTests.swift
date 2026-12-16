@@ -47,12 +47,11 @@ import CassiniNotebook
         #expect(title("Grazie e ciao", excerpt) == nil)
     }
 
-    @Test func titlesWithoutSpacesNeedASpokenTopicToo() {
-        let excerpt = "今日の定例会議を始めます。データベース移行の計画について話します。"
-        #expect(title("データベース移行計画", excerpt) == "データベース移行計画")
-        #expect(title("週次定例会議", excerpt) == nil)
-        #expect(title("新製品発売の準備", excerpt) == nil)
-        #expect(title("申し訳ありませんができません", excerpt) == nil)
+    /// Their words cannot be told apart yet, so an invented topic (the first) or a single one (the second) could pass.
+    @Test(arguments: ["データベース移行と解雇", "データベース", "データベース移行計画", "週次定例会議", "申し訳ありませんができません",
+                      "数据库迁移计划", "데이터베이스 이전 계획", "Harbor rollout 解雇", "Harbor rollout ｶｲｺ"])
+    func aJapaneseChineseOrKoreanTitleIsRefused(answer: String) {
+        #expect(title(answer, "今日の定例会議を始めます。データベース移行の計画について話します。数据库迁移计划。데이터베이스 이전 계획. Harbor rollout.") == nil)
     }
 }
 
@@ -93,6 +92,7 @@ import CassiniNotebook
         #expect(language("und", italian) == "it")
         #expect(language("und", "Harbor rollout") == nil, "too few words to tell")
         #expect(language("tr-TR", "Merhaba") == nil, "its filler is not known, so a vague title would pass")
+        for tag in ["ja-JP", "ko-KR", "zh-Hans-CN"] { #expect(language(tag, "Harbor") == nil, "its words cannot be told apart") }
     }
 
     @Test func thePromptIsTheOneMeasured() {
@@ -206,6 +206,25 @@ import CassiniNotebook
         let id = try await h.add(draft: nil)
         await run(h.refiner())
         #expect(await h.title(id) == Self.refined)
+    }
+
+    // MARK: Nothing to ask
+
+    @Test(arguments: ["ja-JP", "ko-KR", "zh-Hans-CN"])
+    func aJapaneseChineseOrKoreanNoteKeepsTheDraft(language: String) async throws {
+        let h = try Harness(); defer { h.tearDown() }
+        let id = try await h.add { $0.language = language }
+        await run(h.refiner())
+        #expect(await h.title(id) == Self.draft)
+        #expect(h.prompts.values.isEmpty)
+    }
+
+    @Test func aNoteWithOnlyBackgroundVoicesKeepsTheDraft() async throws {
+        let h = try Harness(); defer { h.tearDown() }
+        let id = try await h.add { $0.transcript.removeAll { $0.speakerID != "tv" } }
+        await run(h.refiner())
+        #expect(await h.title(id) == Self.draft)
+        #expect(h.prompts.values.isEmpty)
     }
 
     // MARK: Unavailable

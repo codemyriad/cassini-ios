@@ -104,7 +104,7 @@ public actor AppleTitleRefiner {
     /// Nil when the model has no usable title for the note. Throws only when it should be asked again.
     private func refinedTitle(for note: Note) async throws -> String? {
         let speech = AppleTitlePrompt.speech(of: note)
-        guard let language = AppleTitlePrompt.language(of: note, speech: speech),
+        guard !speech.isEmpty, let language = AppleTitlePrompt.language(of: note, speech: speech),
               model.supports(Locale(identifier: language)) else { return nil }
         let excerpt = AppleTitlePrompt.excerpt(speech)
         do {
@@ -129,8 +129,9 @@ enum AppleTitlePrompt {
     private static let gap = "\n[…]\n"
     private static let windows = 4
 
-    /// The languages whose filler `LocalLLMTitleEngine` can tell from a topic. In another one a vague title would pass.
-    static let languages: Set<String> = ["en", "it", "fr", "de", "es", "pt", "ja", "ko", "zh"]
+    /// The languages whose topics `AppleTitleCheck` can tell apart and find in the excerpt. In another one a vague or
+    /// invented title would pass. Japanese, Korean and Chinese need a tokenizer that knows their words first.
+    static let languages: Set<String> = ["en", "it", "fr", "de", "es", "pt"]
 
     /// The spoken words, without background voices and speaker names.
     static func speech(of note: Note) -> String {
@@ -193,13 +194,12 @@ enum AppleTitleCheck {
     static func title(from answer: String, excerpt: String, speakers: [String]) -> String? {
         let line = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty, !line.contains(where: \.isNewline), line.unicodeScalars.count <= maxAnswerScalars,
-              line.range(of: refusal, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+              line.range(of: refusal, options: [.regularExpression, .caseInsensitive]) == nil,
+              line.range(of: cjk, options: .regularExpression) == nil else { return nil }
         let title = LocalLLMTitleEngine.sanitizeTitle(line)
-        guard LocalLLMTitleEngine.validateCandidate(title, speakers: speakers).ok, numbers(in: title).isSubset(of: numbers(in: excerpt))
-        else { return nil }
-        let isSpecific = LocalLLMTitleEngine.isCJKTitle(title) ? namesCJKTopic(title, in: excerpt)
-            : namesTopics(title, in: excerpt, speakers: speakers)
-        return isSpecific ? title : nil
+        guard LocalLLMTitleEngine.validateCandidate(title, speakers: speakers).ok, numbers(in: title).isSubset(of: numbers(in: excerpt)),
+              namesTopics(title, in: excerpt, speakers: speakers) else { return nil }
+        return title
     }
 
     private static func namesTopics(_ title: String, in excerpt: String, speakers: [String]) -> Bool {
@@ -215,27 +215,15 @@ enum AppleTitleCheck {
         return String(stem)
     }
 
-    /// Japanese, Chinese and Korean have no words to count here: without the generic ones, at least half of the pairs
-    /// of adjacent characters must have been said.
-    private static func namesCJKTopic(_ title: String, in excerpt: String) -> Bool {
-        var topic = title
-        for word in vagueCJK { topic = topic.replacingOccurrences(of: word, with: " ") }
-        let pairs = Self.pairs(in: topic), spoken = Set(Self.pairs(in: excerpt))
-        return pairs.count >= 2 && pairs.filter(spoken.contains).count * 2 >= pairs.count
-    }
-
-    private static func pairs(in text: String) -> [String] {
-        text.precomposedStringWithCompatibilityMapping.split { !$0.isLetter && !$0.isNumber }.flatMap { run in
-            zip(run, run.dropFirst()).map { String([$0, $1]) }
-        }
-    }
-
     private static func numbers(in text: String) -> Set<String> {
         Set(text.precomposedStringWithCompatibilityMapping.split { !("0"..."9").contains($0) }.map(String.init))
     }
 
     private static let refusal =
-        #"\b(sorry|apologi[sz]e|cannot|can['’]t|unable to|as an ai|i (can|won['’]t)|non posso|mi dispiace|je ne peux|désolé|no puedo|lo siento|ich kann|leider|não posso|desculpe)\b|申し訳|できません|抱歉|无法|無法|죄송|수 없습니다"#
+        #"\b(sorry|apologi[sz]e|cannot|can['’]t|unable to|as an ai|i (can|won['’]t)|non posso|mi dispiace|je ne peux|désolé|no puedo|lo siento|ich kann|leider|não posso|desculpe)\b"#
+
+    /// Any Japanese, Chinese or Korean letter. Without spaces between words, their topics cannot be counted or looked up.
+    private static let cjk = #"[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}]"#
 
     /// Greetings and words that fit any meeting, besides the ones `LocalLLMTitleEngine` knows. Folded.
     private static let vague: Set<String> = Set("""
@@ -244,9 +232,4 @@ enum AppleTitleCheck {
         idea idee decisione decisioni problema problemi obiettivo obiettivi dettaglio dettagli informazione informazioni attivita azioni
         idees decisions probleme problemes objectif objectifs ideen entscheidung entscheidungen ziele problemas decisiones objetivos decisoes
         """.split(whereSeparator: \.isWhitespace).map(String.init))
-
-    /// Longest first, so a compound goes before its parts.
-    private static let vagueCJK = ["ミーティング", "打ち合わせ", "업데이트", "議事録", "회의록", "チーム", "会議", "会议", "會議", "定例", "要約", "週次",
-                                   "進捗", "報告", "議論", "例会", "纪要", "总结", "讨论", "每周", "周会", "团队", "更新", "报告", "进度",
-                                   "회의", "요약", "논의", "주간", "보고"]
 }
