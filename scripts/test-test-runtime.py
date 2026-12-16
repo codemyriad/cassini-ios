@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""CASSINI_RUNTIME regressions for scripts/test.sh with fake xcrun, xcodebuild and xcodegen: no simulators or builds.
+"""ZIRMETO_RUNTIME regressions for scripts/test.sh with fake xcrun, xcodebuild and xcodegen: no simulators or builds.
 
 Covers the runtime pick, the device types per runtime, clone names and leases per runtime, never reusing a clone of
 another runtime, which clones clean and the disk reclaim (also an older copy of it) treat as whose, separate logs and
-timing tables, and that without CASSINI_RUNTIME a run issues the commands it always did.
+timing tables, and that without ZIRMETO_RUNTIME a run issues the commands it always did.
 
-Ios18LegTests cover the iOS 18 leg of `all` (CASSINI_IOS18): off by default with the commands of a run without it,
+Ios18LegTests cover the iOS 18 leg of `all` (ZIRMETO_IOS18): off by default with the commands of a run without it,
 its order after the default runtime's clones are shut down, smoke and full, a missing runtime failing the run and the
 status, the opt-out posting none, the status text, separate logs and timings, and the real smoke list.
 """
@@ -95,7 +95,7 @@ import json, os, plistlib, sys
 stub = os.environ["STUB"]
 args = sys.argv[1:]
 # The iOS 18 facts a run gives the UI test runner are recorded after the arguments.
-facts = ["TEST_RUNNER_CASSINI_IOS18_FACTS=1"] if os.environ.get("TEST_RUNNER_CASSINI_IOS18_FACTS") == "1" else []
+facts = ["TEST_RUNNER_ZIRMETO_IOS18_FACTS=1"] if os.environ.get("TEST_RUNNER_ZIRMETO_IOS18_FACTS") == "1" else []
 if os.environ.get("STUB_SIM_SNAPSHOTS"):
     state = json.load(open(os.path.join(stub, "state.json")))
     action = "build" if "build-for-testing" in args else "test" if "test-without-building" in args else "resolve"
@@ -107,15 +107,15 @@ with open(os.path.join(stub, "calls"), "a") as f:
 if "build-for-testing" in args:
     products = os.path.join(args[args.index("-derivedDataPath") + 1], "Build", "Products")
     os.makedirs(products, exist_ok=True)
-    with open(os.path.join(products, "Cassini_Cassini_iphonesimulator27.0-arm64.xctestrun"), "wb") as f:
-        plistlib.dump({"CassiniTests": {}, "CassiniUITests": {}, "__xctestrun_metadata__": {"FormatVersion": 1}}, f)
+    with open(os.path.join(products, "Zirmeto_Zirmeto_iphonesimulator27.0-arm64.xctestrun"), "wb") as f:
+        plistlib.dump({"ZirmetoTests": {}, "ZirmetoUITests": {}, "__xctestrun_metadata__": {"FormatVersion": 1}}, f)
     # The app the embedded-minimum check reads: its own minimum, and an extension whose minimum is STUB_EMBEDDED_MINOS
     # (the app's when unset), so a test can make that check fail.
-    app = os.path.join(products, "Debug-iphonesimulator", "Cassini.app")
-    os.makedirs(os.path.join(app, "PlugIns", "CassiniActivity.appex"), exist_ok=True)
+    app = os.path.join(products, "Debug-iphonesimulator", "Zirmeto.app")
+    os.makedirs(os.path.join(app, "PlugIns", "ZirmetoActivity.appex"), exist_ok=True)
     with open(os.path.join(app, "Info.plist"), "wb") as f:
         plistlib.dump({"MinimumOSVersion": "18.0"}, f)
-    with open(os.path.join(app, "PlugIns", "CassiniActivity.appex", "Info.plist"), "wb") as f:
+    with open(os.path.join(app, "PlugIns", "ZirmetoActivity.appex", "Info.plist"), "wb") as f:
         plistlib.dump({"MinimumOSVersion": os.environ.get("STUB_EMBEDDED_MINOS", "18.0")}, f)
 elif "test-without-building" in args:
     # STUB_FAIL_RUNTIME: every test fails on a clone of that runtime.
@@ -124,20 +124,20 @@ elif "test-without-building" in args:
     fails = any(d["udid"] == udid for d in state["devices"].get(os.environ.get("STUB_FAIL_RUNTIME", ""), []))
     verdict = "failed" if fails else "passed"
     # STUB_HOST_FAILS: the hosted tests' host never launches, so no test runs and nothing is counted.
-    if os.environ.get("STUB_HOST_FAILS") and "-only-testing:CassiniTests" in args:
+    if os.environ.get("STUB_HOST_FAILS") and "-only-testing:ZirmetoTests" in args:
         print("xcodebuild: error: Failed to launch the test host")
         sys.exit(65)
     for a in args:
-        if a == "-only-testing:CassiniTests":
-            print("Test Case '-[CassiniTests.HostedTests testHosted]' started.")
-            print("Test Case '-[CassiniTests.HostedTests testHosted]' %s (0.100 seconds)." % verdict)
-            print("Test Case '-[CassiniTests.HostedTests testSkipped]' started.")
-            print("Test Case '-[CassiniTests.HostedTests testSkipped]' skipped (0.001 seconds).")
+        if a == "-only-testing:ZirmetoTests":
+            print("Test Case '-[ZirmetoTests.HostedTests testHosted]' started.")
+            print("Test Case '-[ZirmetoTests.HostedTests testHosted]' %s (0.100 seconds)." % verdict)
+            print("Test Case '-[ZirmetoTests.HostedTests testSkipped]' started.")
+            print("Test Case '-[ZirmetoTests.HostedTests testSkipped]' skipped (0.001 seconds).")
             print("Executed 2 tests, with 1 test skipped and %d failures (0 unexpected)" % fails)
-        elif a.startswith("-only-testing:CassiniUITests/"):
+        elif a.startswith("-only-testing:ZirmetoUITests/"):
             cls, method = a.split("/", 1)[1].split("/")
-            print("Test Case '-[CassiniUITests.%s %s]' started." % (cls, method))
-            print("Test Case '-[CassiniUITests.%s %s]' %s (4.000 seconds)." % (cls, method, verdict))
+            print("Test Case '-[ZirmetoUITests.%s %s]' started." % (cls, method))
+            print("Test Case '-[ZirmetoUITests.%s %s]' %s (4.000 seconds)." % (cls, method, verdict))
     sys.exit(65 if fails else 0)
 '''
 
@@ -172,14 +172,14 @@ class Harness:
     """A copy of the repository's scripts in a temporary worktree called wt, with fake tools first on PATH."""
 
     def __init__(self, case, runtimes=INSTALLED, devices=None):
-        self.temp = tempfile.TemporaryDirectory(prefix="cassini runtime ")
+        self.temp = tempfile.TemporaryDirectory(prefix="zirmeto runtime ")
         case.addCleanup(self.temp.cleanup)
         base = Path(self.temp.name)
         self.root = base / "wt"
         self.stub = base / "stub"
         self.home = base / "home"
         self.cache = base / "cache"
-        for d in (self.root / "scripts", self.root / "CassiniUITests", self.stub / "bin", self.home, self.cache):
+        for d in (self.root / "scripts", self.root / "ZirmetoUITests", self.stub / "bin", self.home, self.cache):
             d.mkdir(parents=True)
         for name in ("test.sh", "simulator-gate.sh", "test-events.py", "check-embedded-minos.py", "ui-test-durations.tsv"):
             shutil.copy2(ROOT / "scripts" / name, self.root / "scripts" / name)
@@ -191,7 +191,7 @@ class Harness:
         script.write_text(text.replace(LEG_ON, LEG_OFF))
         (self.root / "Package.swift").write_text("// fixture\n")
         (self.root / "Package.resolved").write_text("{}\n")
-        (self.root / "CassiniUITests/Fixture.swift").write_text(UI_TESTS)
+        (self.root / "ZirmetoUITests/Fixture.swift").write_text(UI_TESTS)
         (self.root / "scripts/ios18-smoke-tests.txt").write_text("# the fixture's smoke list\nAlphaTests/testOne\n")
         (self.root / "scripts/check-strings.sh").write_text("#!/bin/sh\nexit 0\n")
         (self.root / "scripts/check-strings.sh").chmod(0o755)
@@ -234,10 +234,10 @@ class Harness:
         return text.replace(str(self.temp.name), "<TMP>").splitlines()
 
     def env(self, **extra):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CASSINI_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ZIRMETO_")}
         env.update(PATH=f"{self.stub / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(self.home),
-                   STUB=str(self.stub), CASSINI_TEST_CACHE=str(self.cache), CASSINI_IOS_LOCK_HELD="1",
-                   CASSINI_ADMIT_MINUTES="0", CASSINI_UI_WORKERS="2", TMPDIR=str(self.home))
+                   STUB=str(self.stub), ZIRMETO_TEST_CACHE=str(self.cache), ZIRMETO_IOS_LOCK_HELD="1",
+                   ZIRMETO_ADMIT_MINUTES="0", ZIRMETO_UI_WORKERS="2", TMPDIR=str(self.home))
         env.update(extra)
         return env
 
@@ -270,9 +270,9 @@ class RuntimePickTests(unittest.TestCase):
     def pick(self, wanted, iphone="", ipad="", runtimes=WITH_18):
         h = Harness(self, runtimes)
         tag = wanted.split("SimRuntime.iOS-")[-1].replace("-", ".")
-        env = {"CASSINI_RUNTIME": wanted}
-        if iphone: env["CASSINI_IPHONE"] = iphone
-        if ipad: env["CASSINI_IPAD"] = ipad
+        env = {"ZIRMETO_RUNTIME": wanted}
+        if iphone: env["ZIRMETO_IPHONE"] = iphone
+        if ipad: env["ZIRMETO_IPAD"] = ipad
         code = f'runtime_tag={tag!r}; iphone_type="iPhone 17"; ipad_type="iPad Pro 13-inch (M5)"\n' \
                'select_runtime\nprintf "%s|%s|%s|%s\\n" "$runtime" "$runtime_version" "$iphone_type" "$ipad_type"'
         return h.shell(["pick_runtime", "select_runtime"], code, **env)
@@ -300,7 +300,7 @@ class RuntimePickTests(unittest.TestCase):
     def test_a_prefix_matches_whole_version_components_only(self):
         result = self.pick("2", runtimes=INSTALLED)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("no available iOS simulator runtime matches CASSINI_RUNTIME=2 (available: 26.0, 27.0)",
+        self.assertIn("no available iOS simulator runtime matches ZIRMETO_RUNTIME=2 (available: 26.0, 27.0)",
                       result.stderr)
 
     def test_a_missing_or_unavailable_runtime_fails_and_never_falls_back(self):
@@ -315,9 +315,9 @@ class RuntimePickTests(unittest.TestCase):
     def test_a_device_type_the_runtime_cannot_run_fails_clearly(self):
         result = self.pick("18", iphone="iPhone 17")
         self.assertEqual(result.returncode, 1)
-        self.assertIn('iOS 18.6 cannot run the device type "iPhone 17" (set CASSINI_IPHONE)', result.stderr)
+        self.assertIn('iOS 18.6 cannot run the device type "iPhone 17" (set ZIRMETO_IPHONE)', result.stderr)
         result = self.pick("18", ipad="iPad Pro 13-inch (M5)")
-        self.assertIn('(set CASSINI_IPAD)', result.stderr)
+        self.assertIn('(set ZIRMETO_IPAD)', result.stderr)
         result = self.pick("26", iphone="iPhone 16", ipad="iPad Pro 13-inch (M4)")
         self.assertEqual(result.stdout.splitlines()[-1], f"{R26}|26.0|iPhone 16|iPad Pro 13-inch (M4)")
 
@@ -330,16 +330,16 @@ class RuntimePickTests(unittest.TestCase):
         self.assertIn(f'cannot run the device type "{type_id("iPhone 17")}"', result.stderr)
 
     def test_an_invalid_value_is_refused_before_anything_runs(self):
-        # An identifier without a version strips to an empty tag: it must not read as no CASSINI_RUNTIME, which would
+        # An identifier without a version strips to an empty tag: it must not read as no ZIRMETO_RUNTIME, which would
         # run on the newest runtime and post a status.
         for tier, value in (("app", "eighteen"), ("ui", "com.apple.CoreSimulator.SimRuntime.iOS-"),
                             ("all", "com.apple.CoreSimulator.SimRuntime.iOS-"),
                             ("changed", "com.apple.CoreSimulator.SimRuntime.iOS-")):
             with self.subTest(tier=tier, value=value):
                 h = Harness(self)
-                result = h.run(tier, CASSINI_RUNTIME=value, CASSINI_POST_STATUS="1")
+                result = h.run(tier, ZIRMETO_RUNTIME=value, ZIRMETO_POST_STATUS="1")
                 self.assertEqual(result.returncode, 2)
-                self.assertIn(f"error: CASSINI_RUNTIME={value} is neither a version", result.stderr)
+                self.assertIn(f"error: ZIRMETO_RUNTIME={value} is neither a version", result.stderr)
                 self.assertEqual(h.calls(), [])
                 self.assertNotIn("commit status", result.stdout)
                 self.assertFalse((h.root / "DerivedData.noindex").exists())
@@ -396,7 +396,7 @@ wait $!
         wrapper = h.home / 'bin/heavy-run'
         wrapper.write_text('#!/bin/bash\n"$@" &\nwait $!\n')
         wrapper.chmod(0o755)
-        env = h.env(CASSINI_GATE_OWNER_FILE=str(owner_file))
+        env = h.env(ZIRMETO_GATE_OWNER_FILE=str(owner_file))
         log_path = h.stub / 'workflow.log'
         with log_path.open('w') as log:
             process = subprocess.Popen([str(h.root / 'scripts/simulator-gate.sh'), 'run'],
@@ -563,7 +563,7 @@ wait $!
             process.stdout.close()
             process.stderr.close()
 
-    def test_without_cassini_runtime_a_run_uses_the_names_and_files_it_always_did(self):
+    def test_without_zirmeto_runtime_a_run_uses_the_names_and_files_it_always_did(self):
         h = Harness(self)
         (h.cache / "ui-test-durations.tsv").write_text("AlphaTests/testOne\t10.0\n")
         result = h.run("ui")
@@ -584,7 +584,7 @@ wait $!
         # The iPhones stay booted after an iterating tier, as before.
         self.assertEqual(sum(d["state"] == "Booted" for d in h.state()["devices"][R27]), 2)
 
-    def test_without_cassini_runtime_an_existing_clone_is_reused_on_whatever_runtime(self):
+    def test_without_zirmeto_runtime_an_existing_clone_is_reused_on_whatever_runtime(self):
         h = Harness(self, devices={R26: [dev("ts-wt-iphone-1", udid(1))]})
         result = h.run("app")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -595,18 +595,18 @@ wait $!
         h = Harness(self)
         result = h.run("app", STUB_EMBEDDED_MINOS="26.0")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("PlugIns/CassiniActivity.appex/Info.plist: minimum iOS 26.0 is above the app's 18.0", result.stderr)
+        self.assertIn("PlugIns/ZirmetoActivity.appex/Info.plist: minimum iOS 26.0 is above the app's 18.0", result.stderr)
         self.assertFalse([c for c in h.calls() if "test-without-building" in c], "no test runs after the check fails")
 
     def test_a_second_runtime_has_its_own_clones_leases_logs_and_timing_table(self):
-        # A third iPhone of this leg, booted before, is beyond CASSINI_UI_WORKERS=2.
+        # A third iPhone of this leg, booted before, is beyond ZIRMETO_UI_WORKERS=2.
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")],
                                    R26: [dev("ts-wt-iphone26-3", udid(3), "Booted")]})
         default_logs = h.root / "DerivedData.noindex/test-logs"
         default_logs.mkdir(parents=True)
         (default_logs / "ui-1.log").write_text("the default leg's log\n")
         (h.cache / "ui-test-durations.tsv").write_text("AlphaTests/testOne\t10.0\n")
-        result = h.run("ui", CASSINI_RUNTIME="26")
+        result = h.run("ui", ZIRMETO_RUNTIME="26")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f"runtime: iOS 26.0 ({R26})", result.stdout)
         creates = sorted(c for c in h.calls() if c.startswith("xcrun | simctl | create"))
@@ -633,7 +633,7 @@ wait $!
 
     def test_an_ios_18_leg_defaults_to_devices_that_run_on_18(self):
         h = Harness(self, WITH_18)
-        result = h.run("app", CASSINI_RUNTIME="18")
+        result = h.run("app", ZIRMETO_RUNTIME="18")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f"xcrun | simctl | create | ts-wt-iphone18-1 | iPhone 16 | {R186}", h.calls())
 
@@ -643,7 +643,7 @@ wait $!
         lease = h.cache / "sim-leases/runtime"
         lease.mkdir(parents=True)
         (lease / udid(1)).touch()
-        result = h.run("app", CASSINI_RUNTIME="18")
+        result = h.run("app", ZIRMETO_RUNTIME="18")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f"xcrun | simctl | delete | {udid(1)}", h.calls())
         self.assertNotIn(udid(1), "\n".join(c for c in h.calls() if "xcodebuild" in c))
@@ -655,9 +655,9 @@ wait $!
     def test_a_missing_runtime_fails_the_run_without_building_or_posting(self):
         # The default iPhone a run before kept booted (or another run of this worktree tests on) stays booted.
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
-        result = h.run("app", CASSINI_RUNTIME="18", CASSINI_POST_STATUS="1")
+        result = h.run("app", ZIRMETO_RUNTIME="18", ZIRMETO_POST_STATUS="1")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("no available iOS simulator runtime matches CASSINI_RUNTIME=18 (available: 26.0, 27.0)",
+        self.assertIn("no available iOS simulator runtime matches ZIRMETO_RUNTIME=18 (available: 26.0, 27.0)",
                       result.stderr)
         self.assertIn("FAILED (app)", result.stdout)
         self.assertTrue((h.root / "DerivedData.noindex/test-logs-ios18/FAILED").exists())
@@ -678,14 +678,14 @@ wait $!
             subprocess.run(git + args, env=h.env(), check=True, capture_output=True)
 
     def test_a_changed_run_that_needs_no_simulator_leaves_the_clones_alone(self):
-        for path, expected in (("Packages/CassiniAudio/Tests/CassiniAudioTests/NewTests.swift", "swift | test"),
+        for path, expected in (("Packages/ZirmetoAudio/Tests/ZirmetoAudioTests/NewTests.swift", "swift | test"),
                                ("notes.txt", "nothing to test")):
             with self.subTest(path=path):
                 h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
                 self.git_fixture(h)
                 (h.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (h.root / path).write_text("// changed\n")
-                result = h.run("changed", "HEAD", CASSINI_RUNTIME="26")
+                result = h.run("changed", "HEAD", ZIRMETO_RUNTIME="26")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("PASSED (changed)", result.stdout)
                 self.assertIn(expected, result.stdout + "\n".join(h.calls()))
@@ -696,7 +696,7 @@ wait $!
         # fast never takes the host lock, so it never shuts down clones another run of this worktree may be using.
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
         self.git_fixture(h)
-        result = h.run("fast", CASSINI_KEEP_SIMS="0")
+        result = h.run("fast", ZIRMETO_KEEP_SIMS="0")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("swift | test", "\n".join(h.calls()))
         self.assertFalse([c for c in h.calls() if "simctl | shutdown" in c])
@@ -729,8 +729,8 @@ sys.exit("the lock was free: this test must hold it")
         lock = h.home / "heavy.lock"
         with open(lock, "w") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
-            result = h.run("app", CASSINI_RUNTIME="26", CASSINI_IOS_LOCK_HELD="", CASSINI_HEAVY_LOCK_HELD="1", CASSINI_HEAVY_LOCK=str(lock),
-                           CASSINI_LOCK_MINUTES="2")
+            result = h.run("app", ZIRMETO_RUNTIME="26", ZIRMETO_IOS_LOCK_HELD="", ZIRMETO_HEAVY_LOCK_HELD="1", ZIRMETO_HEAVY_LOCK=str(lock),
+                           ZIRMETO_LOCK_MINUTES="2")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(f"host busy: could not take {lock} within 2 min", result.stderr)
         # One immediate try of the lock with the wait it was given, in seconds, then no build and no clone shutdown.
@@ -738,28 +738,28 @@ sys.exit("the lock was free: this test must hold it")
         self.assertEqual(calls, ["lock-ready | <TMP>/home/heavy.lock | 120"])
         self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
 
-    def test_a_cassini_runtime_run_still_shuts_its_clones_down_at_the_end(self):
+    def test_a_zirmeto_runtime_run_still_shuts_its_clones_down_at_the_end(self):
         h = Harness(self)
-        result = h.run("app", CASSINI_RUNTIME="26")
+        result = h.run("app", ZIRMETO_RUNTIME="26")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = h.calls()
         clone = h.names()["ts-wt-iphone26-1"][1]
         last_build = max(i for i, c in enumerate(calls) if c.startswith("xcodebuild"))
         self.assertGreater(calls.index(f"xcrun | simctl | shutdown | {clone}"), last_build)
         self.assertTrue(all(d["state"] == "Shutdown" for ds in h.state()["devices"].values() for d in ds))
-        # Without CASSINI_RUNTIME the iPhone stays booted after app, as before; CASSINI_KEEP_SIMS=0 shuts it down.
+        # Without ZIRMETO_RUNTIME the iPhone stays booted after app, as before; ZIRMETO_KEEP_SIMS=0 shuts it down.
         for keep, state in (("", "Booted"), ("0", "Shutdown")):
             with self.subTest(keep=keep):
                 h = Harness(self)
-                result = h.run("app", **({"CASSINI_KEEP_SIMS": keep} if keep else {}))
+                result = h.run("app", **({"ZIRMETO_KEEP_SIMS": keep} if keep else {}))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(h.state()["devices"][R27][0]["state"], state)
 
-    def test_fast_build_and_clean_ignore_cassini_runtime(self):
+    def test_fast_build_and_clean_ignore_zirmeto_runtime(self):
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
         for value in ("18", "eighteen"):
             with self.subTest(value=value):
-                result = h.run("build", CASSINI_RUNTIME=value)
+                result = h.run("build", ZIRMETO_RUNTIME=value)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertNotIn("runtime:", result.stdout)
                 logs = h.root / "DerivedData.noindex"
@@ -793,7 +793,7 @@ sys.exit("the lock was free: this test must hold it")
         h = Harness(self)
         code = 'tier=all; extra=(); runtime_tag=18; status_skip_reason'
         result = h.shell(["status_skip_reason"], code)
-        self.assertEqual(result.stdout.strip(), "CASSINI_RUNTIME is set (not the default simulator runtime)")
+        self.assertEqual(result.stdout.strip(), "ZIRMETO_RUNTIME is set (not the default simulator runtime)")
         # Without it the reasons are as before: here, the fixture is not a git checkout.
         result = h.shell(["status_skip_reason"], 'tier=all; extra=(); runtime_tag=""; status_skip_reason')
         self.assertEqual(result.stdout.strip(), "not a git checkout")
@@ -805,18 +805,18 @@ class SerialResidencyTests(unittest.TestCase):
 
     def test_forced_serial_boots_only_after_the_build_and_runs_every_test(self):
         h = Harness(self)
-        result = h.run("all", CASSINI_UI_WORKERS="0", STUB_SIM_SNAPSHOTS="1", CASSINI_KEEP_SIMS="1")
+        result = h.run("all", ZIRMETO_UI_WORKERS="0", STUB_SIM_SNAPSHOTS="1", ZIRMETO_KEEP_SIMS="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         snapshots = self.snapshots(h)
         self.assertEqual(next(s["booted"] for s in snapshots if s["action"] == "build"), [])
         tests = [s for s in snapshots if s["action"] == "test"]
         self.assertTrue(tests)
         self.assertTrue(all(len(s["booted"]) == 1 for s in tests), tests)
-        selections = [a for s in tests for a in s["args"] if a.startswith("-only-testing:CassiniUITests/")]
-        self.assertCountEqual(selections, ["-only-testing:CassiniUITests/AlphaTests/testOne",
-                                           "-only-testing:CassiniUITests/AlphaTests/testIPadTwo",
-                                           "-only-testing:CassiniUITests/BetaTests/testThree",
-                                           "-only-testing:CassiniUITests/AlphaTests/testIPadTwo"])
+        selections = [a for s in tests for a in s["args"] if a.startswith("-only-testing:ZirmetoUITests/")]
+        self.assertCountEqual(selections, ["-only-testing:ZirmetoUITests/AlphaTests/testOne",
+                                           "-only-testing:ZirmetoUITests/AlphaTests/testIPadTwo",
+                                           "-only-testing:ZirmetoUITests/BetaTests/testThree",
+                                           "-only-testing:ZirmetoUITests/AlphaTests/testIPadTwo"])
 
     def test_serial_handoff_shuts_only_this_worktrees_ui_clones(self):
         foreign = "ts-wt-b-iphone-1"
@@ -826,7 +826,7 @@ class SerialResidencyTests(unittest.TestCase):
         leases = h.cache / "sim-leases"
         leases.mkdir(parents=True)
         for n in (40, 41, 42): (leases / udid(n)).touch()
-        result = h.run("ui", CASSINI_UI_WORKERS="0", STUB_SIM_SNAPSHOTS="1", CASSINI_KEEP_SIMS="1")
+        result = h.run("ui", ZIRMETO_UI_WORKERS="0", STUB_SIM_SNAPSHOTS="1", ZIRMETO_KEEP_SIMS="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         tests = [s for s in self.snapshots(h) if s["action"] == "test"]
         self.assertTrue(tests)
@@ -841,7 +841,7 @@ class SerialResidencyTests(unittest.TestCase):
         h = Harness(self)
         script = h.root / "scripts/test.sh"
         script.write_text(script.read_text().replace(function("auto_workers"), "auto_workers() { echo 0; }\n"))
-        result = h.run("ui", CASSINI_UI_WORKERS="", STUB_SIM_SNAPSHOTS="1", CASSINI_KEEP_SIMS="1")
+        result = h.run("ui", ZIRMETO_UI_WORKERS="", STUB_SIM_SNAPSHOTS="1", ZIRMETO_KEEP_SIMS="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         tests = [s for s in self.snapshots(h) if s["action"] == "test"]
         self.assertTrue(any("ts-wt-ipad-1" in s["booted"] for s in tests))
@@ -851,7 +851,7 @@ class SerialResidencyTests(unittest.TestCase):
         h = Harness(self, devices={R27: [dev("ts-wt-ipad-1", udid(50), "Booted")]})
         leases = h.cache / "sim-leases"
         leases.mkdir(parents=True); (leases / udid(50)).touch()
-        result = h.run("ui", CASSINI_UI_WORKERS="0", CASSINI_KEEP_SIMS="1", STUB_FAIL_SHUTDOWN=udid(50))
+        result = h.run("ui", ZIRMETO_UI_WORKERS="0", ZIRMETO_KEEP_SIMS="1", STUB_FAIL_SHUTDOWN=udid(50))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("could not release idle UI simulators before the build", result.stdout + result.stderr)
         self.assertFalse(any("test-without-building" in c for c in h.calls()))
@@ -859,11 +859,11 @@ class SerialResidencyTests(unittest.TestCase):
     def test_serial_crash_retry_boots_its_phone_again_after_ipad(self):
         h = Harness(self)
         logs = h.root / "logs"; logs.mkdir()
-        (logs / "ui-1.log").write_text("Test Case '-[CassiniUITests.AlphaTests testOne]' started.\n")
+        (logs / "ui-1.log").write_text("Test Case '-[ZirmetoUITests.AlphaTests testOne]' started.\n")
         marker = logs / ".ui-started"; marker.touch(); os.utime(marker, (0, 0))
         reports = h.home / "Library/Logs/DiagnosticReports"; reports.mkdir(parents=True)
         (reports / "backboardd-fixture.ips").write_text("SimDevice." + udid(1))
-        (h.root / "retry-passed.log").write_text("Test Case '-[CassiniUITests.AlphaTests testOne]' passed (0.1 seconds).\n")
+        (h.root / "retry-passed.log").write_text("Test Case '-[ZirmetoUITests.AlphaTests testOne]' passed (0.1 seconds).\n")
         code = '''
 serial_ui=1
 events="$root/retry-events"
@@ -909,9 +909,9 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(h.names()), ["ts-wt-b-iphone-1", "ts-wt-b-iphone18-1", "ts-wtx-iphone-1"])
         self.assertEqual(sorted(p.name for p in leases.rglob("*") if p.is_file()), sorted([udid(4), udid(8)]))
-        # With CASSINI_RUNTIME set, clean is the same.
+        # With ZIRMETO_RUNTIME set, clean is the same.
         h.write_state(WITH_18, {R186: [dev("ts-wt-iphone18-1", udid(9))], R27: [dev("ts-wt-iphone-1", udid(10))]})
-        self.assertEqual(h.run("clean", CASSINI_RUNTIME="18").returncode, 0)
+        self.assertEqual(h.run("clean", ZIRMETO_RUNTIME="18").returncode, 0)
         self.assertEqual(h.names(), {})
 
     WORKTREES = "worktree {root}\nHEAD 0\n\nworktree {base}/wt-b\nHEAD 0\n\nworktree {base}/wt-gone\nHEAD 0\n"
@@ -1036,24 +1036,24 @@ class Ios18LegTests(unittest.TestCase):
                 h = Harness(self, WITH_18)
                 # Copy real declarations so coverage includes newly added tests in either class.
                 for name in ("AccessibilityAuditTests", "WideScreenTests"):
-                    shutil.copy2(ROOT / f"CassiniUITests/{name}.swift", h.root / f"CassiniUITests/{name}.swift")
+                    shutil.copy2(ROOT / f"ZirmetoUITests/{name}.swift", h.root / f"ZirmetoUITests/{name}.swift")
                 (h.root / "scripts/check-strings.sh").write_text("#!/bin/sh\nexit 91\n")
-                result = h.run("simulator", CASSINI_IOS18=mode, CASSINI_UI_WORKERS="0",
-                               CASSINI_KEEP_SIMS="0", STUB_SIM_SNAPSHOTS="1", CASSINI_IOS_LOCK_HELD="",
-                               CASSINI_HEAVY_LOCK_HELD="1", CASSINI_HEAVY_LOCK=str(h.home / "heavy.lock"))
+                result = h.run("simulator", ZIRMETO_IOS18=mode, ZIRMETO_UI_WORKERS="0",
+                               ZIRMETO_KEEP_SIMS="0", STUB_SIM_SNAPSHOTS="1", ZIRMETO_IOS_LOCK_HELD="",
+                               ZIRMETO_HEAVY_LOCK_HELD="1", ZIRMETO_HEAVY_LOCK=str(h.home / "heavy.lock"))
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertFalse([c for c in h.calls() if c.startswith("swift")])
                 self.assertEqual(sum("build-for-testing" in c for c in h.calls()), 1)
                 calls = self.by_name(h)
                 leg = [c for c in calls if "test-without-building" in c and "ts-wt-" in c and "18-" in c]
-                self.assertEqual(sum("-only-testing:CassiniTests" in c for c in leg), 1)
+                self.assertEqual(sum("-only-testing:ZirmetoTests" in c for c in leg), 1)
                 phone = "\n".join(c for c in leg if "iphone18-" in c)
                 ipad = "\n".join(c for c in leg if "ipad18-" in c)
-                known = h.shell(["ui_tests"], f'ui_tests {str(h.root)!r}/CassiniUITests/*.swift').stdout.split()
+                known = h.shell(["ui_tests"], f'ui_tests {str(h.root)!r}/ZirmetoUITests/*.swift').stdout.split()
                 expected = set(known) if mode == "full" else {"AlphaTests/testOne"} | {
                     t for t in known if t.startswith(("AccessibilityAuditTests/", "WideScreenTests/"))}
-                self.assertEqual(set(re.findall(r"-only-testing:CassiniUITests/(\S+)", phone)), expected)
-                self.assertEqual(set(re.findall(r"-only-testing:CassiniUITests/(\S+)", ipad)),
+                self.assertEqual(set(re.findall(r"-only-testing:ZirmetoUITests/(\S+)", phone)), expected)
+                self.assertEqual(set(re.findall(r"-only-testing:ZirmetoUITests/(\S+)", ipad)),
                                  {t for t in expected if "/testIPad" in t})
                 snapshots = [json.loads(line) for line in (h.stub / "simulator-snapshots").read_text().splitlines()]
                 self.assertTrue(all(len(s["booted"]) <= 1 for s in snapshots))
@@ -1099,7 +1099,7 @@ class Ios18LegTests(unittest.TestCase):
 
     def leg_run(self, mode, devices=None, **extra):
         h = Harness(self, WITH_18, devices)
-        result = h.run("all", CASSINI_IOS18=mode, **extra)
+        result = h.run("all", ZIRMETO_IOS18=mode, **extra)
         return h, result
 
     def test_the_leg_runs_after_the_default_clones_are_shut_down_and_smoke_runs_its_list_on_one_iphone(self):
@@ -1120,9 +1120,9 @@ class Ios18LegTests(unittest.TestCase):
         self.assertEqual(len(leg_tests), 2, leg_tests)
         u18 = names["ts-wt-iphone18-1"][1]
         self.assertTrue(all(f"id={u18}" in c for c in leg_tests))
-        self.assertIn("-only-testing:CassiniTests", leg_tests[0])
-        self.assertEqual(re.findall(r"-only-testing:CassiniUITests/\S+", leg_tests[1]),
-                         ["-only-testing:CassiniUITests/AlphaTests/testOne"])
+        self.assertIn("-only-testing:ZirmetoTests", leg_tests[0])
+        self.assertEqual(re.findall(r"-only-testing:ZirmetoUITests/\S+", leg_tests[1]),
+                         ["-only-testing:ZirmetoUITests/AlphaTests/testOne"])
         self.assertEqual(sorted(n for n in names if "18" in n), ["ts-wt-iphone18-1"], "no second iPhone, no iPad")
         # Only this worktree's clones are touched, and all of them are down at the end.
         self.assertFalse([c for c in calls if other in c])
@@ -1130,7 +1130,7 @@ class Ios18LegTests(unittest.TestCase):
                             for d in h.state()["devices"][rt] if d["udid"] == u))
         self.assertIn("iOS 18 leg: iOS 18.6 smoke: hosted 1/1 (1 skipped), iPhone 1/1", result.stdout)
         # On the iOS 18 runtime the app reads the iOS 18 facts itself: no run is given them.
-        self.assertFalse([c for c in calls if "CASSINI_IOS18_FACTS" in c])
+        self.assertFalse([c for c in calls if "ZIRMETO_IOS18_FACTS" in c])
         # Logs and timing tables of each runtime are their own.
         derived = h.root / "DerivedData.noindex"
         self.assertTrue((derived / "test-logs/ui-1.log").exists() and (derived / "test-logs/hosted.log").exists())
@@ -1149,17 +1149,17 @@ class Ios18LegTests(unittest.TestCase):
         self.assertEqual(names["ts-wt-ipad18-1"][0], R186)
         leg = "\n".join(h.calls()[h.calls().index(
             f"xcrun | simctl | create | ts-wt-iphone18-1 | iPhone 16 | {R186}"):])
-        self.assertEqual(sorted(re.findall(r"-only-testing:CassiniUITests/(\S+)", leg)),
+        self.assertEqual(sorted(re.findall(r"-only-testing:ZirmetoUITests/(\S+)", leg)),
                          ["AlphaTests/testIPadTwo", "AlphaTests/testIPadTwo", "AlphaTests/testOne", "BetaTests/testThree"])
         self.assertIn("iOS 18 leg: iOS 18.6 full: hosted 1/1 (1 skipped), iPhone 3/3, iPad 1/1", result.stdout)
 
     def test_a_missing_runtime_with_the_leg_on_fails_the_run_and_its_status_before_building(self):
         h = Harness(self)
         h.git()
-        result = h.run("all", CASSINI_IOS18="smoke", CASSINI_POST_STATUS="1")
+        result = h.run("all", ZIRMETO_IOS18="smoke", ZIRMETO_POST_STATUS="1")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("the iOS 18 leg is on (CASSINI_IOS18=smoke) but no available iOS simulator runtime matches "
-                      "CASSINI_IOS18_RUNTIME=18 (available: 26.0, 27.0)", result.stderr)
+        self.assertIn("the iOS 18 leg is on (ZIRMETO_IOS18=smoke) but no available iOS simulator runtime matches "
+                      "ZIRMETO_IOS18_RUNTIME=18 (available: 26.0, 27.0)", result.stderr)
         self.assertFalse([c for c in h.calls() if c.startswith("xcodebuild") or c.startswith("swift")])
         self.assertEqual(h.statuses(), [("pending", "running scripts/test.sh all on drmeyers"),
                                         ("failure", "failed (exit 1): no iOS 18 runtime for the iOS 18 leg")])
@@ -1169,7 +1169,7 @@ class Ios18LegTests(unittest.TestCase):
         self.variant(h, LEG_OFF, LEG_ON)
         result = h.run("all")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("the iOS 18 leg is on (CASSINI_IOS18=smoke)", result.stderr)
+        self.assertIn("the iOS 18 leg is on (ZIRMETO_IOS18=smoke)", result.stderr)
         # And with the runtime there, it runs.
         h.write_state(WITH_18, {})
         result = h.run("all")
@@ -1190,8 +1190,8 @@ class Ios18LegTests(unittest.TestCase):
         return h
 
     def test_by_default_a_branch_that_changes_views_gets_the_full_leg_and_any_other_the_smoke_run(self):
-        for path, mode in (("Cassini/Features/Note/NoteView.swift", "full"), ("Cassini/Design/Theme.swift", "full"),
-                           ("Cassini/Adapters/Store.swift", "smoke"), ("README.md", "smoke")):
+        for path, mode in (("Zirmeto/Features/Note/NoteView.swift", "full"), ("Zirmeto/Design/Theme.swift", "full"),
+                           ("Zirmeto/Adapters/Store.swift", "smoke"), ("README.md", "smoke")):
             with self.subTest(path=path):
                 h = self.view_branch(path)
                 result = h.run("all")
@@ -1199,27 +1199,27 @@ class Ios18LegTests(unittest.TestCase):
                 self.assertIn(f"iOS 18 leg: iOS 18.6 {mode}: hosted", result.stdout)
                 self.assertEqual("ts-wt-ipad18-1" in h.names(), mode == "full")
         # Asked for by name, smoke stays smoke on a view change.
-        h = self.view_branch("Cassini/Features/Note/NoteView.swift")
-        result = h.run("all", CASSINI_IOS18="smoke")
+        h = self.view_branch("Zirmeto/Features/Note/NoteView.swift")
+        result = h.run("all", ZIRMETO_IOS18="smoke")
         self.assertIn("iOS 18 leg: iOS 18.6 smoke: hosted", result.stdout)
 
     def test_the_status_says_what_ran_and_nothing_of_ios_18_while_the_leg_is_off(self):
         h = Harness(self, WITH_18)
         h.git()
-        self.assertEqual(h.run("all", CASSINI_POST_STATUS="1").returncode, 0)
+        self.assertEqual(h.run("all", ZIRMETO_POST_STATUS="1").returncode, 0)
         self.assertEqual(h.statuses()[-1], ("success", "passed in 1 min: iPhone 3/3, iPad 1/1"))
-        result = h.run("all", CASSINI_POST_STATUS="1", CASSINI_IOS18="smoke")
+        result = h.run("all", ZIRMETO_POST_STATUS="1", ZIRMETO_IOS18="smoke")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(h.statuses()[-1],
                          ("success", "passed in 1 min: iPhone 3/3, iPad 1/1; iOS 18.6 smoke: hosted 1/1 (1 skipped), iPhone 1/1"))
-        result = h.run("all", CASSINI_POST_STATUS="1", CASSINI_IOS18="full")
+        result = h.run("all", ZIRMETO_POST_STATUS="1", ZIRMETO_IOS18="full")
         self.assertEqual(h.statuses()[-1], ("success", "passed in 1 min: iPhone 3/3, iPad 1/1; "
                                                        "iOS 18.6 full: hosted 1/1 (1 skipped), iPhone 3/3, iPad 1/1"))
 
     def test_a_failing_leg_fails_the_run_and_its_status_says_where(self):
         h = Harness(self, WITH_18)
         h.git()
-        result = h.run("all", CASSINI_POST_STATUS="1", CASSINI_IOS18="smoke", STUB_FAIL_RUNTIME=R186)
+        result = h.run("all", ZIRMETO_POST_STATUS="1", ZIRMETO_IOS18="smoke", STUB_FAIL_RUNTIME=R186)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(h.statuses()[-1],
                          ("failure", "failed (exit 1): iPhone 3/3, iPad 1/1; iOS 18.6 smoke failed: hosted 0/1 (1 skipped)"))
@@ -1228,14 +1228,14 @@ class Ios18LegTests(unittest.TestCase):
     def test_the_opt_out_posts_no_status_and_runs_no_leg(self):
         h = Harness(self, WITH_18)
         h.git()
-        result = h.run("all", CASSINI_POST_STATUS="1", CASSINI_IOS18="0")
+        result = h.run("all", ZIRMETO_POST_STATUS="1", ZIRMETO_IOS18="0")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("no commit status: CASSINI_IOS18=0 (no iOS 18 leg)", result.stdout)
+        self.assertIn("no commit status: ZIRMETO_IOS18=0 (no iOS 18 leg)", result.stdout)
         self.assertEqual(h.statuses(), [])
         self.assertFalse([c for c in h.calls() if "iphone18" in c])
 
     def test_the_leg_runtime_is_one_value_that_can_run_the_leg_on_ios_26_with_the_ios_18_facts(self):
-        h, result = self.leg_run("smoke", CASSINI_IOS18_RUNTIME="26")
+        h, result = self.leg_run("smoke", ZIRMETO_IOS18_RUNTIME="26")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = h.calls()
         leg_start = calls.index(f"xcrun | simctl | create | ts-wt-iphone26-1 | iPhone 17 | {R26}")
@@ -1243,31 +1243,31 @@ class Ios18LegTests(unittest.TestCase):
         self.assertTrue((h.root / "DerivedData.noindex/test-logs-ios26/ui-1.log").exists())
         # Every test run of the leg, and none of the default runtime's, is given the iOS 18 facts.
         tests = [(i, c) for i, c in enumerate(calls) if "test-without-building" in c]
-        self.assertTrue(tests and all(c.endswith(" | TEST_RUNNER_CASSINI_IOS18_FACTS=1") == (i > leg_start) for i, c in tests))
+        self.assertTrue(tests and all(c.endswith(" | TEST_RUNNER_ZIRMETO_IOS18_FACTS=1") == (i > leg_start) for i, c in tests))
 
     def test_a_leg_moved_to_another_runtime_posts_no_status(self):
         h = Harness(self, WITH_18)
         h.git()
-        for env in ({"CASSINI_IOS18": "smoke"}, {}):
+        for env in ({"ZIRMETO_IOS18": "smoke"}, {}):
             with self.subTest(env=env):
-                result = h.run("all", CASSINI_POST_STATUS="1", CASSINI_IOS18_RUNTIME="26", **env)
+                result = h.run("all", ZIRMETO_POST_STATUS="1", ZIRMETO_IOS18_RUNTIME="26", **env)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("no commit status: CASSINI_IOS18_RUNTIME is set (not the iOS 18 runtime)", result.stdout)
+                self.assertIn("no commit status: ZIRMETO_IOS18_RUNTIME is set (not the iOS 18 runtime)", result.stdout)
         self.assertEqual(h.statuses(), [])
 
     def test_the_ios18_tier_builds_and_runs_only_the_leg(self):
         h = Harness(self, WITH_18)
-        result = h.run("ios18", "-only-testing:CassiniUITests/BetaTests")
+        result = h.run("ios18", "-only-testing:ZirmetoUITests/BetaTests")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse([c for c in h.calls() if "ts-wt-iphone-" in c or c.startswith("swift")])
-        ui = [c for c in h.calls() if "test-without-building" in c and "CassiniUITests/" in c]
-        self.assertEqual([re.findall(r"CassiniUITests/(\S+)", c) for c in ui], [["BetaTests/testThree"]])
+        ui = [c for c in h.calls() if "test-without-building" in c and "ZirmetoUITests/" in c]
+        self.assertEqual([re.findall(r"ZirmetoUITests/(\S+)", c) for c in ui], [["BetaTests/testThree"]])
 
     def test_the_legs_own_run_shuts_its_clones_down_under_the_callers_lock(self):
-        # The leg's run gets CASSINI_IOS_LOCK_HELD=1 and never takes the lock itself; it still counts as a run that
+        # The leg's run gets ZIRMETO_IOS_LOCK_HELD=1 and never takes the lock itself; it still counts as a run that
         # got the lock, so it shuts its clones down, even when the calling run keeps its own booted.
         h = Harness(self, WITH_18)
-        result = h.run("ios18", CASSINI_KEEP_SIMS="1")
+        result = h.run("ios18", ZIRMETO_KEEP_SIMS="1")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         u18 = h.names()["ts-wt-iphone18-1"][1]
         self.assertIn(f"xcrun | simctl | shutdown | {u18}", h.calls())
@@ -1275,12 +1275,12 @@ class Ios18LegTests(unittest.TestCase):
 
     def test_bad_values_are_refused_before_anything_runs(self):
         h = Harness(self, WITH_18)
-        for tier, env, message in (("all", {"CASSINI_IOS18": "yes"}, "none of smoke, full and 0"),
-                                   ("ios18", {"CASSINI_IOS18": "0"}, "nothing to run"),
-                                   ("all", {"CASSINI_IOS18": "smoke", "CASSINI_IOS18_RUNTIME": "eighteen"}, "neither"),
+        for tier, env, message in (("all", {"ZIRMETO_IOS18": "yes"}, "none of smoke, full and 0"),
+                                   ("ios18", {"ZIRMETO_IOS18": "0"}, "nothing to run"),
+                                   ("all", {"ZIRMETO_IOS18": "smoke", "ZIRMETO_IOS18_RUNTIME": "eighteen"}, "neither"),
                                    # An identifier without a version must not fall back to the default runtime.
-                                   ("ios18", {"CASSINI_IOS18_RUNTIME": "com.apple.CoreSimulator.SimRuntime.iOS-"},
-                                    "CASSINI_IOS18_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS- is neither")):
+                                   ("ios18", {"ZIRMETO_IOS18_RUNTIME": "com.apple.CoreSimulator.SimRuntime.iOS-"},
+                                    "ZIRMETO_IOS18_RUNTIME=com.apple.CoreSimulator.SimRuntime.iOS- is neither")):
             with self.subTest(tier=tier, env=env):
                 result = h.run(tier, **env)
                 self.assertEqual(result.returncode, 2)
@@ -1307,10 +1307,10 @@ class Ios18LegTests(unittest.TestCase):
         # As on iOS 18.2: a test crashes the host, xcodebuild relaunches it, and the last "Executed" line covers only
         # the relaunch. The crashed test has no "failed (" line, only its entry in "Failing tests:".
         h = Harness(self)
-        case = "Test Case '-[CassiniTests.T test{}]' {} (0.001 seconds)."
+        case = "Test Case '-[ZirmetoTests.T test{}]' {} (0.001 seconds)."
         (h.root / "hosted.log").write_text("\n".join([
             case.format("A", "passed"), case.format("B", "skipped"), case.format("C", "failed"),
-            "Test Case '-[CassiniTests.T testD]' started.",
+            "Test Case '-[ZirmetoTests.T testD]' started.",
             "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches.",
             case.format("E", "passed"),
             "\t Executed 1 test, with 0 failures (0 unexpected) in 0.002 (0.003) seconds",
@@ -1329,7 +1329,7 @@ class Ios18LegTests(unittest.TestCase):
         h = Harness(self)
         listed = [line.split("#")[0].strip() for line in (ROOT / "scripts/ios18-smoke-tests.txt").read_text().splitlines()]
         listed = [line for line in listed if line]
-        code = (f'ui_tests {str(ROOT)!r}/CassiniUITests/*.swift')
+        code = (f'ui_tests {str(ROOT)!r}/ZirmetoUITests/*.swift')
         known = set(h.shell(["ui_tests"], code).stdout.split())
         self.assertFalse([t for t in listed if t not in known], "every line names a UI test")
         self.assertEqual(len(listed), len(set(listed)))

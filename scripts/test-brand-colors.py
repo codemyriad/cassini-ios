@@ -45,7 +45,7 @@ class BrandGenerationTests(unittest.TestCase):
         for name in ('sidebar', 'sidebar-mac', 'field', 'field-line'):
             self.assertIn('case ' + brand.role_name(name) + ' = "' + name + '"', output)
         self.assertIn('static let cardRest = Color(light: rgba(0xFAFAFBFF)', output)
-        self.assertIn('static let recordingButtonWash = CassiniTokens.color(.ink, forcedDark: true).opacity(0.1)', output)
+        self.assertIn('static let recordingButtonWash = ZirmetoTokens.color(.ink, forcedDark: true).opacity(0.1)', output)
 
     def test_derived_drift_and_provisional_marks_fail_closed(self):
         original = json.loads((ROOT / brand.TOKEN).read_text())
@@ -119,7 +119,7 @@ class BrandGenerationTests(unittest.TestCase):
         brand.check_generated(self.root)
         generated = self.root / brand.OUTPUT
         generated.write_bytes(generated.read_bytes().replace(b"0x093351FF", b"0x000000FF"))
-        with self.assertRaisesRegex(ValueError, "generated drift: CassiniShared/CassiniTokens.swift"):
+        with self.assertRaisesRegex(ValueError, "generated drift: ZirmetoShared/ZirmetoTokens.swift"):
             brand.check_generated(self.root)
 
     def test_application_cannot_silently_activate_preview_or_change_baseline(self):
@@ -148,8 +148,8 @@ class BrandGenerationTests(unittest.TestCase):
         text = outputs[brand.OUTPUT].decode()
         self.assertNotIn("compatibilityWhite", text)
         self.assertNotIn("Color.white", text)
-        self.assertIn("static let recordingBackground = CassiniTokens.color(.ground, forcedDark: true)", text)
-        self.assertIn("static let recordingSecondary = CassiniTokens.color(.ink2, forcedDark: true)", text)
+        self.assertIn("static let recordingBackground = ZirmetoTokens.color(.ground, forcedDark: true)", text)
+        self.assertIn("static let recordingSecondary = ZirmetoTokens.color(.ink2, forcedDark: true)", text)
         self.assertIn("static let speakerTints: [Color] = [speaker1, speaker2, speaker3, speaker4, speaker5, speaker6]", text)
         sheet = json.loads((self.root / brand.TOKEN).read_text())
         asset = json.loads(outputs[brand.ASSET])
@@ -165,7 +165,7 @@ class BrandGenerationTests(unittest.TestCase):
             brand.check_generated(self.root)
 
     def test_new_colour_asset_requires_generator_ownership(self):
-        path = self.root / "Cassini/Resources/New.colorset/Contents.json"
+        path = self.root / "Zirmeto/Resources/New.colorset/Contents.json"
         path.parent.mkdir(parents=True); path.write_text('{}')
         with self.assertRaisesRegex(ValueError, 'colour asset outside generated outputs'):
             brand.check_literals(self.root)
@@ -199,9 +199,9 @@ class BrandGenerationTests(unittest.TestCase):
                         'secondarySystemFill', 'tertiarySystemGroupedBackground', 'quaternarySystemFill',
                         'quaternaryLabel', 'separator', 'opaqueSeparator', 'placeholderText', 'link')),
                     'let link = "https://example.test"; let tint = Color.red',
-                    'let link = "cassini://example"; let tint: Color = .blue',
+                    'let link = "zirmeto://example"; let tint: Color = .blue',
                     '#colorLiteral(red: 1, green: 0, blue: 0, alpha: 1)', 'let rgb = 0xFFEEDD', 'let hex = "#abcdef"')
-        target = self.root / 'Cassini/NewView.swift'; target.parent.mkdir()
+        target = self.root / 'Zirmeto/NewView.swift'; target.parent.mkdir()
         for example in examples:
             with self.subTest(example=example):
                 target.write_text(example)
@@ -224,7 +224,7 @@ let action: OpenURLAction.Result = .systemAction
         brand.check_literals(self.root)
 
     def test_comment_handling_preserves_swift_strings_and_literal_line_numbers(self):
-        target = self.root / 'Cassini/NewView.swift'; target.parent.mkdir()
+        target = self.root / 'Zirmeto/NewView.swift'; target.parent.mkdir()
         for literal in ('"https://example.test"', '#"https://example.test"#',
                         '"""A quote " and https://example.test\ninside a multiline string"""',
                         '##"https://example.test/\\##"quoted"##'):
@@ -236,7 +236,7 @@ let action: OpenURLAction.Result = .systemAction
                     brand.check_literals(self.root)
 
     def test_case_words_in_strings_and_where_conditions_cannot_hide_colours(self):
-        target = self.root / 'Cassini/NewView.swift'; target.parent.mkdir()
+        target = self.root / 'Zirmeto/NewView.swift'; target.parent.mkdir()
         for example in ('let description = "case"; let tint = Color.red; let count: Int = 0',
                         'let description = #"case"#; let tint = UIColor.systemFill; let count: Int = 0',
                         'Text("case").foregroundStyle(.red); let count: Int = 0',

@@ -7,9 +7,9 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = Path('Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges')
-OUTPUT = Path('Cassini/Resources/Strings/MeetingPhase1.xcstrings')
-LOOKUP = Path('Cassini/Strings/MeetingPhase1Copy.swift')
+SOURCE = Path('Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges')
+OUTPUT = Path('Zirmeto/Resources/Strings/MeetingPhase1.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/MeetingPhase1Copy.swift')
 STRINGS_PIN = Path('contracts/shared-strings/UPSTREAM.json')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 ENTRIES = {

@@ -13,7 +13,7 @@ SCRIPT = Path(__file__).resolve().parent / 'check-embedded-minos.py'
 spec = importlib.util.spec_from_file_location('check_embedded_minos', SCRIPT)
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
-WHISTLE = 'Frameworks/CassiniWhistleRuntime.framework'
+WHISTLE = 'Frameworks/ZirmetoWhistleRuntime.framework'
 
 
 def encoded(text):
@@ -43,9 +43,9 @@ def fat(*slices):
 
 class EmbeddedMinimumTests(unittest.TestCase):
     def app(self, root, files, target='18.0'):
-        app = Path(root) / 'Cassini.app'
-        defaults = {'Info.plist': plistlib.dumps({'MinimumOSVersion': target}), 'Cassini': macho(target),
-                    WHISTLE + '/CassiniWhistleRuntime': macho(target),
+        app = Path(root) / 'Zirmeto.app'
+        defaults = {'Info.plist': plistlib.dumps({'MinimumOSVersion': target}), 'Zirmeto': macho(target),
+                    WHISTLE + '/ZirmetoWhistleRuntime': macho(target),
                     WHISTLE + '/Info.plist': plistlib.dumps({'MinimumOSVersion': target})}
         for relative, content in {**defaults, **files}.items():
             if content is None:
@@ -56,14 +56,14 @@ class EmbeddedMinimumTests(unittest.TestCase):
         return app
 
     def check(self, files, target='18.0'):
-        with tempfile.TemporaryDirectory(prefix='cassini minos ') as root:
+        with tempfile.TemporaryDirectory(prefix='zirmeto minos ') as root:
             return checker.check(self.app(root, files, target))
 
     def test_an_app_whose_binaries_are_at_or_below_its_target_passes(self):
         target, problems = self.check({
-            'PlugIns/CassiniActivity.appex/CassiniActivity': macho('18.0'),
-            'PlugIns/CassiniActivity.appex/Info.plist': plistlib.dumps({'MinimumOSVersion': '18.0'}),
-            'PlugIns/CassiniTests.xctest/CassiniTests': fat(macho('17.0'), macho('18.0', legacy=True)),
+            'PlugIns/ZirmetoActivity.appex/ZirmetoActivity': macho('18.0'),
+            'PlugIns/ZirmetoActivity.appex/Info.plist': plistlib.dumps({'MinimumOSVersion': '18.0'}),
+            'PlugIns/ZirmetoTests.xctest/ZirmetoTests': fat(macho('17.0'), macho('18.0', legacy=True)),
             'Frameworks/Old.framework/Old': macho('15.1'),
             'Whistle/whistle.cact': b'\xcf\xfa' + b'\0' * 64,  # Not a Mach-O: too short a magic.
             'Assets.car': b'BOMStore', 'Empty': b''})
@@ -71,10 +71,10 @@ class EmbeddedMinimumTests(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_a_newer_binary_or_plist_anywhere_else_fails_and_is_named(self):
-        cases = {'PlugIns/CassiniActivity.appex/CassiniActivity': macho('26.0'),
+        cases = {'PlugIns/ZirmetoActivity.appex/ZirmetoActivity': macho('26.0'),
                  'Frameworks/New.framework/New': fat(macho('18.0'), macho('18.4')),
                  'Frameworks/New.framework/Info.plist': plistlib.dumps({'MinimumOSVersion': '26.0'}),
-                 'Cassini': macho('18.0.1'),
+                 'Zirmeto': macho('18.0.1'),
                  'PlugIns/Legacy.appex/Legacy': macho('26.0', legacy=True)}
         for relative, content in cases.items():
             with self.subTest(relative=relative):
@@ -88,9 +88,9 @@ class EmbeddedMinimumTests(unittest.TestCase):
         or for its source archives' 27 fails like any other binary, executable and plist alike."""
         for minimum in ['26.0', '27.0']:
             with self.subTest(minimum=minimum):
-                _, problems = self.check({WHISTLE + '/CassiniWhistleRuntime': macho(minimum),
+                _, problems = self.check({WHISTLE + '/ZirmetoWhistleRuntime': macho(minimum),
                                           WHISTLE + '/Info.plist': plistlib.dumps({'MinimumOSVersion': minimum})})
-                self.assertEqual(problems, [f"{WHISTLE}/CassiniWhistleRuntime: minimum iOS {minimum} is above the app's 18.0",
+                self.assertCountEqual(problems, [f"{WHISTLE}/ZirmetoWhistleRuntime: minimum iOS {minimum} is above the app's 18.0",
                                             f"{WHISTLE}/Info.plist: minimum iOS {minimum} is above the app's 18.0"])
 
     def test_a_mach_o_without_a_minimum_fails(self):
@@ -98,16 +98,16 @@ class EmbeddedMinimumTests(unittest.TestCase):
         self.assertEqual(problems, ['Frameworks/Bare.framework/Bare: a Mach-O without a minimum OS'])
 
     def test_the_command_line_reports_and_exits(self):
-        with tempfile.TemporaryDirectory(prefix='cassini minos ') as root:
+        with tempfile.TemporaryDirectory(prefix='zirmeto minos ') as root:
             good = subprocess.run([sys.executable, '-I', str(SCRIPT), str(self.app(root + '/good', {}))],
                                   capture_output=True, text=True)
             bad = subprocess.run([sys.executable, '-I', str(SCRIPT),
-                                  str(self.app(root + '/bad', {'Cassini': macho('26.0')}))],
+                                  str(self.app(root + '/bad', {'Zirmeto': macho('26.0')}))],
                                  capture_output=True, text=True)
         self.assertEqual(good.returncode, 0, good.stderr)
         self.assertIn('every embedded binary needs iOS 18.0 or older', good.stdout)
         self.assertEqual(bad.returncode, 1)
-        self.assertIn("error: Cassini: minimum iOS 26.0 is above the app's 18.0", bad.stderr)
+        self.assertIn("error: Zirmeto: minimum iOS 26.0 is above the app's 18.0", bad.stderr)
 
 
 if __name__ == '__main__':

@@ -9,8 +9,8 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 STRINGS_PIN = Path('contracts/semantic-search-strings/UPSTREAM.json')
 SOURCE = Path('contracts/semantic-search-strings/strings.json')
-OUTPUT = Path('Cassini/Resources/Strings/SemanticSearch.xcstrings')
-LOOKUP = Path('Cassini/Strings/SemanticSearchCopy.swift')
+OUTPUT = Path('Zirmeto/Resources/Strings/SemanticSearch.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/SemanticSearchCopy.swift')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 PROPERTIES = {
     'models.semanticSearch.name': 'name',
@@ -66,7 +66,7 @@ def outputs(root=ROOT):
     lines = [
         f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// Shared Semantic Search model copy, resolved using the current app language.',
         'enum SemanticSearchCopy {',

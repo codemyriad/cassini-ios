@@ -1,9 +1,9 @@
-# Cassini for iOS
+# Zirmeto for iOS
 
-Cassini records audio and makes the transcript on your iPhone or iPad. It labels the speakers and can remember the
+Zirmeto records audio and makes the transcript on your iPhone or iPad. It labels the speakers and can remember the
 voices of the people you name. Search, playback and export all work on the device, with no account and no server.
 
-This is the iOS port of [Cassini for Android](https://github.com/codemyriad/cassini-android/tree/rebuild) (branch
+This is the iOS port of [Zirmeto for Android](https://github.com/codemyriad/cassini-android/tree/rebuild) (branch
 `rebuild`). It ports Android's behaviour and keeps Android's tests: each ported test is marked `// ports:
 <AndroidTest>#<name>`. Where the two apps disagree, Android's behaviour wins, unless the difference is an iOS-only
 extra or a platform constraint. [Differences from Android](#differences-from-android) lists what remains different and
@@ -39,9 +39,9 @@ On iPad the Library stays beside the note, in landscape and in portrait:
 
 ## Privacy
 
-Speech recognition and speaker analysis run on the device. Cassini does not upload audio, transcripts or
+Speech recognition and speaker analysis run on the device. Zirmeto does not upload audio, transcripts or
 voiceprints. It has no accounts, no analytics and no advertising. The network is used only to download models, and
-only after you agree: Parakeet Ultra and every other model only from Cassini's model host, `dist.gocassini.com`,
+only after you agree: Parakeet Ultra and every other model only from Zirmeto's model host, `dist.gocassini.com`,
 through its manifest (D4, D53.1), and, on iOS 26 or later on a device that uses Apple Speech, Apple's speech model
 for your language.
 Voiceprints
@@ -68,7 +68,7 @@ brew install xcodegen
 xcodegen generate
 ```
 
-Open `Cassini.xcodeproj`, select the **Cassini** scheme, and run it on an iPhone or iPad simulator or device. For a
+Open `Zirmeto.xcodeproj`, select the **Zirmeto** scheme, and run it on an iPhone or iPad simulator or device. For a
 device, choose your development team under Signing & Capabilities. No API keys or backend are needed. The pinned Swift
 packages are Zstandard (it unpacks the compressed speaker model) and swift-opus (libopus), and `Package.resolved`
 records their exact revisions.
@@ -84,16 +84,16 @@ records their exact revisions.
 - **Safe capture.** Audio is captured as 48 kHz PCM (CAF), which survives a crash, and compressed to M4A at Stop. If
   compression fails, the original stays playable. The recording stops and saves before storage runs out, with a
   warning about 15 minutes before. At launch, recordings that were interrupted are repaired and listed as recovered.
-- **Import** Opus/Ogg (`.opus`, `.ogg`), MP3, M4A, WAV and native FLAC from Files (several files at once) or with "Open in Cassini"
+- **Import** Opus/Ogg (`.opus`, `.ogg`), MP3, M4A, WAV and native FLAC from Files (several files at once) or with "Open in Zirmeto"
   from another app, using the pinned shared decided-format contract. Ogg inputs require Opus headers; FLAC requires
-  a native stream and complete audio frames. A file already in the Library is not added twice. A Cassini document’s verified transcripts are imported
+  a native stream and complete audio frames. A file already in the Library is not added twice. A Zirmeto document’s verified transcripts are imported
   with it. Imports show an `Importing…` card; failures keep a `Needs attention` card with retry/dismiss controls.
 - **Transcribe on the device** with the bundled Whistle model at once, or with Parakeet Ultra after a one-time download
-  of about 531 MB (Ultra, its speech detector and the speaker models, from Cassini's model host) on devices with
-  4 GB of memory or more (those that report at least 3.25 GiB). By default, Cassini precomputes transcription while
+  of about 531 MB (Ultra, its speech detector and the speaker models, from Zirmeto's model host) on devices with
+  4 GB of memory or more (those that report at least 3.25 GiB). By default, Zirmeto precomputes transcription while
   recording (D111) so the transcript finishes shortly after Stop; you can also transcribe after Stop or on demand. A Parakeet run that cannot get the memory it needs or
   cannot load its model before it has saved any progress is run again with Whistle, for that note only; one that
-  has saved progress or speaker names fails and keeps them. On iOS 26 or later, where neither Whistle nor a verified Parakeet can run, Cassini uses Apple's
+  has saved progress or speaker names fails and keeps them. On iOS 26 or later, where neither Whistle nor a verified Parakeet can run, Zirmeto uses Apple's
   `SpeechAnalyzer` after a model download for the speech language you choose; iOS 18 has no Apple speech, so a device
   that can run neither engine cannot transcribe there ([iOS 18](docs/ios18.md)). The queue is durable: jobs run one at a
   time and survive a relaunch. Progress is saved every 30 seconds of audio (and Whistle precompute checkpoints every 10 seconds), so "Stop and keep progress", iOS taking the
@@ -106,7 +106,7 @@ records their exact revisions.
   merge them before the job is done, and a saved voice is suggested in the draft ("Is this Luca?"). Afterwards you
   can name a speaker across all their passages, play a sample of their voice, merge two speakers, or reassign a
   passage.
-- **Saved voices.** Cassini can remember a named voice, suggest it in later notes ("Is this Sam Rivera?"), and keep
+- **Saved voices.** Zirmeto can remember a named voice, suggest it in later notes ("Is this Sam Rivera?"), and keep
   names over a Transcribe again. A one-time prompt over a multi-speaker meeting lets you choose whether to remember
   people you name (default on); automatic naming is optional and off by default. You can add a voice with guided
   four-second enrollment, rename or forget a saved voice, forget everyone, or erase all voice data.
@@ -119,10 +119,10 @@ records their exact revisions.
 - **Edit and versions.** You can edit a passage's text; its word timing is dropped, but its place in the audio is
   kept. Every transcription, merge and run of edits keeps the transcript from before it as a version you can go back
   to.
-- **Export** a portable Cassini `.opus` document or localized Markdown as primary choices, or Plain text, SRT or WebVTT
+- **Export** a portable Zirmeto `.opus` document or localized Markdown as primary choices, or Plain text, SRT or WebVTT
   subtitles under More formats (or a copy of the original audio when a meeting has no finished transcript). The Library
   also supports exporting selected meetings or the whole live Library as a ZIP archive, and importing ZIP archives
-  alongside audio/Cassini files ([bulk transfer](docs/bulk-transfer.md)). The portable `.opus` document keeps the
+  alongside audio/Zirmeto files ([bulk transfer](docs/bulk-transfer.md)). The portable `.opus` document keeps the
   source's verified transcripts, its private `x` data and its audio packets, adds the note's versions and speaker
   names, and records how each transcript was made. A stale or unverified source with nothing new on the device is shared
   as it is, without a renamed title; one transcribed again keeps only the new versions, beside the source's private data
@@ -134,7 +134,7 @@ records their exact revisions.
   meeting and saved-voice backup switches and ZIP export), on-device model status with Download and Cancel, library
   totals, licences, and About › Report a problem (D110).
 - **Six languages:** English, Italian, French, Spanish, and Brazilian and European Portuguese (D50).
-  - Cassini follows the system's language. A regional variant reads as its language (fr-CA as French), and a bare
+  - Zirmeto follows the system's language. A regional variant reads as its language (fr-CA as French), and a bare
     `pt` as Brazilian Portuguese. pt-PT and the other Portuguese regions read as European Portuguese, and any other
     language as English.
   - Light and dark appearance, Dynamic Type up to the largest accessibility sizes, VoiceOver, and a split view on iPad
@@ -149,7 +149,7 @@ TestFlight still need.
   language. The simulator screenshots and tests use fake transcription, so they say nothing about accuracy.
 - The speaker pipeline's memory needs (Ultra and Sortformer loaded together) have been measured on the simulator only.
   Review automatically named speakers.
-- iOS 26 grants continued background processing only to a drain that starts while Cassini is on the screen. Otherwise,
+- iOS 26 grants continued background processing only to a drain that starts while Zirmeto is on the screen. Otherwise,
   and always on iOS 18, transcription gets the short background time iOS allows. When iOS ends that time, the job
   pauses with its progress kept, and resumes when you continue.
 - Opus playback supports standard mono and stereo files (channel mapping 0). For other files the transcript stays
@@ -158,7 +158,7 @@ TestFlight still need.
   download, so the download screen and Settings use an estimate there.
 - The build carries what App Store Connect asks for: privacy manifests for the app and the Live Activity extension,
   `ITSAppUsesNonExemptEncryption` set to false, and the increased-memory-limit entitlement. The App Privacy answers
-  are "Data Not Collected" with no tracking. The privacy policy is published at https://cassini.talk/privacy/ios/
+  are "Data Not Collected" with no tracking. The privacy policy is published at https://zirmeto.talk/privacy/ios/
   from `Privacy.txt` ([distribution](docs/distribution.md#app-store-connect-answers)).
 - A real device is still needed to validate recognition, model downloads, long background capture and transcription,
   Bluetooth routes, the Live Activity and thermal behaviour. [Validation](docs/validation.md) has the checklist.
@@ -214,14 +214,14 @@ TestFlight still need.
   page with independent meeting and saved-voice switches (both default on), separate explanations of iCloud, computer
   backups and ZIP copies, and Backup's ZIP export (excluding live and interrupted captures). Unlike Android's phone-only
   state, iOS never claims “The audio never leaves it.”, because `NSURLIsExcludedFromBackupKey` is backup guidance and
-  Quick Start device migration may still copy local app storage; Cassini also cannot inspect whether iCloud Backup has
+  Quick Start device migration may still copy local app storage; Zirmeto also cannot inspect whether iCloud Backup has
   run. The once-only backup notice floats above Record only after a saved recording or import (yielding to Undo).
   Downloaded models are always excluded from backups; directory exclusion covers all descendants and is reapplied at
   startup.
 - **ZIP transfers (D96) and single-meeting export (D99 / PARITY §2).** The Library import picker accepts multiple
-  audio/Cassini files and ZIP archives, and Edit exports selected notes or the whole live Library as ZIP (excluding
+  audio/Zirmeto files and ZIP archives, and Edit exports selected notes or the whole live Library as ZIP (excluding
   private voiceprints and guided samples; see [bulk transfer](docs/bulk-transfer.md)). Single-meeting export offers
-  Cassini file and Markdown as primary choices, with Plain text, SRT and WebVTT under More formats (meetings without a
+  Zirmeto file and Markdown as primary choices, with Plain text, SRT and WebVTT under More formats (meetings without a
   finished transcript hide text choices and share original audio; JSON is retained only as an internal writer, absent
   from the sheet). Phase 2 TXT/SRT/VTT derivatives use speaker-turn blocks, seven-second subtitle segments and monotonic
   non-overlapping cues (local regression coverage pending shared goldens; the shared Markdown golden matches byte for
@@ -266,7 +266,7 @@ TestFlight still need.
   with Android's tests, behind an `HTTPTransport` port over a data-task `URLSession` that never follows a redirect
   itself, and one shared installer downloads Ultra, its speech detector and the speaker models with consent. Sizes
   follow the shared rule of the format vectors ("444 MB"), where Android still rounds to tens.
-- **Storage model.** A note is a `note.json` beside its audio. The portable Cassini document is sealed only at export,
+- **Storage model.** A note is a `note.json` beside its audio. The portable Zirmeto document is sealed only at export,
   with the run's provenance under Android's keys. Each variant carries the language of the run that made its words
   (D53.2): `und` for Parakeet, as Android writes, the locale that ran for Apple Speech, never the Settings language.
   Words that no speaker step told apart are one speaker with an id new to the run (`<run prefix>1`, Android's
@@ -285,13 +285,13 @@ TestFlight still need.
   Date filters apply only after typing a query. Local transcription
   jobs expose a time-left interval, so Library pills and VoiceOver share the catalog’s no-ETA fallback rather than
   inventing a scalar estimate. Saved voices keep one sample per note instead of a running mean.
-- **Transcript rendering (D84).** The pure `CassiniNotebook.TurnModel` ports the gocassini viewer pipeline at
+- **Transcript rendering (D84).** The pure `ZirmetoNotebook.TurnModel` ports the gocassini viewer pipeline at
   `1111155cb0017b47c072a8662c54f28ad7c44223`: readable grouping, display-only timing repair, continuity-based
   turn reconstruction, inline interjections, competing-speaker labels and continuation headers. The sealed note,
   live draft, reader, Library previews, search excerpts and text/Markdown export use that projection. Canonical words and
   timestamps stay unchanged; playback and editing keep the original word indices even when reading order differs.
-  The six shared vectors in `CassiniNotebookTests/Resources/interjections` are copied unchanged from coordination
-  and checked with `swift test --filter CassiniNotebookTests` (no simulator or e2e). This viewer contract supersedes
+  The six shared vectors in `ZirmetoNotebookTests/Resources/interjections` are copied unchanged from coordination
+  and checked with `swift test --filter ZirmetoNotebookTests` (no simulator or e2e). This viewer contract supersedes
   the older per-app paragraph rules, including iOS's former 200/120-word paragraph limits. SRT/VTT retain their
   subtitle cue rules; portable `.opus`/JSON exports retain canonical word order.
 - **Recording.** iOS captures PCM CAF and compresses it to M4A, so there is no 1 GiB AAC limit, and the storage floor
@@ -309,9 +309,9 @@ TestFlight still need.
   time on iOS 18, which has no continued processing. When iOS takes the time back, the queue is held and "Paused by
   iOS" is shown. The stepper reads Words, then Speakers & matching.
 - **iOS 18** (a platform constraint; [iOS 18](docs/ios18.md)). No Apple Speech and no continued processing: a
-  transcription or a standalone model download that is still running about 30 s after Cassini leaves the screen stops
+  transcription or a standalone model download that is still running about 30 s after Zirmeto leaves the screen stops
   (the job pauses with its checkpoint, the download keeps its bytes), where Android keeps both running. The paused
-  transcription resumes from its checkpoint when Cassini comes back to the screen (a proposal; Android's system pause
+  transcription resumes from its checkpoint when Zirmeto comes back to the screen (a proposal; Android's system pause
   waits for Resume); the download needs Try again. Whistle also needs Armv8.1 atomics and Armv8.3 RCpc, so the A10 iPad (7th generation) gets no
   Whistle; with 3 GB it gets no engine at all. The Whistle binary is built for iOS 27 and linked at 18.0
   under the D75.2 exception as extended, which rests on the iOS 18.2 simulator evidence in
@@ -323,7 +323,7 @@ TestFlight still need.
   speakers and your library.
 - **Platform.** The app language is set in the Settings app. iOS has no system Back, so the back button carries the
   title of the screen below. The iPad has a split view. Rename is a sheet. Notifications are silent results with
-  hidden-preview text. The W1 preview reads the pinned Cassini palette (cool neutral grounds, navy light accent, and a blue/magenta/cyan/orange/violet/slate speaker cycle) with system
+  hidden-preview text. The W1 preview reads the pinned Zirmeto palette (cool neutral grounds, navy light accent, and a blue/magenta/cyan/orange/violet/slate speaker cycle) with system
   sans fonts and Dynamic Type; contrast is checked by tests. Content width is
   capped at Android's 560 pt. The App Store build declares its privacy manifests, export compliance and memory
   entitlement.
@@ -332,7 +332,7 @@ TestFlight still need.
 
 ```sh
 scripts/test.sh fast     # the string catalog check (scripts/check-strings.sh), then the Swift package tests
-scripts/test.sh app      # build for testing, then the hosted unit tests (CassiniTests)
+scripts/test.sh app      # build for testing, then the hosted unit tests (ZirmetoTests)
 scripts/test.sh ui       # build for testing, then the UI tests, sharded across simulator clones
 scripts/test.sh all      # all of the above (the package tests run beside the build); prints the time of each step
 scripts/test.sh changed  # only what the changes since origin/main touch (or since a base: changed <ref>)
@@ -346,15 +346,15 @@ The script builds once into `DerivedData.noindex` and runs the tests from that b
 (`ts-<worktree>-iphone-N`, plus an iPad for the `testIPad*` tests), keeps the iPhone clones booted for the next run,
 and splits the UI tests across up to three clones, fewer when memory is short. The shards are balanced by each test's
 measured time, averaged with the time stored before. Arguments after the tier go to xcodebuild, so `scripts/test.sh ui
--only-testing:CassiniUITests/NoteScreenTests` runs one class, still sharded. The header of `scripts/test.sh` lists its
-environment variables. `scripts/test-remote.sh [tier]` runs the same tier on the Mac named by `CASSINI_MAC`, or here
+-only-testing:ZirmetoUITests/NoteScreenTests` runs one class, still sharded. The header of `scripts/test.sh` lists its
+environment variables. `scripts/test-remote.sh [tier]` runs the same tier on the Mac named by `ZIRMETO_MAC`, or here
 when that is unset.
 
 UI helper deadlines only bound hangs: menu taps require settled snapshots, Library navigation waits for loaded data
 and UIKit presentation in an active scene before one tap, and text replacement waits for a cleared field and one edit.
 A late destination or edit never triggers another input solely because a short deadline expired.
 
-`CASSINI_RUNTIME=18 scripts/test.sh app` (or `ui`) runs on the newest installed iOS 18 simulator runtime instead of
+`ZIRMETO_RUNTIME=18 scripts/test.sh app` (or `ui`) runs on the newest installed iOS 18 simulator runtime instead of
 the newest runtime; a version such as `18.2` or a runtime identifier also works. A run fails when no runtime matches,
 or when the runtime cannot run the device types: below iOS 26 they default to iPhone 16 and iPad Pro 13-inch (M4).
 That leg keeps its own clones (`ts-<worktree>-iphone18-N`), logs (`DerivedData/test-logs-ios18`) and UI timing table,
@@ -362,14 +362,14 @@ so it neither reuses nor disturbs the default leg, and it posts no commit status
 
 ### The iOS 18 leg
 
-`CASSINI_IOS18=smoke` adds an iOS 18 leg to `scripts/test.sh all`. It starts once the default runtime's tiers pass.
+`ZIRMETO_IOS18=smoke` adds an iOS 18 leg to `scripts/test.sh all`. It starts once the default runtime's tiers pass.
 The worktree's clones are shut down first, and the same build then runs on the iOS 18 runtime: the hosted tests,
 which load Whistle and ONNX Runtime for real, then the UI tests in `scripts/ios18-smoke-tests.txt` on one iPhone 16.
-The list plans about five and a half minutes (332 s) by `scripts/ui-test-durations.tsv`. `CASSINI_IOS18=full` runs
+The list plans about five and a half minutes (332 s) by `scripts/ui-test-durations.tsv`. `ZIRMETO_IOS18=full` runs
 every UI test and the `testIPad*` tests on an iPad Pro 13-inch (M4) instead. Once the leg is on by default, a branch
-that changes views (`Cassini/Features` or `Cassini/Design` since it left origin/main) gets the full leg, and every
-other branch the smoke run; `CASSINI_IOS18=smoke` or `full` overrides that choice.
-`scripts/test.sh ios18` builds and runs only the leg. The leg is `CASSINI_RUNTIME=18 scripts/test.sh prebuilt`, which
+that changes views (`Zirmeto/Features` or `Zirmeto/Design` since it left origin/main) gets the full leg, and every
+other branch the smoke run; `ZIRMETO_IOS18=smoke` or `full` overrides that choice.
+`scripts/test.sh ios18` builds and runs only the leg. The leg is `ZIRMETO_RUNTIME=18 scripts/test.sh prebuilt`, which
 tests the last build without building, so its clones, logs and timing table are those described above. The commit
 status names what the leg ran and how, for example `passed in 24 min: iPhone 72/72, iPad 8/8; iOS 18.2 smoke: hosted
 76/76 (6 skipped), iPhone 16/16`.
@@ -377,12 +377,12 @@ status names what the leg ran and how, for example `passed in 24 min: iPhone 72/
 The iOS 18 test runtime is iOS 18.2 (22C150): Apple no longer offers 18.6 for download, and the app's floor is 18.0.
 The leg is on by default (`ios18_default=smoke` in `scripts/test.sh`), so every Mac that runs `all` needs the iOS 18
 runtime (install steps below). A Mac without it fails the run and its status before anything is built; the leg is never
-skipped. With `ios18_default=off` an `all` run has no leg and its status says nothing about iOS 18. `CASSINI_IOS18=0` turns the leg off and posts no status, the same way `CASSINI_UI_IPAD=0` does.
-`CASSINI_IOS18_RUNTIME=26` runs the whole leg on the installed iOS 26.0 runtime, to try it without iOS 18. There
+skipped. With `ios18_default=off` an `all` run has no leg and its status says nothing about iOS 18. `ZIRMETO_IOS18=0` turns the leg off and posts no status, the same way `ZIRMETO_UI_IPAD=0` does.
+`ZIRMETO_IOS18_RUNTIME=26` runs the whole leg on the installed iOS 26.0 runtime, to try it without iOS 18. There
 every UI test is given the iOS 18 facts (below), so the iOS 18 side of each test runs, and the run posts no status.
 In tests,
-`DeviceUnderTest` (in `CassiniUITests`) reads which platform the device has, so the same test checks the iOS 18 screens
-on 18 and the iOS 26 screens on 26 and 27. With `TEST_RUNNER_CASSINI_IOS18_FACTS=1`, every launch gets
+`DeviceUnderTest` (in `ZirmetoUITests`) reads which platform the device has, so the same test checks the iOS 18 screens
+on 18 and the iOS 26 screens on 26 and 27. With `TEST_RUNNER_ZIRMETO_IOS18_FACTS=1`, every launch gets
 `--ios18-platform` and those expectations follow, which runs the iOS 18 side on the current simulators.
 
 Where a test needs a recognizer that runs and the system has no Apple speech, it launches the bundled Whistle
@@ -390,7 +390,7 @@ device of a 3 GB phone (`DeviceUnderTest.workingSpeech`, `--d78`); where it need
 Parakeet device (`DeviceUnderTest.downloadedSpeech`, `--parakeet`). With Apple speech both add nothing, so the iOS 26
 and 27 runs launch with the same arguments as before. The statuses seed's paused job carries the recognizer of the
 device it is seeded on, so Resume queues it on the Whistle device too. Every UI test now follows the platform: with the
-iOS 18 facts, the smoke list passes on iOS 27, and the full leg (`CASSINI_IOS18=full`) passes on the iOS 26.0 runtime.
+iOS 18 facts, the smoke list passes on iOS 27, and the full leg (`ZIRMETO_IOS18=full`) passes on the iOS 26.0 runtime.
 On the real iOS 18.2 runtime (10 November 2026, at bc7bb8e) the full leg passed: hosted 98/98 (7 skipped), iPhone
 102/102, iPad 12/12. Earlier runs there had found the frame-budget regression (its cause, the turn model's per-word
 regex rejoin, was fixed on main by #81, which measures the keystroke in main-thread CPU: 7.64 ms on 18.2 against
@@ -409,7 +409,7 @@ inside it instead, which copies once:
 ```sh
 hdiutil attach -nobrowse -readonly /Volumes/DrMeyers2/sim-runtimes/iOS_18.2_Simulator_Runtime.dmg
 ls /Volumes/<mounted volume>/Restore/                  # one inner .dmg (092-09271-199.dmg for 22C150)
-/usr/bin/lockf -k -t 3600 ~/.cassini-heavy.lock \
+/usr/bin/lockf -k -t 3600 ~/.zirmeto-heavy.lock \
     xcrun simctl runtime add "/Volumes/<mounted volume>/Restore/<inner>.dmg"
 hdiutil detach "/Volumes/<mounted volume>"
 xcrun simctl list runtimes | grep 'iOS 18'           # iOS 18.2 (22C150) is listed
@@ -429,9 +429,9 @@ runtime coverage. Ordinary PRs run the iOS 18 smoke list plus all `Accessibility
 including their iPad tests, serially. Nightly, manual and `full-ci` PR runs retain the full iOS 18 leg. CI still runs on
 every main push; the simulator workflow does not repeat after each merge. Its job guard skips fork PRs; a server-side
 runner policy must also exclude PR-edited workflows, as described in that design. During the comparison period, the `drmeyers/test-all` status from
-`CASSINI_POST_STATUS=1 scripts/test.sh all` remains the coordinator's merge gate.
+`ZIRMETO_POST_STATUS=1 scripts/test.sh all` remains the coordinator's merge gate.
 
-`scripts/screenshots.sh` takes the screenshots above. It runs `CassiniUITests/ScreenshotTests` on its own iPhone 17
+`scripts/screenshots.sh` takes the screenshots above. It runs `ZirmetoUITests/ScreenshotTests` on its own iPhone 17
 and iPad Pro 13-inch (M5) clones, in light and dark, with the status bar pinned to 9:41. It then exports the named
 attachments from the result bundle and saves them, scaled down, under `docs/screenshots/`. `--locale it` (or `fr`,
 `es`, `pt-BR`, `pt-PT`) takes the same set in that language under `docs/screenshots/<locale>/`, which is not committed. `--device` and `--appearance` take a
@@ -454,8 +454,8 @@ The base is the merge base of that ref and the head worktree (`--head PATH` defa
 Use a new output folder outside the worktree; commit changes and remove untracked files first. It renders each source's English screenshot set (currently 31 iPhone and 5 iPad screens in light and dark, 72 images total) in light and dark,
 using each source's capture tests, renderer and one private simulator pair. Legacy bases without manifest tooling
 receive only the head renderer/helper, preserving their capture tests. New reading shots start paused,
-so no pressed skip-button tint leaks into a capture. Each render takes `~/.cassini-heavy.lock` itself
-(or `CASSINI_HEAVY_LOCK`); the wrapper removes only its temporary worktree and uniquely named clones.
+so no pressed skip-button tint leaks into a capture. Each render takes `~/.zirmeto-heavy.lock` itself
+(or `ZIRMETO_HEAVY_LOCK`); the wrapper removes only its temporary worktree and uniquely named clones.
 Output has `before/`, `after/`, per-side `shots.json`, capture/test logs (retained even on failure) and `render.json` with source SHAs and elapsed time.
 SIGHUP, SIGTERM and SIGINT stop the renderer; further signals are ignored until scoped cleanup finishes.
 `--output` disables lossy pngquant by default and records actual runtime/device, locale, seed, test and pixel size;
@@ -468,7 +468,7 @@ Before diffing it checks each screen has both appearances and probes the canvas 
 (recording intentionally uses a dark canvas in both). CI runs those regressions and the canonical self-test.
 This wrapper never accesses GitHub or publishes; the coordinator alone uploads images and replaces PR blocks.
 
-`Cassini/Resources/AppIcon.icon` is the Icon Composer app icon (Saturn from `CassiniShared/Brand/mark/saturn-nav.svg` on `#0D1015`).
+`Zirmeto/Resources/AppIcon.icon` is the Icon Composer app icon (Saturn from `ZirmetoShared/Brand/mark/saturn-nav.svg` on `#0D1015`).
 
 UI absence assertions wait for a completed screen or app decision, then inspect the same accessibility state immediately.
 Debug UI-test launches expose suggestion-completion, Settings-loaded and completed-scroll markers for this purpose.
@@ -485,7 +485,7 @@ UI-test word-tap checks read the last clamped seek target applied by the real au
 while the test-visible target stays fixed until another seek; the assertion has no playback-position time window.
 
 The iOS UI-test harness also supports `--draft-growing`: its fake waits for
-`cassini://ui-test/append-draft?count=K` before emitting K more synthetic sentences. Each permit advances the
+`zirmeto://ui-test/append-draft?count=K` before emitting K more synthetic sentences. Each permit advances the
 injected transcription clock past the result-publication interval; tests wait for those actual new words.
 Frozen fake reports advance virtual time too, so pace estimates do not depend on host scheduling. These Debug-only
 controls are iOS harness extras; ordinary launches and production timing are unchanged.
@@ -502,15 +502,15 @@ because Android's patch adds them only to JNI. The build is published as the rel
 (`sherpa-onnx-1.13.7-0c2ee3f-ios.2-no-tts.xcframework.zip`, and a mirror of csukuangfj's ONNX Runtime 1.27.1 static
 xcframework), which `Package.swift` links as two binary targets by URL and checksum. Android's pure decode rules
 (windows, quiet cuts, seam merge, word gate, speech feed, incremental 28 s windows) are ported with their tests to
-CassiniNotebook/Transcription, and `ParakeetTranscriber` (CassiniInference) drives them over CassiniSherpa's
+ZirmetoNotebook/Transcription, and `ParakeetTranscriber` (ZirmetoInference) drives them over ZirmetoSherpa's
 `ParakeetDecoder` and `SileroDetector`. The app uses Ultra when the device passes `SpeechCapability`, installed or not:
 a job, or the model download screen's Download, fetches Ultra and its speech detector with consent through the installer
 the speaker models share (`PinnedModels`). Apple's recognizer stays as the fallback, on iOS 26 or later, where
 neither Whistle nor a verified Ultra can run (`AppleSpeechWindows`); iOS 18 has no Apple recognizer. Speakers run on
-the same runtime: `CassiniSherpa` wraps Android's streaming Sortformer diarizer
+the same runtime: `ZirmetoSherpa` wraps Android's streaming Sortformer diarizer
 (`SortformerStream`, with save and restore of its state) and CAM++ extractor (`VoiceprintExtractor`); the streaming
 rules (`TurnHistory`, `SpeakerBudget`, `Diarization`, the voice-clip cache, `DraftNames` and draft stats) are in
-CassiniNotebook, and the job (`WindowSpeakers`, `LiveMatching`, `DraftNamesStore`) in CassiniEngine. Without the native
+ZirmetoNotebook, and the job (`WindowSpeakers`, `LiveMatching`, `DraftNamesStore`) in ZirmetoEngine. Without the native
 runtime there is no speaker step. The speech detector hears the recording through WebRTC's 100 Hz high-pass
 (`SpeechInputFilter`, decision D26.1), so a microphone's DC offset does not change what it finds; the recognizer and the
 speakers get the samples raw ([differences](docs/differences.md#speech-recognition)).
@@ -522,11 +522,11 @@ scripts/fetch-ci-models.py --dest .tools/models   # the pinned models from dist.
                                                   # layout (models/<id>/<source_sha256>/ with NOTICE.txt)
 scripts/fetch-ci-models.py --check-live           # the live manifest still lists every pin (two small GETs)
 scripts/sherpa-bench.sh               # simulator: Ultra decode vs Android's golden, memory and speed, and a real job
-                                      # vs iOS's golden (CASSINI_PARAKEET_RECORD=1 records it)
+                                      # vs iOS's golden (ZIRMETO_PARAKEET_RECORD=1 records it)
 scripts/speaker-smoke.sh              # simulator smoke: Sortformer streaming + save/restore and CAM++ on two FLEURS voices
 ```
 
-**Models from the model host (D4, D53.1).** Every model Cassini installs itself comes from `dist.gocassini.com` and
+**Models from the model host (D4, D53.1).** Every model Zirmeto installs itself comes from `dist.gocassini.com` and
 from nowhere else: `ModelCatalog` compiles in the four pins (Parakeet Ultra INT8, Silero VAD, Nemotron 3 Diarization
 INT8 with ONNX interface v2, CAM++), each as `(id, source_sha256)` with both SHA-256 values of every file. Before a
 download, `NetworkModelFetcher` reads the live `manifest.json` and requires the pinned row and every artifact entry
@@ -536,7 +536,7 @@ failed status, and the next install reads the manifest again). Each file is its 
 Zstandard object, resumed with Range and If-Range (the entity tag is the quoted compressed SHA-256; a `200` restarts
 from zero whatever its tag, and a `206` without that tag or a `416` deletes the part) and checked before and after
 decompression; the files and the host's `NOTICE.txt` are collected in
-`CassiniModels/models/<id>/.<source_sha256>.staging/` and renamed into `CassiniModels/models/<id>/<source_sha256>/`.
+`ZirmetoModels/models/<id>/.<source_sha256>.staging/` and renamed into `ZirmetoModels/models/<id>/<source_sha256>/`.
 On iOS, the model root, staging directories and resumed staging files use `completeUntilFirstUserAuthentication`
 so verification can finish after auto-lock. A response with a validated length finishes at its pinned whole-file or
 range boundary without waiting for connection teardown; size and SHA-256 checks still precede publication.
@@ -557,17 +557,17 @@ provenance and stays on disk until v2 is installed and verified; only then is it
 is derived from all pins and artifact hashes in `scripts/ci-models.json`, so v2 gets a distinct cache. These pins need the codemyriad sherpa-onnx fork at `0c2ee3f`
 (D16 §1): an older runtime cannot load the v2 diarizer or the dist Ultra export.
 
-`Package.swift` links the release's two xcframeworks into `CassiniSherpa`, the only module that imports `SherpaOnnxC`;
-`CASSINI_SHERPA_LOCAL=1` links the ones `scripts/build-sherpa-xcframework.sh` writes to the gitignored `.tools/sherpa`
+`Package.swift` links the release's two xcframeworks into `ZirmetoSherpa`, the only module that imports `SherpaOnnxC`;
+`ZIRMETO_SHERPA_LOCAL=1` links the ones `scripts/build-sherpa-xcframework.sh` writes to the gitignored `.tools/sherpa`
 instead (the same bytes; `scripts/verify-native-runtime.sh` checks both against the lock). The binaries are iOS-only
 (`.when(platforms: [.iOS])`), so `swift test` on macOS links no native code, but SwiftPM still downloads the two release
 zips once when it resolves the package (about 41 MB, then cached in `.build` and SwiftPM's cache), and so does Xcode for
 `scripts/test.sh` and `scripts/test-remote.sh`: the first run needs the network. Unlike Android's two ABIs, iOS builds
 only the device (`ios-arm64`) and the Apple-silicon simulator (`ios-arm64-simulator`) slices, so every build is
-arm64-only. `CassiniTests/SherpaBenchTests`, `CassiniTests/ParakeetJobTests`, `CassiniTests/SpeakerJobTests`,
-`CassiniTests/SpeakerSmokeTests` and `CassiniTests/DCVectorTests` skip themselves unless the environment names their
+arm64-only. `ZirmetoTests/SherpaBenchTests`, `ZirmetoTests/ParakeetJobTests`, `ZirmetoTests/SpeakerJobTests`,
+`ZirmetoTests/SpeakerSmokeTests` and `ZirmetoTests/DCVectorTests` skip themselves unless the environment names their
 models, as `scripts/sherpa-bench.sh` and `scripts/speaker-smoke.sh` do. `ParakeetJobTests` compares a real job's words
-with `CassiniTests/Goldens/fleurs-it-short.ios.json`, recorded on the arm64 simulator with the dist export: iOS keeps
+with `ZirmetoTests/Goldens/fleurs-it-short.ios.json`, recorded on the arm64 simulator with the dist export: iOS keeps
 goldens of its own because ONNX Runtime's int8 kernels differ from those of Android's x86_64 emulator.
 `scripts/fetch-speaker-fixture.py` mixes the speaker smoke test's two-speaker clip from public FLEURS audio (Android has
 no public meeting recording) into the gitignored `.tools/fixtures`.
@@ -584,9 +584,9 @@ transcription lifecycle.
 
 Copyright © 2026 Codemyriad and contributors.
 
-Maintainer: Codemyriad <cassini@codemyriad.io>.
+Maintainer: Codemyriad <zirmeto@codemyriad.io>.
 
-Cassini for iOS is free software under the [GPLv3](LICENSE). `Cassini/Resources/Licenses/ThirdPartyNotices.txt` lists
+Zirmeto for iOS is free software under the [GPLv3](LICENSE). `Zirmeto/Resources/Licenses/ThirdPartyNotices.txt` lists
 the licences of the dependencies and the models, including every library of the native runtime's lock
 (`scripts/native-dependencies.json`, checked by `LicenseAssetsTests`); `ONNXRuntime-ThirdPartyNotices.txt` next to it is
 ONNX Runtime 1.27.1's own notices for the libraries inside it. Both show under Settings → Source code and notices. The

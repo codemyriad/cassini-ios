@@ -1,16 +1,16 @@
 #!/bin/bash
-# Runs Cassini's tests in tiers and prints how long each step took.
+# Runs Zirmeto's tests in tiers and prints how long each step took.
 #
 #   scripts/test.sh fast     the string catalog check (scripts/check-strings.sh), then the Swift package tests
-#   scripts/test.sh app      build for testing, then the hosted unit tests (CassiniTests)
+#   scripts/test.sh app      build for testing, then the hosted unit tests (ZirmetoTests)
 #   scripts/test.sh ui       build for testing, then the UI tests, sharded across simulator clones
 #   scripts/test.sh all      fast, app and ui (the package tests run beside the build), then the iOS 18 leg when it is on
-#                            (CASSINI_IOS18)
+#                            (ZIRMETO_IOS18)
 #   scripts/test.sh simulator build, hosted and UI tests, then the iOS 18 leg; CI runs fast separately
-#   scripts/test.sh ios18    build for testing, then only the iOS 18 leg (default smoke; CASSINI_IOS18=full for the full
-#                            leg). For iterating on it; an -only-testing:CassiniUITests/... selection replaces the smoke list
+#   scripts/test.sh ios18    build for testing, then only the iOS 18 leg (default smoke; ZIRMETO_IOS18=full for the full
+#                            leg). For iterating on it; an -only-testing:ZirmetoUITests/... selection replaces the smoke list
 #   scripts/test.sh prebuilt the hosted and UI tests of the last build, without building (what the iOS 18 leg runs on its
-#                            runtime: CASSINI_RUNTIME=18 scripts/test.sh prebuilt)
+#                            runtime: ZIRMETO_RUNTIME=18 scripts/test.sh prebuilt)
 #   scripts/test.sh changed [base]
 #                            only what the changes since base touch (default: where the branch left origin/main, plus
 #                            uncommitted and untracked files): the string catalog check when a source or a catalog
@@ -21,52 +21,52 @@
 #   scripts/test.sh clean    shut down and delete this worktree's simulator clones
 #
 # Extra arguments after the tier go to every xcodebuild test run, e.g.
-#   scripts/test.sh ui -only-testing:CassiniUITests/NoteScreenTests
-# (-only-testing:CassiniUITests/Class or /Class/method selections are sharded like a full run).
+#   scripts/test.sh ui -only-testing:ZirmetoUITests/NoteScreenTests
+# (-only-testing:ZirmetoUITests/Class or /Class/method selections are sharded like a full run).
 #
 # Environment:
-#   CASSINI_UI_WORKERS   UI shards (default: as many as memory allows, at most 3). 0 forces one phone, then iPad,
+#   ZIRMETO_UI_WORKERS   UI shards (default: as many as memory allows, at most 3). 0 forces one phone, then iPad,
 #                        boots only after build work, and shuts down idle UI clones before the next clone boots.
-#   CASSINI_UI_IPAD      what the iPad clone runs: the tests named testIPad* (default), all (every UI test, beside
+#   ZIRMETO_UI_IPAD      what the iPad clone runs: the tests named testIPad* (default), all (every UI test, beside
 #                        the iPhone shards; the longest step then) or 0 (nothing)
-#   CASSINI_KEEP_SIMS    0 shuts the clones down after a run that took the host lock, 1 keeps the iPhones booted for
+#   ZIRMETO_KEEP_SIMS    0 shuts the clones down after a run that took the host lock, 1 keeps the iPhones booted for
 #                        the next run (default: 0 after all, 1 after the other tiers)
-#   CASSINI_CONFORMANCE_REQUIRED  1 (the default for all) fails, rather than skips, missing conformance vectors
-#   CASSINI_IDLE_MINUTES booted clones of other worktrees that no xcodebuild has used for this long are shut down,
+#   ZIRMETO_CONFORMANCE_REQUIRED  1 (the default for all) fails, rather than skips, missing conformance vectors
+#   ZIRMETO_IDLE_MINUTES booted clones of other worktrees that no xcodebuild has used for this long are shut down,
 #                        never deleted (default 15)
-#   CASSINI_TEST_CACHE   shared cache directory (default: .test-cache beside the main checkout's .git)
-#   CASSINI_IPHONE / CASSINI_IPAD  device types to clone (default "iPhone 17", "iPad Pro 13-inch (M5)"; on a
-#                        CASSINI_RUNTIME below 26, "iPhone 16", "iPad Pro 13-inch (M4)")
-#   CASSINI_RUNTIME      the iOS simulator runtime of app, ui, all and changed (default: the newest): a version prefix
+#   ZIRMETO_TEST_CACHE   shared cache directory (default: .test-cache beside the main checkout's .git)
+#   ZIRMETO_IPHONE / ZIRMETO_IPAD  device types to clone (default "iPhone 17", "iPad Pro 13-inch (M5)"; on a
+#                        ZIRMETO_RUNTIME below 26, "iPhone 16", "iPad Pro 13-inch (M4)")
+#   ZIRMETO_RUNTIME      the iOS simulator runtime of app, ui, all and changed (default: the newest): a version prefix
 #                        (18, 18.2) picks the newest available runtime it matches, an identifier
 #                        (com.apple.CoreSimulator.SimRuntime.iOS-18-2) that one. The run fails when none matches or a
 #                        device type cannot run on it. Its clones (<prefix>-iphone18-N, <prefix>-ipad18-1), logs
 #                        (DerivedData/test-logs-ios18) and timing table (ui-test-durations-ios18.tsv in the cache) are
 #                        its own. It shuts down this worktree's other booted clones before it boots, and all of them
-#                        afterwards (CASSINI_KEEP_SIMS default 0), and it posts no commit status.
-#   CASSINI_IOS18        the iOS 18 leg of all/simulator: after the default runtime's tiers pass, this worktree's clones are shut
+#                        afterwards (ZIRMETO_KEEP_SIMS default 0), and it posts no commit status.
+#   ZIRMETO_IOS18        the iOS 18 leg of all/simulator: after the default runtime's tiers pass, this worktree's clones are shut
 #                        down and the products of the same build run on the iOS 18 runtime, through `prebuilt` with
-#                        CASSINI_RUNTIME=18 (its clones, logs and timing table, above). smoke: the hosted tests, then the
+#                        ZIRMETO_RUNTIME=18 (its clones, logs and timing table, above). smoke: the hosted tests, then the
 #                        UI tests listed in scripts/ios18-smoke-tests.txt on one iPhone; full: the hosted tests, every
 #                        UI test on the iPhones and the testIPad* tests on the iPad; 0: no leg, and no commit status.
 #                        Unset, all runs ios18_default below: smoke, or full when the branch changes views
-#                        (Cassini/Features, Cassini/Design since it left origin/main); with ios18_default=off there
+#                        (Zirmeto/Features, Zirmeto/Design since it left origin/main); with ios18_default=off there
 #                        is no leg and the status says nothing of iOS 18. With the leg on, a Mac
 #                        without the runtime fails the run, and its status, before anything is built; it never skips it.
 #                        simulator smoke additionally runs all AccessibilityAuditTests and WideScreenTests,
 #                        including their iPad cases, serially. `all` smoke remains phone-only.
-#   CASSINI_IOS18_RUNTIME  the runtime of that leg, as CASSINI_RUNTIME takes it (default 18; 26 runs the whole leg on an
+#   ZIRMETO_IOS18_RUNTIME  the runtime of that leg, as ZIRMETO_RUNTIME takes it (default 18; 26 runs the whole leg on an
 #                        installed iOS 26 runtime, with the iOS 18 facts given to every UI test's launch). Set, the run
 #                        posts no commit status
-#   CASSINI_SIM_PREFIX   clone name prefix (default ts-<worktree directory name>)
-#   CASSINI_HEAVY_LOCK   the host-wide lock file (default ~/.cassini-heavy.lock); CASSINI_LOCK_MINUTES how long to
-#                        wait for it (default 60); CASSINI_ADMIT_MINUTES how long to wait for the host to calm down
+#   ZIRMETO_SIM_PREFIX   clone name prefix (default ts-<worktree directory name>)
+#   ZIRMETO_HEAVY_LOCK   the host-wide lock file (default ~/.zirmeto-heavy.lock); ZIRMETO_LOCK_MINUTES how long to
+#                        wait for it (default 60); ZIRMETO_ADMIT_MINUTES how long to wait for the host to calm down
 #                        before booting the UI clones (default 10, 0 not at all)
-#   CASSINI_POST_STATUS=1  post the result of `all` as the commit status drmeyers/test-all of HEAD on GitHub (gh):
+#   ZIRMETO_POST_STATUS=1  post the result of `all` as the commit status drmeyers/test-all of HEAD on GitHub (gh):
 #                        pending at the start, then success or failure. Only a full run of a clean, pushed HEAD
 #                        posts: no extra arguments, the iPad's tests, the release runtime, the default simulator
-#                        runtime (no CASSINI_RUNTIME), the iOS 18 leg not turned off (CASSINI_IOS18=0) nor moved
-#                        (CASSINI_IOS18_RUNTIME), nothing uncommitted. The description gives the counts, with the
+#                        runtime (no ZIRMETO_RUNTIME), the iOS 18 leg not turned off (ZIRMETO_IOS18=0) nor moved
+#                        (ZIRMETO_IOS18_RUNTIME), nothing uncommitted. The description gives the counts, with the
 #                        leg's and its mode when it ran: "passed in 24 min: iPhone 72/72, iPad 8/8; iOS 18.2 smoke:
 #                        hosted 76/76 (6 skipped), iPhone 16/16".
 #
@@ -91,10 +91,10 @@ extra=("$@")
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # A copy without .git (scripts/test-remote.sh) keeps its cache beside itself.
 common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "$root/.git")"
-cache="${CASSINI_TEST_CACHE:-$(dirname "$common")/.test-cache}"
+cache="${ZIRMETO_TEST_CACHE:-$(dirname "$common")/.test-cache}"
 derived="$root/DerivedData.noindex"
-# CASSINI_RUNTIME's tag (18, 18.2; an identifier's version) names the second leg's clones, leases, logs and timing
-# table, so that leg never reuses or wipes the default one's. Without CASSINI_RUNTIME it is empty and every name is
+# ZIRMETO_RUNTIME's tag (18, 18.2; an identifier's version) names the second leg's clones, leases, logs and timing
+# table, so that leg never reuses or wipes the default one's. Without ZIRMETO_RUNTIME it is empty and every name is
 # what it always was. Only the tiers that boot clones read it: fast, build and clean ignore it.
 runtime_tag_of() {
     case "$1" in
@@ -104,60 +104,60 @@ runtime_tag_of() {
 }
 runtime_tag=""
 case "$tier" in app|ui|all|simulator|changed|prebuilt)
-    if [ -n "${CASSINI_RUNTIME:-}" ]; then
-        runtime_tag=$(runtime_tag_of "$CASSINI_RUNTIME")
+    if [ -n "${ZIRMETO_RUNTIME:-}" ]; then
+        runtime_tag=$(runtime_tag_of "$ZIRMETO_RUNTIME")
         # Checked on the value, not on the tag: an identifier without a version (…SimRuntime.iOS-) strips to an empty
-        # tag, which would otherwise read as no CASSINI_RUNTIME, run on the newest runtime and post a status.
+        # tag, which would otherwise read as no ZIRMETO_RUNTIME, run on the newest runtime and post a status.
         if ! [[ $runtime_tag =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-            echo "error: CASSINI_RUNTIME=$CASSINI_RUNTIME is neither a version (18, 18.2) nor an iOS runtime identifier" >&2
+            echo "error: ZIRMETO_RUNTIME=$ZIRMETO_RUNTIME is neither a version (18, 18.2) nor an iOS runtime identifier" >&2
             exit 2
         fi
     fi ;;
 esac
 
-# The iOS 18 leg of `all` when CASSINI_IOS18 is not set: smoke (full when the branch changes views, ios18_preflight),
+# The iOS 18 leg of `all` when ZIRMETO_IOS18 is not set: smoke (full when the branch changes views, ios18_preflight),
 # since the app's minimum is iOS 18 and the gate's Macs have the iOS 18 simulator runtime. `off` here is the one-line
 # switch back (README, "The iOS 18 leg").
 ios18_default=smoke
 # The one runtime value the leg runs on; the script's own tests run it on an installed iOS 26 runtime instead.
-ios18_runtime="${CASSINI_IOS18_RUNTIME:-18}"
+ios18_runtime="${ZIRMETO_IOS18_RUNTIME:-18}"
 ios18_tag=$(runtime_tag_of "$ios18_runtime")
 ios18_smoke_list="$root/scripts/ios18-smoke-tests.txt"
-case "${CASSINI_IOS18-unset}" in unset|smoke|full|0) ;; *)
-    echo "error: CASSINI_IOS18=$CASSINI_IOS18 is none of smoke, full and 0" >&2; exit 2 ;;
+case "${ZIRMETO_IOS18-unset}" in unset|smoke|full|0) ;; *)
+    echo "error: ZIRMETO_IOS18=$ZIRMETO_IOS18 is none of smoke, full and 0" >&2; exit 2 ;;
 esac
 ios18_mode=off ios18_by_default=0
 case "$tier" in
-    # A whole `all` on another runtime (CASSINI_RUNTIME) has no second leg.
-    all|simulator) [ -n "$runtime_tag" ] || ios18_mode="${CASSINI_IOS18:-$ios18_default}"
-        [ -n "${CASSINI_IOS18:-}" ] || ios18_by_default=1 ;;
-    ios18) ios18_mode="${CASSINI_IOS18:-smoke}"
-        [ "$ios18_mode" != 0 ] || { echo "error: CASSINI_IOS18=0 leaves the ios18 tier nothing to run" >&2; exit 2; } ;;
+    # A whole `all` on another runtime (ZIRMETO_RUNTIME) has no second leg.
+    all|simulator) [ -n "$runtime_tag" ] || ios18_mode="${ZIRMETO_IOS18:-$ios18_default}"
+        [ -n "${ZIRMETO_IOS18:-}" ] || ios18_by_default=1 ;;
+    ios18) ios18_mode="${ZIRMETO_IOS18:-smoke}"
+        [ "$ios18_mode" != 0 ] || { echo "error: ZIRMETO_IOS18=0 leaves the ios18 tier nothing to run" >&2; exit 2; } ;;
 esac
 [ "$ios18_mode" != 0 ] || ios18_mode=off
 if [ "$ios18_mode" != off ] && ! [[ $ios18_tag =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-    echo "error: CASSINI_IOS18_RUNTIME=$ios18_runtime is neither a version (18, 18.2) nor an iOS runtime identifier" >&2
+    echo "error: ZIRMETO_IOS18_RUNTIME=$ios18_runtime is neither a version (18, 18.2) nor an iOS runtime identifier" >&2
     exit 2
 fi
 logs="$derived/test-logs${runtime_tag:+-ios$runtime_tag}"
-prefix="${CASSINI_SIM_PREFIX:-ts-$(basename "$root")}"
-iphone_type="${CASSINI_IPHONE:-iPhone 17}"
-ipad_type="${CASSINI_IPAD:-iPad Pro 13-inch (M5)}"
+prefix="${ZIRMETO_SIM_PREFIX:-ts-$(basename "$root")}"
+iphone_type="${ZIRMETO_IPHONE:-iPhone 17}"
+ipad_type="${ZIRMETO_IPAD:-iPad Pro 13-inch (M5)}"
 # After the whole gate the clones go (Mac and Android work on this host never reclaims their memory); after the
 # iterating tiers the iPhones stay booted for the next run, unless they are another runtime's, which the next run
 # would not use.
-keep_sims="${CASSINI_KEEP_SIMS:-$( { [ "$tier" = all ] || [ "$tier" = simulator ] || [ "$tier" = ios18 ] || [ -n "$runtime_tag" ]; } && echo 0 || echo 1 )}"
+keep_sims="${ZIRMETO_KEEP_SIMS:-$( { [ "$tier" = all ] || [ "$tier" = simulator ] || [ "$tier" = ios18 ] || [ -n "$runtime_tag" ]; } && echo 0 || echo 1 )}"
 # The whole gate fails, rather than skips, the format's conformance vectors when it cannot find them.
-[ "$tier" != all ] || export CASSINI_CONFORMANCE_REQUIRED="${CASSINI_CONFORMANCE_REQUIRED:-1}"
+[ "$tier" != all ] || export ZIRMETO_CONFORMANCE_REQUIRED="${ZIRMETO_CONFORMANCE_REQUIRED:-1}"
 # Forward nightly/full-ci performance gate into simulator test hosts as well as swift test.
-if [ -n "${CASSINI_PERF_GATE:-}" ]; then
-    export TEST_RUNNER_CASSINI_PERF_GATE="$CASSINI_PERF_GATE"
+if [ -n "${ZIRMETO_PERF_GATE:-}" ]; then
+    export TEST_RUNNER_ZIRMETO_PERF_GATE="$ZIRMETO_PERF_GATE"
 else
-    unset TEST_RUNNER_CASSINI_PERF_GATE
+    unset TEST_RUNNER_ZIRMETO_PERF_GATE
 fi
-idle_minutes="${CASSINI_IDLE_MINUTES:-15}"
+idle_minutes="${ZIRMETO_IDLE_MINUTES:-15}"
 leases="$cache/sim-leases"
-# A CASSINI_RUNTIME clone's lease lives one level down. A copy of this script from before CASSINI_RUNTIME does not
+# A ZIRMETO_RUNTIME clone's lease lives one level down. A copy of this script from before ZIRMETO_RUNTIME does not
 # know its name, and deletes a shut-down clone it cannot place only when it finds that clone's lease in $leases
 # itself; it skips directories when it tidies the leases. So an older copy in another worktree leaves these clones
 # alone.
@@ -227,7 +227,7 @@ die() { echo "error: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------- the commit status
 
-# The coordinator merges on the PR's checks, and cassini-ios has no hosted CI: the gate on drmeyers records its
+# The coordinator merges on the PR's checks, and zirmeto-ios has no hosted CI: the gate on drmeyers records its
 # result on the commit it tested, so a merge has an objective check (D66, ios-9). A run that tested less than the
 # whole gate, or something other than the commit (uncommitted files, a HEAD that moved), posts nothing and says why.
 status_context="drmeyers/test-all"
@@ -235,11 +235,11 @@ status_sha="" status_why="" ui_counts="" hosted_counts="" leg_counts=""
 status_skip_reason() {
     [ "$tier" = all ] || { echo "the tier is $tier, not all"; return; }
     [ ${#extra[@]} -eq 0 ] || { echo "extra arguments (${extra[*]})"; return; }
-    case "${CASSINI_UI_IPAD:-1}" in 1) ;; *) echo "CASSINI_UI_IPAD=$CASSINI_UI_IPAD"; return ;; esac
-    [ "${CASSINI_IOS18:-}" != 0 ] || { echo "CASSINI_IOS18=0 (no iOS 18 leg)"; return; }
-    [ -z "${CASSINI_IOS18_RUNTIME:-}" ] || { echo "CASSINI_IOS18_RUNTIME is set (not the iOS 18 runtime)"; return; }
-    [ -z "${CASSINI_SHERPA_LOCAL:-}" ] || { echo "CASSINI_SHERPA_LOCAL is set (not the release runtime)"; return; }
-    [ -z "$runtime_tag" ] || { echo "CASSINI_RUNTIME is set (not the default simulator runtime)"; return; }
+    case "${ZIRMETO_UI_IPAD:-1}" in 1) ;; *) echo "ZIRMETO_UI_IPAD=$ZIRMETO_UI_IPAD"; return ;; esac
+    [ "${ZIRMETO_IOS18:-}" != 0 ] || { echo "ZIRMETO_IOS18=0 (no iOS 18 leg)"; return; }
+    [ -z "${ZIRMETO_IOS18_RUNTIME:-}" ] || { echo "ZIRMETO_IOS18_RUNTIME is set (not the iOS 18 runtime)"; return; }
+    [ -z "${ZIRMETO_SHERPA_LOCAL:-}" ] || { echo "ZIRMETO_SHERPA_LOCAL is set (not the release runtime)"; return; }
+    [ -z "$runtime_tag" ] || { echo "ZIRMETO_RUNTIME is set (not the default simulator runtime)"; return; }
     git -C "$root" rev-parse -q --verify HEAD > /dev/null 2>&1 || { echo "not a git checkout"; return; }
     [ -z "$(git -C "$root" status --porcelain)" ] || { echo "uncommitted changes"; return; }
     command -v gh > /dev/null || { echo "gh is not installed"; return; }
@@ -251,7 +251,7 @@ send_status() {
         -f state="$state" -f context="$status_context" -f description="${description:0:140}"
 }
 start_status() {
-    [ "${CASSINI_POST_STATUS:-}" = 1 ] || return 0
+    [ "${ZIRMETO_POST_STATUS:-}" = 1 ] || return 0
     status_why=$(status_skip_reason)
     if [ -n "$status_why" ]; then echo "no commit status: $status_why"; return 0; fi
     status_sha=$(git -C "$root" rev-parse HEAD)
@@ -363,18 +363,18 @@ run_logged() {
 # by a small helper process rather than by this shell, so no daemon that xcodebuild or swift leaves running inherits
 # it; the helper lets go once this script has ended its own processes (summary), or at once if the script is killed
 # outright. The other heavy scripts (screenshots.sh, sherpa-bench.sh, speaker-smoke.sh) hold it through
-# `/usr/bin/lockf -k`, which another tool can use too, and set CASSINI_IOS_LOCK_HELD=1 so that the test.sh they call
-# does not wait for their own lock. The fleet heavy-run marker CASSINI_HEAVY_LOCK_HELD only
+# `/usr/bin/lockf -k`, which another tool can use too, and set ZIRMETO_IOS_LOCK_HELD=1 so that the test.sh they call
+# does not wait for their own lock. The fleet heavy-run marker ZIRMETO_HEAVY_LOCK_HELD only
 # promises a .big-heavy.slot.* lock, not this inode; never use it to bypass this lock.
-heavy_lock="${CASSINI_HEAVY_LOCK:-$HOME/.cassini-heavy.lock}"
-lock_minutes="${CASSINI_LOCK_MINUTES:-60}"
+heavy_lock="${ZIRMETO_HEAVY_LOCK:-$HOME/.zirmeto-heavy.lock}"
+lock_minutes="${ZIRMETO_LOCK_MINUTES:-60}"
 lock_pid="" lock_held_file="" heavy_started=0
 take_heavy_lock() {
     [ -z "$lock_pid" ] || return 0
-    [ "${CASSINI_IOS_LOCK_HELD:-}" != 1 ] || return 0
+    [ "${ZIRMETO_IOS_LOCK_HELD:-}" != 1 ] || return 0
     local note rc
     # Named for this run: two runs of one worktree must not take each other's lock for their own.
-    lock_held_file="${TMPDIR:-/tmp}/cassini-heavy-lock-held.$$"
+    lock_held_file="${TMPDIR:-/tmp}/zirmeto-heavy-lock-held.$$"
     rm -f "$lock_held_file"
     note="$(basename "$root") (test.sh $tier, pid $$, since $(date '+%Y-%m-%d %H:%M:%S'))"
     /usr/bin/python3 -I "$root/scripts/test-events.py" hold "$heavy_lock" "$$" "$lock_held_file" "$note" \
@@ -396,7 +396,7 @@ release_heavy_lock() {
 }
 
 # Releases and re-acquires the host lock at a clean phase boundary when this script owns
-# the lock (never when an outer caller set CASSINI_IOS_LOCK_HELD=1) and no simulators or
+# the lock (never when an outer caller set ZIRMETO_IOS_LOCK_HELD=1) and no simulators or
 # parallel fast tests of this run are active, so queued waiters on the same host (such as
 # cassini-mac CI builds on scw32) can run between phases instead of waiting across an
 # entire multi-leg simulator run.
@@ -434,7 +434,7 @@ print(sorted(rs, key=lambda r: [int(x) for x in r["version"].split(".")])[-1]["i
 # The runtime $1 names ($4 is the variable that gave it): the newest available iOS runtime whose version is the value or starts with it and a dot, or
 # whose identifier it is; and the device types for it, $2 and $3 or by default those it can run (iPhone 17 and the M5
 # iPad Pro need 26). Prints "identifier<TAB>version<TAB>iPhone<TAB>iPad", or why there is none and fails: it never falls
-# back to another runtime. select_runtime takes CASSINI_RUNTIME's; ios18_preflight checks the iOS 18 leg's.
+# back to another runtime. select_runtime takes ZIRMETO_RUNTIME's; ios18_preflight checks the iOS 18 leg's.
 pick_runtime() {
     xcrun simctl list runtimes -j | /usr/bin/python3 -I -c '
 import json, sys
@@ -455,7 +455,7 @@ iphone = iphone or ("iPhone 17" if recent else "iPhone 16")
 ipad = ipad or ("iPad Pro 13-inch (M5)" if recent else "iPad Pro 13-inch (M4)")
 if "supportedDeviceTypes" in r:
     supported = {d[k] for d in r["supportedDeviceTypes"] for k in ("name", "identifier") if k in d}
-    for kind, name in (("CASSINI_IPHONE", iphone), ("CASSINI_IPAD", ipad)):
+    for kind, name in (("ZIRMETO_IPHONE", iphone), ("ZIRMETO_IPAD", ipad)):
         if name not in supported:
             print("iOS %s cannot run the device type \"%s\" (set %s)" % (r["version"], name, kind))
             sys.exit(3)
@@ -464,15 +464,15 @@ print("\t".join((r["identifier"], r["version"], iphone, ipad)))' "$@"
 select_runtime() {
     [ -n "$runtime_tag" ] || return 0
     local picked
-    picked=$(pick_runtime "$CASSINI_RUNTIME" "${CASSINI_IPHONE:-}" "${CASSINI_IPAD:-}" CASSINI_RUNTIME) \
+    picked=$(pick_runtime "$ZIRMETO_RUNTIME" "${ZIRMETO_IPHONE:-}" "${ZIRMETO_IPAD:-}" ZIRMETO_RUNTIME) \
         || die "${picked:-could not list the simulator runtimes}"
     IFS=$'\t' read -r runtime runtime_version iphone_type ipad_type <<< "$picked"
     echo "runtime: iOS $runtime_version ($runtime); clones $prefix-iphone$runtime_tag-N ($iphone_type)," \
         "$prefix-ipad$runtime_tag-1 ($ipad_type)"
 }
 
-# The UDID of the clone called $1, created from device type $2 when missing. On a CASSINI_RUNTIME only a clone of that
-# runtime counts: one of the same name on another (CASSINI_RUNTIME=18 picked 18.0 before, 18.2 now) is this
+# The UDID of the clone called $1, created from device type $2 when missing. On a ZIRMETO_RUNTIME only a clone of that
+# runtime counts: one of the same name on another (ZIRMETO_RUNTIME=18 picked 18.0 before, 18.2 now) is this
 # worktree's own and is deleted rather than reused.
 clone_udid() {
     local name="$1" type="$2" udid stale
@@ -521,7 +521,7 @@ shutdown_other_ui_clones() {
 # shut down and tried once more.
 boot() {
     local udid="$1" rc=0
-    if [ "${serial_ui:-0}" = 1 ] || [ "${CASSINI_UI_WORKERS:-}" = 0 ]; then
+    if [ "${serial_ui:-0}" = 1 ] || [ "${ZIRMETO_UI_WORKERS:-}" = 0 ]; then
         shutdown_other_ui_clones "$udid" || return 1
     fi
     lease "$udid"
@@ -542,7 +542,7 @@ for devices in json.load(sys.stdin)["devices"].values():
     for d in devices:
         if d["name"].startswith(prefix): print(d["udid"], d["state"], d["name"])' "$1"
 }
-# Whether clone $2 is one of worktree prefix $1's: <prefix>-iphone-N, -ipad-N, a CASSINI_RUNTIME's -iphone18-N or
+# Whether clone $2 is one of worktree prefix $1's: <prefix>-iphone-N, -ipad-N, a ZIRMETO_RUNTIME's -iphone18-N or
 # -ipad18.2-N, -bench, -shots-iphone or -shots-ipad. A prefix match alone would take in the clones of a worktree whose
 # name extends this one's (capture-start-failure and capture-start-failure-test), and shut down, erase or delete them
 # in the middle of that worktree's run. No other worktree's clone has one of these names after this prefix: theirs
@@ -591,7 +591,7 @@ delete_clones() {
     done
 }
 
-# On a CASSINI_RUNTIME: shuts down this worktree's booted clones that are not that runtime's (the default iPhones a
+# On a ZIRMETO_RUNTIME: shuts down this worktree's booted clones that are not that runtime's (the default iPhones a
 # run before kept booted), so the second leg does not boot beside them.
 shutdown_other_runtimes() {
     [ -n "$runtime_tag" ] || return 0
@@ -635,13 +635,13 @@ reap_idle_clones() {
     done < <(clones "ts-")
 }
 
-# Waits, up to CASSINI_ADMIT_MINUTES, until a quarter of the CPU is idle and there is memory for one more simulator
+# Waits, up to ZIRMETO_ADMIT_MINUTES, until a quarter of the CPU is idle and there is memory for one more simulator
 # (the iPad, or a second shard), so the UI clones do not boot into a host that another run already keeps busy or
 # swapping. It fails closed at the bounded deadline if resources are still low. The CPU is sampled over
 # two seconds rather than read from the load average, which lags by minutes and would still count this run's own
 # hosted tests; while this run's own swift test (beside the build) is still going, only the memory counts. The first
 # clone's boot is waited for before, so its own boot is not counted either.
-admit_minutes="${CASSINI_ADMIT_MINUTES:-10}"
+admit_minutes="${ZIRMETO_ADMIT_MINUTES:-10}"
 free_mb() {
     local page; page=$(sysctl -n hw.pagesize)
     vm_stat | awk -v p="$page" '/Pages (free|inactive|speculative|purgeable)/ { gsub("\\.", "", $NF); n += $NF } END { print int(n * p / 1048576) }'
@@ -736,7 +736,7 @@ for devices in json.load(sys.stdin)["devices"].values():
 }
 
 # The start of every run that builds or boots: the host lock, then the disk. From here on the run may boot clones,
-# so summary shuts them down unless they are kept (also under CASSINI_IOS_LOCK_HELD=1, where the caller holds the
+# so summary shuts them down unless they are kept (also under ZIRMETO_IOS_LOCK_HELD=1, where the caller holds the
 # lock); take_heavy_lock exits the run when it does not get the lock, before heavy_started is set.
 start_heavy() {
     take_heavy_lock
@@ -763,11 +763,11 @@ auto_workers() {
 
 conformance_env() {
     # Worktrees sit away from the cassini-format checkout the tests look for beside the repository.
-    if [ -z "${CASSINI_CONFORMANCE:-}" ]; then
+    if [ -z "${ZIRMETO_CONFORMANCE:-}" ]; then
         local candidate
         for candidate in "$root/../cassini-format" "$(dirname "$(dirname "$common")")/cassini-format"; do
             if [ -d "$candidate/spec/conformance" ]; then
-                export CASSINI_CONFORMANCE="$(cd "$candidate/spec/conformance" && pwd)"; break
+                export ZIRMETO_CONFORMANCE="$(cd "$candidate/spec/conformance" && pwd)"; break
             fi
         done
     fi
@@ -825,7 +825,7 @@ check_strings() {
 # and retain the existing all-products build for arbitrary filters, multiple targets and other toolchains.
 swift_test_product() {
     case "${1:-}" in
-        CassiniCoreTests|CassiniNotebookTests|CassiniEngineTests|CassiniInferenceTests|CassiniAudioTests|CassiniSherpaTests|CassiniWhistleTests|CassiniCohereTests) ;;
+        ZirmetoCoreTests|ZirmetoNotebookTests|ZirmetoEngineTests|ZirmetoInferenceTests|ZirmetoAudioTests|ZirmetoSherpaTests|ZirmetoWhistleTests|ZirmetoCohereTests) ;;
         *) return 0 ;;
     esac
     local help
@@ -842,10 +842,10 @@ swift_test() {
     local filter="${1:-}" product
     local args=(test)
     conformance_env
-    if [ -z "${CASSINI_SCHEMA_PYTHON:-}" ] && [ -f "${CASSINI_CONFORMANCE:-}/index.json" ]; then
+    if [ -z "${ZIRMETO_SCHEMA_PYTHON:-}" ] && [ -f "${ZIRMETO_CONFORMANCE:-}/index.json" ]; then
         local schema_python
         schema_python=$("$root/scripts/prepare-schema-tests.sh" "$cache") || return $?
-        export CASSINI_SCHEMA_PYTHON="$schema_python"
+        export ZIRMETO_SCHEMA_PYTHON="$schema_python"
     fi
     seed_swiftpm
     product=$(swift_test_product "$filter")
@@ -893,7 +893,7 @@ wait_fast_beside() {
 packages_dir() { echo "$cache/SourcePackages-$(package_key)"; }
 
 xcode_flags() {
-    printf '%s\n' -project "$root/Cassini.xcodeproj" -scheme Cassini -derivedDataPath "$derived" \
+    printf '%s\n' -project "$root/Zirmeto.xcodeproj" -scheme Zirmeto -derivedDataPath "$derived" \
         -clonedSourcePackagesDirPath "$(packages_dir)" -disableAutomaticPackageResolution -skipPackageUpdates \
         -skipMacroValidation -skipPackagePluginValidation
 }
@@ -912,7 +912,7 @@ build_for_testing() {
     # deadlocked once went through at once when run again, so an ended one gets one more try.
     mkdir -p "$(packages_dir)"
     local resolve=(/usr/bin/lockf "$(packages_dir).lock"
-        xcodebuild -resolvePackageDependencies -project "$root/Cassini.xcodeproj" -scheme Cassini
+        xcodebuild -resolvePackageDependencies -project "$root/Zirmeto.xcodeproj" -scheme Zirmeto
         -derivedDataPath "$derived" -clonedSourcePackagesDirPath "$(packages_dir)" -onlyUsePackageVersionsFromResolvedFile)
     local rc=0
     run_limited "$logs/resolve.log" 600 "${resolve[@]}" || rc=$?
@@ -938,12 +938,12 @@ build_for_testing() {
     step_end
     step_start "embedded minimum iOS"
     run_logged "$logs/embedded-minos.log" 60 /usr/bin/python3 -I "$root/scripts/check-embedded-minos.py" \
-        "$derived/Build/Products/Debug-iphonesimulator/Cassini.app"
+        "$derived/Build/Products/Debug-iphonesimulator/Zirmeto.app"
     step_end
     find_xctestrun
     # One test target per run: with both in the .xctestrun, xcodebuild installs the app for the hosted tests too,
     # and that install can land after the UI test runner has started, ending the app under the first UI test.
-    for target in CassiniTests CassiniUITests; do
+    for target in ZirmetoTests ZirmetoUITests; do
         /usr/bin/python3 - "$xctestrun" "${xctestrun%.xctestrun}.only-$target.xctestrun" "$target" <<'PY'
 import plistlib, sys
 source, destination, target = sys.argv[1:4]
@@ -957,7 +957,7 @@ PY
 
 # The .xctestrun of the newest build.
 find_xctestrun() {
-    xctestrun=$(ls -t "$derived"/Build/Products/Cassini_*.xctestrun 2>/dev/null | grep -v '\.only-' | head -1 || true)
+    xctestrun=$(ls -t "$derived"/Build/Products/Zirmeto_*.xctestrun 2>/dev/null | grep -v '\.only-' | head -1 || true)
     [ -n "$xctestrun" ] || die "no .xctestrun in $derived/Build/Products: run scripts/test.sh build first"
 }
 
@@ -965,7 +965,7 @@ find_xctestrun() {
 use_built_products() {
     find_xctestrun
     local target
-    for target in CassiniTests CassiniUITests; do
+    for target in ZirmetoTests ZirmetoUITests; do
         [ -f "${xctestrun%.xctestrun}.only-$target.xctestrun" ] || die "no build to test: run scripts/test.sh build first"
     done
 }
@@ -1000,7 +1000,7 @@ test_on() {
     lease "$udid"
     # xcodebuild replaces an installed app while it starts the tests, and a launch that meets the replacement fails
     # or hangs. Without an installed app (or a left-over Live Activity of it) there is nothing to replace.
-    for app in io.codemyriad.cassini io.codemyriad.CassiniUITests.xctrunner; do
+    for app in io.codemyriad.zirmeto io.codemyriad.ZirmetoUITests.xctrunner; do
         xcrun simctl terminate "$udid" "$app" > /dev/null 2>&1 || true
         xcrun simctl uninstall "$udid" "$app" > /dev/null 2>&1 || true
     done
@@ -1010,7 +1010,7 @@ test_on() {
     # minutes (shard_seconds, from the timing table), and at least an hour. One shard with all 90 tests planned about
     # 26 min, so a fixed hour failed it on a host running 2-4x slower.
     local limit=90 total=900
-    if [ "$target" = CassiniUITests ]; then
+    if [ "$target" = ZirmetoUITests ]; then
         limit=180 total=$(( 4 * ${shard_seconds:-0} + 600 )); [ $total -ge 3600 ] || total=3600
     fi
     run_watched "$log" "$limit" "$total" xcodebuild test-without-building \
@@ -1057,7 +1057,7 @@ start_first_boot() {
     [ -z "$first_iphone" ] || return 0
     shutdown_other_runtimes
     # A forced serial run budgets simulator memory for tests, not for idle time beside package/app builds.
-    if [ "${CASSINI_UI_WORKERS:-}" = 0 ] && [ "${1:-}" != now ]; then
+    if [ "${ZIRMETO_UI_WORKERS:-}" = 0 ] && [ "${1:-}" != now ]; then
         shutdown_other_ui_clones "" || die "could not release idle UI simulators before the build"
         return 0
     fi
@@ -1070,10 +1070,10 @@ wait_first_boot() {
 }
 
 tier_app() {
-    step_start "hosted tests (CassiniTests)"
+    step_start "hosted tests (ZirmetoTests)"
     wait_first_boot
     local rc=0
-    test_on_retrying CassiniTests "$logs/hosted.log" "$logs/hosted.xcresult" "$first_iphone" -only-testing:CassiniTests || rc=$?
+    test_on_retrying ZirmetoTests "$logs/hosted.log" "$logs/hosted.xcresult" "$first_iphone" -only-testing:ZirmetoTests || rc=$?
     hosted_counts=$(hosted_counts "$logs/hosted.log")
     if [ $rc != 0 ]; then
         grep -E "error:|failed \(|Restarting after|\*\* TEST|test.sh:" "$logs/hosted.log" | tail -20 >&2
@@ -1103,7 +1103,7 @@ hosted_counts() {
 
 # The UI test methods, as Class/method, read from the sources (one class per file is not assumed).
 ui_tests() {
-    [ $# -gt 0 ] || set -- "$root"/CassiniUITests/*.swift
+    [ $# -gt 0 ] || set -- "$root"/ZirmetoUITests/*.swift
     awk '
         FNR == 1 { cls = "" }
         /^[ \t]*((final|private|fileprivate|public|open|internal) )*class [A-Za-z0-9_]+/ { cls = "" }
@@ -1113,7 +1113,7 @@ ui_tests() {
 }
 
 # Shared between worktrees, so a fresh worktree balances its first run too; the committed table covers a fresh cache.
-# A CASSINI_RUNTIME records into a table of its own and plans from the committed one until it has one.
+# A ZIRMETO_RUNTIME records into a table of its own and plans from the committed one until it has one.
 timings_file="$cache/ui-test-durations${runtime_tag:+-ios$runtime_tag}.tsv"
 committed_timings="$root/scripts/ui-test-durations.tsv"
 # The seconds the tests on stdin took before, by the same table as plan_shards (15 for a test it has not seen).
@@ -1149,7 +1149,7 @@ plan_shards() {
 record_durations() {
     local tmp="$timings_file.new.$$"
     { [ -f "$timings_file" ] && sed 's/^/old	/' "$timings_file"
-      cat "$logs"/ui-[0-9]*.log 2>/dev/null | sed -nE "s/^Test Case '-\[CassiniUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (passed|failed) \(([0-9.]+) seconds\).*/new	\1\/\2	\4/p"
+      cat "$logs"/ui-[0-9]*.log 2>/dev/null | sed -nE "s/^Test Case '-\[ZirmetoUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (passed|failed) \(([0-9.]+) seconds\).*/new	\1\/\2	\4/p"
     } | awk -F'\t' '
         $1 == "old" { d[$2] = $3; next }
         { d[$2] = ($2 in d) ? sprintf("%.1f", (d[$2] + $3) / 2) : sprintf("%.1f", $3) }
@@ -1157,12 +1157,12 @@ record_durations() {
     mv "$tmp" "$timings_file"
 }
 
-count_ran() { cat "$@" 2>/dev/null | grep -cE "^Test Case '-\[CassiniUITests\.[A-Za-z0-9_]+ [A-Za-z0-9_]+\]' (passed|failed|skipped)" || true; }
+count_ran() { cat "$@" 2>/dev/null | grep -cE "^Test Case '-\[ZirmetoUITests\.[A-Za-z0-9_]+ [A-Za-z0-9_]+\]' (passed|failed|skipped)" || true; }
 
 # The tests (Class/method) a log shows started but never ending: their runner was killed under them.
 killed_tests() {
     local log="$1"
-    sed -nE "s/^Test Case '-\[CassiniUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (started|passed|failed|skipped).*/\1\/\2 \3/p" "$log" 2>/dev/null \
+    sed -nE "s/^Test Case '-\[ZirmetoUITests\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' (started|passed|failed|skipped).*/\1\/\2 \3/p" "$log" 2>/dev/null \
         | awk '{ if ($2 == "started") open[$1] = 1; else delete open[$1] } END { for (t in open) print t }' | sort
 }
 
@@ -1182,10 +1182,10 @@ retry_killed_tests() {
         -exec grep -l "SimDevice\.$udid" {} + 2>/dev/null | grep -q . || return 1
     echo "  ui-$shard: the simulator's backboardd crashed (Metal texture validation) and took the runner with it;" \
         "running again: $(echo $killed)"
-    while IFS= read -r t; do args+=("-only-testing:CassiniUITests/$t"); done <<< "$killed"
+    while IFS= read -r t; do args+=("-only-testing:ZirmetoUITests/$t"); done <<< "$killed"
     # The serial iPad leg may have shut down this phone after its first attempt.
-    if [ "${serial_ui:-0}" = 1 ] || [ "${CASSINI_UI_WORKERS:-}" = 0 ]; then boot "$udid" || return 1; fi
-    test_on CassiniUITests "$logs/ui-$shard-retry.log" "$logs/ui-$shard-retry.xcresult" "$udid" "${args[@]}" || return 1
+    if [ "${serial_ui:-0}" = 1 ] || [ "${ZIRMETO_UI_WORKERS:-}" = 0 ]; then boot "$udid" || return 1; fi
+    test_on ZirmetoUITests "$logs/ui-$shard-retry.log" "$logs/ui-$shard-retry.xcresult" "$udid" "${args[@]}" || return 1
     [ "$(count_ran "$logs/ui-$shard-retry.log")" = "$(printf '%s\n' "$killed" | wc -l | tr -d ' ')" ]
 }
 
@@ -1195,7 +1195,7 @@ selected_ui_tests() {
     local all selection=() a
     all=$(ui_tests)
     for a in ${extra[@]+"${extra[@]}"}; do
-        case "$a" in -only-testing:CassiniUITests/*) selection+=("${a#-only-testing:CassiniUITests/}") ;; esac
+        case "$a" in -only-testing:ZirmetoUITests/*) selection+=("${a#-only-testing:ZirmetoUITests/}") ;; esac
     done
     if [ ${#selection[@]} = 0 ]; then printf '%s\n' "$all"; return; fi
     for a in "${selection[@]}"; do
@@ -1213,14 +1213,14 @@ tier_ui() {
     wait_first_boot
     wait_for_room
     local ipad_tests=""
-    case "${CASSINI_UI_IPAD:-1}" in
+    case "${ZIRMETO_UI_IPAD:-1}" in
         0) ;;
         all) ipad_tests=$tests ;;
         *) ipad_tests=$(printf '%s\n' "$tests" | grep '/testIPad' || true) ;;
     esac
     # The iPad clone (an iPad Pro, about 2 GB) is budgeted before the iPhone shards; when not even one shard fits
     # beside it, it runs after the shards instead of beside them.
-    local workers="${CASSINI_UI_WORKERS:-$(auto_workers "$( [ -n "$ipad_tests" ] && echo 2048 || echo 0)")}" ipad_after=0
+    local workers="${ZIRMETO_UI_WORKERS:-$(auto_workers "$( [ -n "$ipad_tests" ] && echo 2048 || echo 0)")}" ipad_after=0
     if [ "$workers" -lt 1 ]; then
         workers=1
         if [ -n "$ipad_tests" ]; then ipad_after=1; echo "  memory is short: the iPad runs after the iPhone shard"; fi
@@ -1244,13 +1244,13 @@ tier_ui() {
     wait_first_boot
     for k in $(seq 1 "$workers"); do
         shard_args=()
-        while IFS= read -r t; do [ -n "$t" ] && shard_args+=("-only-testing:CassiniUITests/$t"); done \
+        while IFS= read -r t; do [ -n "$t" ] && shard_args+=("-only-testing:ZirmetoUITests/$t"); done \
             < <(printf '%s\n' "$plan" | awk -F'\t' -v k="$k" '$1 == k { print $2 }')
         [ ${#shard_args[@]} -gt 0 ] || continue
         ( udid=$(clone_udid "$prefix-iphone$runtime_tag-$k" "$iphone_type")
           shard_seconds=$(printf '%s\n' "$plan" | awk -F'\t' -v k="$k" '$1 == k { print $2 }' | planned_seconds)
           boot "$udid" || { echo "could not boot $prefix-iphone$runtime_tag-$k" > "$logs/ui-$k.log"; exit 1; }
-          test_on_retrying CassiniUITests "$logs/ui-$k.log" "$logs/ui-$k.xcresult" "$udid" "${shard_args[@]}" ) & pids+=("$!:$k")
+          test_on_retrying ZirmetoUITests "$logs/ui-$k.log" "$logs/ui-$k.xcresult" "$udid" "${shard_args[@]}" ) & pids+=("$!:$k")
     done
     local failed="" p
     if [ $ipad_after = 1 ]; then
@@ -1261,10 +1261,10 @@ tier_ui() {
     if [ -n "$ipad_tests" ]; then
         ipad=$(clone_udid "$prefix-ipad$runtime_tag-1" "$ipad_type")
         shard_args=()
-        while IFS= read -r t; do shard_args+=("-only-testing:CassiniUITests/$t"); done <<< "$ipad_tests"
+        while IFS= read -r t; do shard_args+=("-only-testing:ZirmetoUITests/$t"); done <<< "$ipad_tests"
         ( shard_seconds=$(printf '%s\n' "$ipad_tests" | planned_seconds)
           boot "$ipad" || { echo "could not boot $prefix-ipad$runtime_tag-1" > "$logs/ui-ipad.log"; exit 1; }
-          test_on_retrying CassiniUITests "$logs/ui-ipad.log" "$logs/ui-ipad.xcresult" "$ipad" "${shard_args[@]}" ) & pids+=("$!:ipad")
+          test_on_retrying ZirmetoUITests "$logs/ui-ipad.log" "$logs/ui-ipad.xcresult" "$ipad" "${shard_args[@]}" ) & pids+=("$!:ipad")
     fi
     for p in ${pids[@]+"${pids[@]}"}; do wait "${p%%:*}" || failed="$failed ${p##*:}"; done
     local still=""
@@ -1306,10 +1306,10 @@ tier_ui() {
 ios18_preflight() {
     [ "$ios18_mode" != off ] || return 0
     local picked
-    if ! picked=$(pick_runtime "$ios18_runtime" "" "" CASSINI_IOS18_RUNTIME); then
+    if ! picked=$(pick_runtime "$ios18_runtime" "" "" ZIRMETO_IOS18_RUNTIME); then
         leg_counts="no iOS $ios18_tag runtime for the iOS $ios18_tag leg"
-        die "the iOS $ios18_tag leg is on (CASSINI_IOS18=$ios18_mode) but ${picked:-the simulator runtimes could not be listed}." \
-            "Install the runtime (README, Verify), or set CASSINI_IOS18=0, which posts no commit status"
+        die "the iOS $ios18_tag leg is on (ZIRMETO_IOS18=$ios18_mode) but ${picked:-the simulator runtimes could not be listed}." \
+            "Install the runtime (README, Verify), or set ZIRMETO_IOS18=0, which posts no commit status"
     fi
     # Decision 6: by default a branch that changes views gets the full leg, every other one the smoke run.
     local views
@@ -1324,7 +1324,7 @@ ios18_preflight() {
 ios18_view_changes() {
     local base
     base=$(git -C "$root" merge-base HEAD "$(main_ref)" 2>/dev/null) || return 0
-    changed_files "$base" | grep -E '^Cassini/(Features|Design)/' | head -3 | xargs
+    changed_files "$base" | grep -E '^Zirmeto/(Features|Design)/' | head -3 | xargs
 }
 
 # The leg's part of the status, with its mode and $2 (" failed") after it: "iOS 18.2 smoke: hosted 76/76, iPhone 17/17"
@@ -1337,60 +1337,60 @@ ios18_leg_text() {
 }
 
 # The leg: this worktree's clones of the default runtime are shut down first (one runtime's simulators at a time on
-# this Mac), then `prebuilt` runs the same build's hosted and UI tests on the leg's runtime, with CASSINI_RUNTIME's
+# this Mac), then `prebuilt` runs the same build's hosted and UI tests on the leg's runtime, with ZIRMETO_RUNTIME's
 # clones, logs and timing table. smoke runs the UI tests of the smoke list on one iPhone and no iPad; full every UI
-# test, sharded as usual, and the iPad's. An -only-testing:CassiniUITests selection replaces the list, and the other
+# test, sharded as usual, and the iPad's. An -only-testing:ZirmetoUITests selection replaces the list, and the other
 # extra arguments go to its xcodebuild runs as they do here. What it ran (its leg-counts) goes into the status.
 run_ios18_leg() {
     [ "$ios18_mode" != off ] || return 0
     local args=() a line selected=0 rc=0 leg_logs envs
     leg_logs="$derived/test-logs-ios$ios18_tag"
     for a in ${extra[@]+"${extra[@]}"}; do
-        case "$a" in -only-testing:CassiniUITests/*) selected=1 ;; esac
+        case "$a" in -only-testing:ZirmetoUITests/*) selected=1 ;; esac
         args+=("$a")
     done
-    envs=(CASSINI_RUNTIME="$ios18_runtime" CASSINI_KEEP_SIMS=0)
+    envs=(ZIRMETO_RUNTIME="$ios18_runtime" ZIRMETO_KEEP_SIMS=0)
     # On a runtime with Apple speech (the leg run on iOS 26 today), every launch gets the iOS 18 facts and the UI
-    # tests expect what iOS 18 shows (CassiniUITests/DeviceUnderTest.swift), so the iOS 18 side of each test runs.
-    [ "${ios18_tag%%.*}" -lt 26 ] || envs+=(TEST_RUNNER_CASSINI_IOS18_FACTS=1)
+    # tests expect what iOS 18 shows (ZirmetoUITests/DeviceUnderTest.swift), so the iOS 18 side of each test runs.
+    [ "${ios18_tag%%.*}" -lt 26 ] || envs+=(TEST_RUNNER_ZIRMETO_IOS18_FACTS=1)
     if [ "$ios18_mode" = smoke ]; then
         if [ "$tier" = simulator ]; then
             # CI smoke retains every audit and wide-screen/iPad rotation assertion. Serial mode
             # keeps only one clone booted; legacy `all` smoke retains its existing phone-only list.
-            envs+=(CASSINI_UI_IPAD=1 CASSINI_UI_WORKERS=0)
+            envs+=(ZIRMETO_UI_IPAD=1 ZIRMETO_UI_WORKERS=0)
         else
-            envs+=(CASSINI_UI_IPAD=0 CASSINI_UI_WORKERS=1)
+            envs+=(ZIRMETO_UI_IPAD=0 ZIRMETO_UI_WORKERS=1)
         fi
         if [ $selected = 0 ]; then
             while IFS= read -r line || [ -n "$line" ]; do
                 line="${line%%#*}"; line="${line//[[:space:]]/}"
-                [ -z "$line" ] || args+=("-only-testing:CassiniUITests/$line")
+                [ -z "$line" ] || args+=("-only-testing:ZirmetoUITests/$line")
             done < "$ios18_smoke_list"
             if [ "$tier" = simulator ]; then
-                args+=("-only-testing:CassiniUITests/AccessibilityAuditTests"
-                       "-only-testing:CassiniUITests/WideScreenTests")
+                args+=("-only-testing:ZirmetoUITests/AccessibilityAuditTests"
+                       "-only-testing:ZirmetoUITests/WideScreenTests")
             fi
         fi
     fi
     # When this script owns the host lock, release it only after confirming every clone of this
     # worktree has shut down so queued waiters (e.g. cassini-mac builds on scw32) never overlap
     # a still-booted simulator. If shutdown fails or an outer caller owns the lock, retain it
-    # and pass CASSINI_IOS_LOCK_HELD=1 so prebuilt does not deadlock.
+    # and pass ZIRMETO_IOS_LOCK_HELD=1 so prebuilt does not deadlock.
     if [ -n "$lock_pid" ]; then
         if shutdown_clones; then
             release_heavy_lock
         else
             echo "  retaining host lock across iOS $ios18_tag leg: not all clones confirmed shut down" >&2
-            envs+=(CASSINI_IOS_LOCK_HELD=1)
+            envs+=(ZIRMETO_IOS_LOCK_HELD=1)
         fi
     else
         shutdown_clones || true
-        envs+=(CASSINI_IOS_LOCK_HELD=1)
+        envs+=(ZIRMETO_IOS_LOCK_HELD=1)
     fi
     step_start "iOS $ios18_tag leg ($ios18_mode)"
     rm -f "$leg_logs/leg-counts"
     # The device types follow the leg's runtime, whatever the default leg was given.
-    env -u CASSINI_POST_STATUS -u CASSINI_IPHONE -u CASSINI_IPAD "${envs[@]}" \
+    env -u ZIRMETO_POST_STATUS -u ZIRMETO_IPHONE -u ZIRMETO_IPAD "${envs[@]}" \
         /bin/bash "$root/scripts/test.sh" prebuilt ${args[@]+"${args[@]}"} || rc=$?
     step_end
     line=$(cat "$leg_logs/leg-counts" 2>/dev/null || true)
@@ -1412,33 +1412,33 @@ changed_files() {
       git -C "$root" ls-files --others --exclude-standard; } | sort -u
 }
 
-# The UI test classes that cover each area of the app. A path not listed under Cassini/ runs every class.
+# The UI test classes that cover each area of the app. A path not listed under Zirmeto/ runs every class.
 ui_classes_for() {
     case "$1" in
-        Cassini/Features/Library/*|Cassini/Features/Import/*) echo "LibraryUITests CassiniUITests NoteScreenTests TextLimitTests" ;;
-        Cassini/Features/Note/*) echo "NoteScreenTests CassiniUITests ModelDownloadFlowTests SpeakerNamingFlowTests" ;;
-        Cassini/Features/Recording/*) echo "CassiniUITests LibraryUITests TextLimitTests" ;;
-        Cassini/Features/Settings/*) echo "SettingsFlowTests CassiniUITests ModelDownloadFlowTests SpeakerNamingFlowTests TextLimitTests" ;;
-        Cassini/Features/Speakers/*) echo "SpeakerNamingFlowTests TextLimitTests CassiniUITests NoteScreenTests" ;;
-        Cassini/Features/Trash/*) echo "CassiniUITests" ;;
-        CassiniUITests/Waiting.swift) echo "ALL" ;;
-        CassiniUITests/*.swift) ui_tests "$root/$1" 2>/dev/null | cut -d/ -f1 | sort -u | tr '\n' ' ' ;;
-        Cassini/*|CassiniShared/*|CassiniActivity/*|project.yml) echo "ALL" ;;
+        Zirmeto/Features/Library/*|Zirmeto/Features/Import/*) echo "LibraryUITests ZirmetoUITests NoteScreenTests TextLimitTests" ;;
+        Zirmeto/Features/Note/*) echo "NoteScreenTests ZirmetoUITests ModelDownloadFlowTests SpeakerNamingFlowTests" ;;
+        Zirmeto/Features/Recording/*) echo "ZirmetoUITests LibraryUITests TextLimitTests" ;;
+        Zirmeto/Features/Settings/*) echo "SettingsFlowTests ZirmetoUITests ModelDownloadFlowTests SpeakerNamingFlowTests TextLimitTests" ;;
+        Zirmeto/Features/Speakers/*) echo "SpeakerNamingFlowTests TextLimitTests ZirmetoUITests NoteScreenTests" ;;
+        Zirmeto/Features/Trash/*) echo "ZirmetoUITests" ;;
+        ZirmetoUITests/Waiting.swift) echo "ALL" ;;
+        ZirmetoUITests/*.swift) ui_tests "$root/$1" 2>/dev/null | cut -d/ -f1 | sort -u | tr '\n' ' ' ;;
+        Zirmeto/*|ZirmetoShared/*|ZirmetoActivity/*|project.yml) echo "ALL" ;;
     esac
 }
 
 # The swift test targets a change reaches, through the package's dependencies.
 swift_targets_for() {
     case "$1" in
-        Sources/CassiniCore/*|Sources/CZlib/*|Package.swift|Package.resolved) echo "ALL" ;;
-        Tests/CassiniCoreTests/*) echo "CassiniCoreTests" ;;
-        Packages/CassiniNotebook/Sources/*) echo "CassiniNotebookTests CassiniEngineTests CassiniInferenceTests" ;;
-        Packages/CassiniEngine/Sources/*) echo "CassiniEngineTests CassiniInferenceTests" ;;
-        Packages/CassiniInference/Sources/*) echo "CassiniInferenceTests" ;;
-        Packages/CassiniAudio/Sources/*|Sources/COpusBridge/*) echo "CassiniAudioTests" ;;
-        Packages/CassiniSherpa/Sources/*) echo "CassiniSherpaTests" ;;
-        Packages/CassiniWhistle/Sources/*) echo "CassiniWhistleTests" ;;
-        Packages/CassiniCohere/Sources/*|Sources/CCohereBridge/*) echo "CassiniCohereTests" ;;
+        Sources/ZirmetoCore/*|Sources/CZlib/*|Package.swift|Package.resolved) echo "ALL" ;;
+        Tests/ZirmetoCoreTests/*) echo "ZirmetoCoreTests" ;;
+        Packages/ZirmetoNotebook/Sources/*) echo "ZirmetoNotebookTests ZirmetoEngineTests ZirmetoInferenceTests" ;;
+        Packages/ZirmetoEngine/Sources/*) echo "ZirmetoEngineTests ZirmetoInferenceTests" ;;
+        Packages/ZirmetoInference/Sources/*) echo "ZirmetoInferenceTests" ;;
+        Packages/ZirmetoAudio/Sources/*|Sources/COpusBridge/*) echo "ZirmetoAudioTests" ;;
+        Packages/ZirmetoSherpa/Sources/*) echo "ZirmetoSherpaTests" ;;
+        Packages/ZirmetoWhistle/Sources/*) echo "ZirmetoWhistleTests" ;;
+        Packages/ZirmetoCohere/Sources/*|Sources/CCohereBridge/*) echo "ZirmetoCohereTests" ;;
         Packages/*/Tests/*) echo "$1" | cut -d/ -f4 ;;
     esac
 }
@@ -1465,8 +1465,8 @@ tier_changed() {
         [ -n "$f" ] || continue
         swift="$swift $(swift_targets_for "$f")"
         ui="$ui $(ui_classes_for "$f")"
-        case "$f" in Cassini/*|CassiniShared/*|CassiniTests/*|Packages/*/Sources/*|Sources/*|Package.*|project.yml) hosted=1 ;; esac
-        case "$f" in Cassini/*.swift|CassiniShared/*.swift|CassiniActivity/*.swift|Cassini/Resources/Strings/*.xcstrings) strings=1 ;; esac
+        case "$f" in Zirmeto/*|ZirmetoShared/*|ZirmetoTests/*|Packages/*/Sources/*|Sources/*|Package.*|project.yml) hosted=1 ;; esac
+        case "$f" in Zirmeto/*.swift|ZirmetoShared/*.swift|ZirmetoActivity/*.swift|Zirmeto/Resources/Strings/*.xcstrings) strings=1 ;; esac
     done <<< "$files"
     swift=$(printf '%s\n' $swift | sort -u | xargs)
     ui=$(printf '%s\n' $ui | sort -u | xargs)
@@ -1487,7 +1487,7 @@ tier_changed() {
     [ $hosted = 1 ] && tier_app
     if [ -n "$ui" ]; then
         case " $ui " in *" ALL "*) ;; *)
-            local c; for c in $ui; do extra+=("-only-testing:CassiniUITests/$c"); done ;;
+            local c; for c in $ui; do extra+=("-only-testing:ZirmetoUITests/$c"); done ;;
         esac
         extra_xcodebuild_from_extra
         tier_ui
@@ -1500,7 +1500,7 @@ extra_xcodebuild_from_extra() {
     extra_xcodebuild=()
     local a
     for a in ${extra[@]+"${extra[@]}"}; do
-        case "$a" in -only-testing:CassiniUITests/*) ;; *) extra_xcodebuild+=("$a") ;; esac
+        case "$a" in -only-testing:ZirmetoUITests/*) ;; *) extra_xcodebuild+=("$a") ;; esac
     done
 }
 

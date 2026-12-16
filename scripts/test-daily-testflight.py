@@ -80,9 +80,9 @@ class ReleaseTests(unittest.TestCase):
 
     def test_pr_and_fork_runs_neither_approve_red_main_nor_block_green_main(self):
         invalid = [main_run(event='pull_request'), main_run(event='pull_request_target'),
-                   main_run(head_repository={'full_name': 'fork/cassini-ios'}),
+                   main_run(head_repository={'full_name': 'fork/zirmeto-ios'}),
                    main_run(head_repository=None), main_run(head_branch='feature'),
-                   main_run(event='schedule', head_repository={'full_name': 'fork/cassini-ios'}),
+                   main_run(event='schedule', head_repository={'full_name': 'fork/zirmeto-ios'}),
                    main_run(event='schedule', head_repository=None),
                    main_run(event='schedule', head_sha=PREVIOUS),
                    main_run(event='schedule', head_branch='feature')]
@@ -192,7 +192,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(context['head'], HEAD)
             self.assertEqual(json.loads(self.state.read_text())['reserved']['0.1.0'], int(context['build']))
             self.assertIn('lockf', args)
-            self.assertIn('CASSINI_HEAVY_LOCK_HELD=1', args)
+            self.assertIn('ZIRMETO_HEAVY_LOCK_HELD=1', args)
             if self.worker_failure:
                 raise RuntimeError('keychain locked')
             output = Path(context['output'])
@@ -556,13 +556,25 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Only TestFlight'):
                 apple.request(endpoint, 'POST', {})
 
+    def test_unregistered_or_wrong_app_never_uploads(self):
+        apple = daily.Apple.__new__(daily.Apple)
+        for app in ['', '123']:
+            with patch.object(daily, 'APP', app), patch.object(daily, 'GROUP', 'a'*36), \
+                    patch.object(apple, 'request', return_value={'data': {'attributes': {'bundleId': 'other'}}}), \
+                    patch.object(subprocess, 'run') as run:
+                with self.assertRaises(RuntimeError):
+                    daily.upload(apple, 'unused.ipa', None)
+                run.assert_not_called()
+
+    @patch.object(daily, 'APP', '123')
+    @patch.object(daily, 'GROUP', 'a'*36)
     def test_existing_internal_group_is_required_without_mutating_membership(self):
         apple = daily.Apple.__new__(daily.Apple)
         for changed in [dict(isInternalGroup=False), dict(hasAccessToAllBuilds=False), dict(name='external')]:
-            group = dict(name='cassini', isInternalGroup=True, hasAccessToAllBuilds=True, **{})
+            group = dict(name='zirmeto', isInternalGroup=True, hasAccessToAllBuilds=True, **{})
             group.update(changed)
             with patch.object(apple, 'request', side_effect=[
-                    {'data': {'attributes': {'bundleId': 'io.codemyriad.cassini'}}},
+                    {'data': {'attributes': {'bundleId': 'io.codemyriad.zirmeto'}}},
                     {'data': {'attributes': group}}]) as request:
                 with self.assertRaisesRegex(RuntimeError, 'Existing internal'):
                     apple.guard()
@@ -788,15 +800,15 @@ class ReleaseTests(unittest.TestCase):
 
     def test_launchd_uses_hourly_event_and_workflow_is_main_only_drmeyers_only(self):
         scripts = Path(__file__).parent
-        plist = plistlib.loads((scripts/'launchd/io.codemyriad.cassini.daily-testflight.plist').read_bytes())
+        plist = plistlib.loads((scripts/'launchd/io.codemyriad.zirmeto.daily-testflight.plist').read_bytes())
         self.assertEqual(plist['StartCalendarInterval'], {'Minute': 0})
         self.assertNotIn('StartInterval', plist)
         self.assertEqual(plist['ProgramArguments'], ['/usr/bin/python3', '__CONTROL__/scripts/run-in-gui.py',
             '/usr/bin/env', 'DEVELOPER_DIR=/Applications/Xcode-27.0.0.app/Contents/Developer',
-            'CASSINI_RELEASE_STDERR_RELAY=1', '__CONTROL__/scripts/scheduled-testflight.sh'])
+            'ZIRMETO_RELEASE_STDERR_RELAY=1', '__CONTROL__/scripts/scheduled-testflight.sh'])
         workflow = (scripts.parent/'.github/workflows/daily-testflight.yml').read_text()
         self.assertIn("github.ref == 'refs/heads/main'", workflow)
-        self.assertIn('[self-hosted, macOS, ARM64, cassini-ios-release-drmeyers]', workflow)
+        self.assertIn('[self-hosted, macOS, ARM64, zirmeto-ios-release-drmeyers]', workflow)
         self.assertNotIn('cm-mac-m4', workflow.split('runs-on:')[1])
         self.assertIn('cancel-in-progress: false', workflow)
 
@@ -806,7 +818,7 @@ class SchedulerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             inbox = Path(directory)/'inbox'
             stream = io.StringIO()
-            with patch.dict(os.environ, CASSINI_RELEASE_STDERR_RELAY='1'), contextlib.redirect_stderr(stream):
+            with patch.dict(os.environ, ZIRMETO_RELEASE_STDERR_RELAY='1'), contextlib.redirect_stderr(stream):
                 daily.notify_failure('[iOS] daily test release failed: English fixture', inbox)
             self.assertFalse(inbox.exists(), 'the bridge, not a second append, delivers stderr')
             self.assertEqual(stream.getvalue(), '[iOS] daily test release failed: English fixture\n')
@@ -988,7 +1000,7 @@ class SchedulerTests(unittest.TestCase):
         runner.parent.mkdir(parents=True)
         runner.write_text('#!/usr/bin/env python3\n')
         for code, stderr, pattern in [
-            (2, "PermissionError: [Errno 1] Operation not permitted: '/Volumes/DrMeyers2/cassini-ios-daily/x'\n", r'~/bin/gui-tmux\.command'),
+            (2, "PermissionError: [Errno 1] Operation not permitted: '/Volumes/DrMeyers2/zirmeto-ios-daily/x'\n", r'~/bin/gui-tmux\.command'),
             (69, 'GUI tmux session is unavailable. In the Mac\'s logged-in GUI Terminal, run ~/bin/gui-tmux.command\n', r'GUI archive session preflight failed'),
         ]:
             with self.subTest(code=code):

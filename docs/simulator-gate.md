@@ -40,15 +40,15 @@ fail the job rather than silently omitting coverage. A PR's check is head eviden
 The verified pool label is `self-hosted, macOS, ARM64, cm-mac-m4`. These runners are registered to this repository
 on the rented Macs; this label must never be attached to drmeyers. Serial UI mode bounds this run to one booted
 test simulator at a time, including the iPad. On a host with `~/bin/heavy-run`, it acquires a configured host slot
-on `.big-heavy.slot.{1,2,3}`. That wrapper's `CASSINI_HEAVY_LOCK_HELD=1` does **not** prove ownership of
-`~/.cassini-heavy.lock`. The test script also takes that shared flock, which `cassini-mac/scripts/ci-heavy.py` uses,
+on `.big-heavy.slot.{1,2,3}`. That wrapper's `ZIRMETO_HEAVY_LOCK_HELD=1` does **not** prove ownership of
+`~/.zirmeto-heavy.lock`. The test script also takes that shared flock, which `cassini-mac/scripts/ci-heavy.py` uses,
 so Mac jobs cannot overlap the iOS build/simulator tiers merely because they hold a different fleet slot.
-Only `CASSINI_IOS_LOCK_HELD=1` bypasses a nested acquisition: the iOS 18 child and the repository's lockf-based
+Only `ZIRMETO_IOS_LOCK_HELD=1` bypasses a nested acquisition: the iOS 18 child and the repository's lockf-based
 screenshot/benchmark/speaker wrappers use it. Those wrappers also pass the legacy marker to their locked command
 for older checkout compatibility, but never trust that marker to skip acquisition. The flock helper waits on process
 events and releases only after
 owned children stop; the lock inode is retained. To avoid starving concurrent `cassini-mac` jobs on shared hosts
-across a ~70-minute two-leg run, `scripts/test.sh` releases `~/.cassini-heavy.lock` at clean zero-simulator phase
+across a ~70-minute two-leg run, `scripts/test.sh` releases `~/.zirmeto-heavy.lock` at clean zero-simulator phase
 boundaries when it owns the lock itself: after `build_for_testing` in serial mode (before any simulator boots) and
 after `shutdown_clones` before the iOS 18 `prebuilt` leg acquires it fresh. The local PR screenshot driver rejects
 either enclosing lock marker.
@@ -78,7 +78,7 @@ are uploaded on success or failure and retained for seven days, identified by ru
 fails the job; no upload retry or test retry is added. Pull requests use the same `pull_request.paths` filter and
 `labeled`-safe concurrency group as `ci.yml`, so docs/screenshot-only PRs skip the gate and superseded PR pushes cancel
 older in-flight runs without cancelling `labeled`, `schedule`, or `workflow_dispatch` runs.
-`CASSINI_POST_STATUS=0` means this job cannot manufacture the legacy status; its token has no statuses-write scope.
+`ZIRMETO_POST_STATUS=0` means this job cannot manufacture the legacy status; its token has no statuses-write scope.
 
 ## One-day comparison, then a separate decision
 

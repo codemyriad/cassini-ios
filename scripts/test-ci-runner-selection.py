@@ -177,7 +177,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", triggers)
         # Main CI remains exact-head evidence for release; simulator cadence does not change it.
         self.assertIn("\n  push:\n    branches: [main]\n", (WORKFLOWS / "ci.yml").read_text())
-        mode = re.search(r"CASSINI_IOS18: \$\{\{ (.+) \}\}", text).group(1)
+        mode = re.search(r"ZIRMETO_IOS18: \$\{\{ (.+) \}\}", text).group(1)
         mode = mode.replace("github.event.pull_request.labels.*.name", "labels")
         mode = mode.replace("&&", " and ").replace("||", " or ")
         guard = re.search(r"(?m)^    if: (.+)$", text).group(1).replace("&&", " and ").replace("||", " or ")
@@ -284,7 +284,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
         for wf, job, value in seen:
             with self.subTest(workflow=wf, job=job):
                 if (wf, job) == ("daily-testflight.yml", "testflight"):
-                    self.assertEqual(value, "[self-hosted, macOS, ARM64, cassini-ios-release-drmeyers]")
+                    self.assertEqual(value, "[self-hosted, macOS, ARM64, zirmeto-ios-release-drmeyers]")
                 elif (wf, job) in {("simulator-gate.yml", "simulator-gate"), ("screenshots.yml", "screenshots")}:
                     self.assertEqual(value, "[self-hosted, macOS, ARM64, cm-mac-m4]")
                 elif (wf, job) == ("screenshot-refresh.yml", "refresh"):
@@ -309,8 +309,8 @@ class CiRunnerSelectionTests(unittest.TestCase):
         self.assertNotIn("pull_request_target:", text)
         self.assertIn("contents: read", text)
         for event in ["push", "workflow_dispatch", "pull_request", "schedule", "pull_request_target"]:
-            for repo in ["codemyriad/cassini-ios", "fork/cassini-ios"]:
-                for head in ["codemyriad/cassini-ios", "fork/cassini-ios"]:
+            for repo in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
+                for head in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
                     for label in ["screenshots", "full-ci"]:
                         for ref in ["refs/heads/main", "refs/heads/feature"]:
                             github = SimpleNamespace(event_name=event, repository=repo, ref=ref, event=SimpleNamespace(
@@ -329,8 +329,8 @@ class CiRunnerSelectionTests(unittest.TestCase):
         guard = guard.replace("github.event.pull_request.labels.*.name", "labels")
         self.assertNotIn("pull_request_target:", text)
         for event in ["push", "workflow_dispatch", "pull_request", "schedule", "pull_request_target", "workflow_run", "issue_comment"]:
-            for repo in ["codemyriad/cassini-ios", "fork/cassini-ios"]:
-                for head in ["codemyriad/cassini-ios", "fork/cassini-ios", "", None]:
+            for repo in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
+                for head in ["codemyriad/cassini-ios", "fork/zirmeto-ios", "", None]:
                     for ref in ["refs/heads/main", "refs/heads/feature", "refs/pull/123/merge"]:
                         metadata = _NULL if head is None else SimpleNamespace(full_name=head)
                         payload = SimpleNamespace(pull_request=SimpleNamespace(head=SimpleNamespace(repo=metadata)),
@@ -349,19 +349,19 @@ class CiRunnerSelectionTests(unittest.TestCase):
         for prohibited in ["secrets.", "GH_TOKEN:", "GITHUB_TOKEN:", "statuses: write", "id-token:",
                            "altool", "testflight.py", "archive.py", "-allowProvisioningUpdates", "security ", "sudo "]:
             self.assertNotIn(prohibited, text)
-        for line in ["CASSINI_POST_STATUS: '0'", "CASSINI_CONFORMANCE_REQUIRED: '1'",
-                     "CASSINI_UI_IPAD: '1'", "CASSINI_KEEP_SIMS: '0'", "fetch-depth: 0"]:
+        for line in ["ZIRMETO_POST_STATUS: '0'", "ZIRMETO_CONFORMANCE_REQUIRED: '1'",
+                     "ZIRMETO_UI_IPAD: '1'", "ZIRMETO_KEEP_SIMS: '0'", "fetch-depth: 0"]:
             self.assertIn(line, text)
         self.assertEqual(text.count("persist-credentials: false"), 2)
         self.assertIn("github.event.pull_request.head.sha || github.sha", text)
-        self.assertIn("printf 'CASSINI_SIM_PREFIX=ts-ci-ios-%s\\n'", text)
+        self.assertIn("printf 'ZIRMETO_SIM_PREFIX=ts-ci-ios-%s\\n'", text)
         self.assertIn('"$RUNNER_NAME" >> "$GITHUB_ENV"', text)
-        self.assertIn("always() && env.CASSINI_SIM_PREFIX != ''", text)
+        self.assertIn("always() && env.ZIRMETO_SIM_PREFIX != ''", text)
         self.assertIn("exec scripts/simulator-gate.sh run", text)
         self.assertIn("run: scripts/simulator-gate.sh clean", text)
-        self.assertIn("CASSINI_GATE_OWNER_FILE=", text)
+        self.assertIn("ZIRMETO_GATE_OWNER_FILE=", text)
         self.assertNotIn("-only-testing", text)
-        self.assertNotIn("CASSINI_IOS18_RUNTIME:", text)
+        self.assertNotIn("ZIRMETO_IOS18_RUNTIME:", text)
         self.assertRegex(text, r"(?s)Remove only this run's simulator clones\n        if: always\(\).*?scripts/simulator-gate.sh clean")
         self.assertRegex(text, r"(?s)actions/upload-artifact@v7\n        if: always\(\).*?test-logs\*")
 
@@ -379,8 +379,8 @@ class CiRunnerSelectionTests(unittest.TestCase):
                 with self.subTest(runner=runner):
                     if runner in ("scw32-ios-1", "scw32-ios-2", "scw-m4-ios-1"):
                         self.assertEqual(result.returncode, 0, result.stderr)
-                        self.assertEqual(target.read_text(), f"CASSINI_SIM_PREFIX=ts-ci-ios-{runner}\n"
-                                         f"CASSINI_GATE_OWNER_FILE={directory}/cassini-simulator-123-2.pid\n")
+                        self.assertEqual(target.read_text(), f"ZIRMETO_SIM_PREFIX=ts-ci-ios-{runner}\n"
+                                         f"ZIRMETO_GATE_OWNER_FILE={directory}/zirmeto-simulator-123-2.pid\n")
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertFalse(target.exists())
@@ -391,7 +391,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
         guard = re.search(r"(?m)^    if: (.+)$", text).group(1).replace("&&", " and ")
         for event in ["workflow_dispatch", "push", "schedule", "pull_request", "pull_request_target", "workflow_run"]:
             for ref in ["refs/heads/main", "refs/heads/feature", "refs/pull/123/merge"]:
-                for repository in ["codemyriad/cassini-ios", "fork/cassini-ios"]:
+                for repository in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
                     github = SimpleNamespace(event_name=event, ref=ref, repository=repository)
                     actual = eval(guard, {"__builtins__": {}}, {"github": github})
                     self.assertEqual(actual, event == "workflow_dispatch" and ref == "refs/heads/main"
@@ -430,7 +430,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
                             select_runner(value, {"CM_MAC_RUNNER": setting}, event_name=event_name, head_repo=head_repo),
                             CM_MAC_M4,
                         )
-            for untrusted_head in ("fork/cassini-ios", "codemyriad/other-repo", "", None):
+            for untrusted_head in ("fork/zirmeto-ios", "codemyriad/other-repo", "", None):
                 with self.subTest(where=where, untrusted_head=untrusted_head):
                     self.assertEqual(
                         select_runner(
@@ -471,30 +471,30 @@ class CiRunnerSelectionTests(unittest.TestCase):
         self.assertIn("scripts/test.sh app", ci_text)
         self.assertNotIn('"$HOME/bin/heavy-run"', ci_text)
         build_job = ci_text.split("\n  fast-and-build:\n", 1)[1]
-        lock_minutes = int(re.search(r"CASSINI_LOCK_MINUTES: '([0-9]+)'", build_job).group(1))
+        lock_minutes = int(re.search(r"ZIRMETO_LOCK_MINUTES: '([0-9]+)'", build_job).group(1))
         job_minutes = int(re.search(r"timeout-minutes: ([0-9]+)", build_job).group(1))
         gate_text = (WORKFLOWS / "simulator-gate.yml").read_text()
         gate_minutes = int(re.search(r"timeout-minutes: ([0-9]+)", gate_text).group(1))
-        gate_lock_minutes = int(re.search(r"CASSINI_LOCK_MINUTES: '([0-9]+)'", gate_text).group(1))
+        gate_lock_minutes = int(re.search(r"ZIRMETO_LOCK_MINUTES: '([0-9]+)'", gate_text).group(1))
         self.assertGreaterEqual(gate_minutes, gate_lock_minutes + 60,
                                 "a queued gate needs its full run and cleanup after the lock wait")
         self.assertEqual(lock_minutes, 120, "CI must tolerate two queued simulator gates")
         self.assertEqual(job_minutes, 150)
         self.assertGreaterEqual(job_minutes - lock_minutes, 30,
                                 "lock queuing must leave the existing build/performance work budget")
-        self.assertIn('(CASSINI_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log', ci_text)
+        self.assertIn('(ZIRMETO_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log', ci_text)
         self.assertLess(
             ci_text.index("uses: actions/upload-artifact@v7"),
             ci_text.index("- name: Remove only this run's simulator clones"),
         )
 
         test_sh = (ROOT / "scripts/test.sh").read_text(encoding="utf-8")
-        self.assertIn('export TEST_RUNNER_CASSINI_PERF_GATE="$CASSINI_PERF_GATE"', test_sh)
-        self.assertIn("unset TEST_RUNNER_CASSINI_PERF_GATE", test_sh)
+        self.assertIn('export TEST_RUNNER_ZIRMETO_PERF_GATE="$ZIRMETO_PERF_GATE"', test_sh)
+        self.assertIn("unset TEST_RUNNER_ZIRMETO_PERF_GATE", test_sh)
 
         group_expr = re.search(r"(?m)^  group: ci-\$\{\{ (.+) \}\}$", ci_text).group(1)
         cancel_expr = re.search(r"(?m)^  cancel-in-progress: \$\{\{ (.+) \}\}$", ci_text).group(1)
-        perf_expr = re.search(r"(?m)^  CASSINI_PERF_GATE: \$\{\{ (.+) \}\}$", ci_text).group(1)
+        perf_expr = re.search(r"(?m)^  ZIRMETO_PERF_GATE: \$\{\{ (.+) \}\}$", ci_text).group(1)
 
         def parse_jobs(text: str) -> dict[str, tuple[list[str], str]]:
             body = text.split("\njobs:\n", 1)[1]
@@ -546,7 +546,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
             self.assertTrue(bool(eval_gha_expr(cancel_expr, event_name="pull_request", action=action)))
             self.assertEqual(eval_gha_expr(perf_expr, event_name="pull_request", action=action), "")
 
-        # 2. Labeled PR with full-ci: isolated non-cancelling group, full DAG runs, CASSINI_PERF_GATE == '1'
+        # 2. Labeled PR with full-ci: isolated non-cancelling group, full DAG runs, ZIRMETO_PERF_GATE == '1'
         self.assertEqual(
             simulate_dag(
                 ci_jobs,

@@ -64,7 +64,7 @@ def main(arguments):
             'Signing is permitted only on drmeyers')
     context = json.loads(Path(arguments[0]).read_text())
     require(os.environ.get('GUIRUN_INSIDE') == '1', 'Signing requires scripts/run-in-gui.py')
-    require(os.environ.get('CASSINI_HEAVY_LOCK_HELD') == '1', 'Controller must acquire the host heavy lock first')
+    require(os.environ.get('ZIRMETO_HEAVY_LOCK_HELD') == '1', 'Controller must acquire the host heavy lock first')
     source, output = Path(context['source']).resolve(), Path(context['output']).resolve()
     mount = Path('/Volumes/DrMeyers2')
     require(os.path.ismount(mount) and output.is_relative_to(mount) and output.is_dir(),
@@ -76,15 +76,15 @@ def main(arguments):
         require(re.fullmatch(r'[0-9a-f]{64}', context[kind + '_certificate_sha256']), 'Missing signing baseline')
     key = Path(context['key_path'])
     require(key.is_file() and not key.stat().st_mode & 0o077, 'Existing ASC key is missing or not private')
-    require(os.environ.get('CASSINI_SHERPA_LOCAL', '0') in ('', '0'), 'Local native-runtime overrides cannot be released')
+    require(os.environ.get('ZIRMETO_SHERPA_LOCAL', '0') in ('', '0'), 'Local native-runtime overrides cannot be released')
 
     frozen_source(source, context['head'])
     admission(output)
     env = os.environ.copy()
     for name in ('tmp', 'cache', 'module-cache'):
         (output / name).mkdir(exist_ok=True)
-    env.update(TMPDIR=str(output / 'tmp') + '/', CASSINI_WHISTLE_CACHE=str(output / 'cache/whistle'),
-               CASSINI_WHISTLE_LAB_FIXTURES='0', CLANG_MODULE_CACHE_PATH=str(output / 'module-cache'),
+    env.update(TMPDIR=str(output / 'tmp') + '/', ZIRMETO_WHISTLE_CACHE=str(output / 'cache/whistle'),
+               ZIRMETO_WHISTLE_LAB_FIXTURES='0', CLANG_MODULE_CACHE_PATH=str(output / 'module-cache'),
                SWIFTPM_MODULECACHE_OVERRIDE=str(output / 'module-cache'))
     env.setdefault('DEVELOPER_DIR', '/Applications/Xcode-27.0.0.app/Contents/Developer')
 
@@ -117,19 +117,19 @@ def main(arguments):
     from whistle_binary_identity import identity
     auth = ['-allowProvisioningUpdates', '-authenticationKeyPath', str(key), '-authenticationKeyID',
             context['key_id'], '-authenticationKeyIssuerID', context['issuer_id']]
-    archive = output / 'Cassini.xcarchive'
+    archive = output / 'Zirmeto.xcarchive'
     run('xcodegen', ['xcodegen', 'generate'])
-    run('archive', ['xcodebuild', 'archive', '-jobs', '2', '-project', 'Cassini.xcodeproj', '-scheme',
-        'CassiniInternal', '-configuration', 'Internal', '-destination', 'generic/platform=iOS', '-archivePath',
+    run('archive', ['xcodebuild', 'archive', '-jobs', '2', '-project', 'Zirmeto.xcodeproj', '-scheme',
+        'ZirmetoInternal', '-configuration', 'Internal', '-destination', 'generic/platform=iOS', '-archivePath',
         str(archive), '-derivedDataPath', str(output / 'DerivedData.noindex'), '-clonedSourcePackagesDirPath',
         str(output / 'SourcePackages'), '-packageCachePath', str(output / 'PackageCache')] + auth +
         ['CURRENT_PROJECT_VERSION=' + context['build'], 'MARKETING_VERSION=' + context['version'],
-         'CASSINI_WHISTLE_LAB_FIXTURES=0', 'COMPILER_INDEX_STORE_ENABLE=NO'])
+         'ZIRMETO_WHISTLE_LAB_FIXTURES=0', 'COMPILER_INDEX_STORE_ENABLE=NO'])
 
     def verify(app, distribution):
         label = 'distribution' if distribution else 'archive'
-        bundles = [app, app / 'PlugIns/CassiniActivity.appex']
-        for bundle, identifier in zip(bundles, ['io.codemyriad.cassini', 'io.codemyriad.cassini.activity']):
+        bundles = [app, app / 'PlugIns/ZirmetoActivity.appex']
+        for bundle, identifier in zip(bundles, ['io.codemyriad.zirmeto', 'io.codemyriad.zirmeto.activity']):
             info = plistlib.loads((bundle / 'Info.plist').read_bytes())
             require(info['CFBundleIdentifier'] == identifier and info['CFBundleVersion'] == context['build']
                     and info['CFBundleShortVersionString'] == context['version']
@@ -137,6 +137,8 @@ def main(arguments):
             entitlements = plistlib.loads(run(label + '-' + bundle.name + '-entitlements',
                 ['codesign', '-d', '--entitlements', '-', '--xml', str(bundle)], capture=True, timeout=60))
             require(entitlements.get('com.apple.developer.team-identifier') == '4LS8W738Y3', 'Signing team changed')
+            require(entitlements.get("com.apple.security.application-groups") == ["group.io.codemyriad.zirmeto"],
+                    label + ": unexpected shared container")
             require(not distribution or entitlements.get('get-task-allow', False) is False, 'Distribution debug entitlement')
             if bundle == app:
                 require(entitlements.get('com.apple.developer.kernel.increased-memory-limit') is True,
@@ -155,7 +157,7 @@ def main(arguments):
         require(manifest['identitySchema'] == 'cassini-whistle-sections-v1' and manifest['target'] == 'ios-arm64'
                 and manifest['engineRevision'] == pins['engineRevision']
                 and manifest['minimumOS'] == pins['deploymentTarget'], 'Whistle metadata disagrees with pins')
-        runtime = app / 'Frameworks/CassiniWhistleRuntime.framework/CassiniWhistleRuntime'
+        runtime = app / 'Frameworks/ZirmetoWhistleRuntime.framework/ZirmetoWhistleRuntime'
         require(identity(runtime.read_bytes()) == manifest['runtimeIdentity'], 'Whistle runtime identity mismatch')
         for name in ('whistle.cact', 'silero-vad-6.3.onnx'):
             file, pin = app / 'Whistle' / name, pins['artifacts'][name]
@@ -163,16 +165,16 @@ def main(arguments):
         require(manifest['modelSha256'] == pins['artifacts']['whistle.cact']['sha256'], 'Whistle model metadata mismatch')
         run(label + '-minimum-os', [sys.executable, str(source / 'scripts/check-embedded-minos.py'), str(app)], timeout=60)
 
-    verify(archive / 'Products/Applications/Cassini.app', False)
+    verify(archive / 'Products/Applications/Zirmeto.app', False)
     options = output / 'ExportOptions.plist'
     options.write_bytes(plistlib.dumps(dict(method='app-store-connect', destination='export', teamID='4LS8W738Y3',
         signingStyle='automatic', manageAppVersionAndBuildNumber=False, testFlightInternalTestingOnly=True)))
     admission(output)
     run('export', ['xcodebuild', '-exportArchive', '-archivePath', str(archive), '-exportPath', str(output / 'export'),
                   '-exportOptionsPlist', str(options)] + auth)
-    ipa = output / 'export/Cassini.ipa'
+    ipa = output / 'export/Zirmeto.ipa'
     run('inspect-export', ['ditto', '-x', '-k', str(ipa), str(output / 'export-inspection')], timeout=120)
-    verify(output / 'export-inspection/Payload/Cassini.app', True)
+    verify(output / 'export-inspection/Payload/Zirmeto.app', True)
     frozen_source(source, context['head'])
     artifact = {key: context[key] for key in ('head', 'version', 'build')}
     artifact.update(ipa=str(ipa), sha256=sha256(ipa), bytes=ipa.stat().st_size)

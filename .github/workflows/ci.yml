@@ -3,7 +3,7 @@
 # conformance vectors required) and `scripts/test.sh build` (the app, its extension and the test bundles, built for the
 # iOS Simulator, then checked that no embedded binary needs a newer iOS than the app). The simulator tiers (hosted and
 # UI tests) also run in simulator-gate.yml as an observational check. The existing merge gate remains the
-# drmeyers/test-all status that `CASSINI_POST_STATUS=1 scripts/test.sh all` posts (D66), pending a day of comparison.
+# drmeyers/test-all status that `ZIRMETO_POST_STATUS=1 scripts/test.sh all` posts (D66), pending a day of comparison.
 #
 # Pull requests keep the code path filter. Every main push runs, including docs/tooling-only merges,
 # so unattended TestFlight always has an exact-head CI result to check.
@@ -12,11 +12,11 @@ name: CI
 on:
   pull_request:
     paths:
-      - 'Cassini/**'
-      - 'CassiniActivity/**'
-      - 'CassiniShared/**'
-      - 'CassiniTests/**'
-      - 'CassiniUITests/**'
+      - 'Zirmeto/**'
+      - 'ZirmetoActivity/**'
+      - 'ZirmetoShared/**'
+      - 'ZirmetoTests/**'
+      - 'ZirmetoUITests/**'
       - 'contracts/**'
       - 'Packages/**'
       - 'Whistle/**'
@@ -80,7 +80,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 env:
-  CASSINI_PERF_GATE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '1' || '' }}
+  ZIRMETO_PERF_GATE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '1' || '' }}
 
 permissions:
   contents: read
@@ -96,15 +96,15 @@ jobs:
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.CM_MAC_RUNNER == 'cm-mac-m4' && fromJSON('["self-hosted","macOS","ARM64","cm-mac-m4"]') || 'xcode-27' }}
     timeout-minutes: 20
     env:
-      CASSINI_CONFORMANCE_REQUIRED: '1'
+      ZIRMETO_CONFORMANCE_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v7
         with:
-          path: cassini-ios
+          path: zirmeto-ios
           # The no-visual-change plumbing generator verifies its frozen public baseline.
           fetch-depth: 0
       - name: Check generated brand colours and literal boundaries
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
           python3 scripts/generate-brand-colors.py --check
           python3 scripts/test-brand-colors.py
@@ -113,10 +113,10 @@ jobs:
         # The private source is read with the trusted runner's existing read-only gh access.
         # Fork jobs remain on hosted runners and run offline checks without private access.
         if: github.repository == 'codemyriad/cassini-ios' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: python3 scripts/check-brand-upstream.py
       - name: Test harness regressions
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
           python3 scripts/generate-status-badge-strings.py --check
           python3 scripts/generate-meeting-strings.py --check
@@ -128,8 +128,8 @@ jobs:
           python3 scripts/test-library-strings.py
           python3 scripts/test-wave5-strings.py
           python3 scripts/test-status-badge-strings.py
-          python3 Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/vectors/states/verify.py
-          python3 Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/vectors/states/test_contract.py
+          python3 Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/vectors/states/verify.py
+          python3 Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/vectors/states/test_contract.py
           python3 scripts/test-ci-runner-selection.py
           python3 scripts/test-screenshot-refresh.py
           python3 scripts/test-daily-testflight.py
@@ -145,12 +145,12 @@ jobs:
           python3 scripts/test-devicefarm-qualify.py
           python3 scripts/test-test-runtime.py
       - name: Whistle pinned-input, SDK closure and runtime-export regressions
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
           python3 scripts/test-bundle-whistle.py
           python3 scripts/test-check-whistle-runtime-exports.py
       - name: GUI runner event and lifecycle regressions
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: python3 scripts/test-run-in-gui.py
 
   fast-and-build:
@@ -164,14 +164,14 @@ jobs:
     # plus the existing 30-minute work budget; compilation and simulator work still share one host lock.
     timeout-minutes: 150
     env:
-      CASSINI_CONFORMANCE_REQUIRED: '1'
-      CASSINI_KEEP_SIMS: '0'
-      CASSINI_UI_WORKERS: '0'
-      CASSINI_LOCK_MINUTES: '120'
+      ZIRMETO_CONFORMANCE_REQUIRED: '1'
+      ZIRMETO_KEEP_SIMS: '0'
+      ZIRMETO_UI_WORKERS: '0'
+      ZIRMETO_LOCK_MINUTES: '120'
     steps:
       - uses: actions/checkout@v7
         with:
-          path: cassini-ios
+          path: zirmeto-ios
       # Beside the repository, where scripts/test.sh looks for the conformance vectors.
       - uses: actions/checkout@v7
         with:
@@ -190,22 +190,22 @@ jobs:
           command -v xcodegen >/dev/null || brew install xcodegen
           command -v cmake >/dev/null || brew install cmake
       - name: String catalogs and package tests
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: scripts/test.sh fast
       - name: Build for testing (and hosted tests on nightly / full-ci)
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
-          if [ "${CASSINI_PERF_GATE:-}" = "1" ]; then
+          if [ "${ZIRMETO_PERF_GATE:-}" = "1" ]; then
             runner_slug=$(printf '%s' "${RUNNER_NAME:-hosted}" | tr -cs 'A-Za-z0-9._-' '-' | sed 's/^-*//; s/-*$//')
             prefix="ts-ci-perf-${runner_slug:-hosted}"
-            printf 'CASSINI_SIM_PREFIX=%s\n' "$prefix" >> "$GITHUB_ENV"
-            export CASSINI_SIM_PREFIX="$prefix"
+            printf 'ZIRMETO_SIM_PREFIX=%s\n' "$prefix" >> "$GITHUB_ENV"
+            export ZIRMETO_SIM_PREFIX="$prefix"
             scripts/test.sh clean
-            # scripts/test.sh app acquires ~/.cassini-heavy.lock itself via start_heavy/take_heavy_lock;
+            # scripts/test.sh app acquires ~/.zirmeto-heavy.lock itself via start_heavy/take_heavy_lock;
             # no fleet-slot wrapper is needed (its .big-heavy.slot.* locks are separate).
             scripts/test.sh app
-            grep -E "^Test Case '-\[CassiniTests\.LibraryScreenTests testAThousandNotesFilterWithoutDroppingFrames\]' passed \(" DerivedData.noindex/test-logs/hosted.log
-            grep -F "(CASSINI_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log
+            grep -E "^Test Case '-\[ZirmetoTests\.LibraryScreenTests testAThousandNotesFilterWithoutDroppingFrames\]' passed \(" DerivedData.noindex/test-logs/hosted.log
+            grep -F "(ZIRMETO_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log
           else
             scripts/test.sh build
           fi
@@ -215,9 +215,9 @@ jobs:
         continue-on-error: true
         with:
           name: test-logs-${{ github.sha }}
-          path: cassini-ios/DerivedData.noindex/test-logs
+          path: zirmeto-ios/DerivedData.noindex/test-logs
           retention-days: 14
       - name: Remove only this run's simulator clones
-        if: always() && env.CASSINI_PERF_GATE == '1' && env.CASSINI_SIM_PREFIX != ''
-        working-directory: cassini-ios
+        if: always() && env.ZIRMETO_PERF_GATE == '1' && env.ZIRMETO_SIM_PREFIX != ''
+        working-directory: zirmeto-ios
         run: scripts/test.sh clean

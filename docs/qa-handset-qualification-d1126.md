@@ -2,7 +2,7 @@
 
 Empirical physical-handset qualification of `transcribeWhileRecording` vs. `afterStop` / `recordOnly` on real iPhones via AWS Device Farm (D89) for **Parakeet Ultra (+ streaming Sortformer + CAM++ saved voices)** and **Whistle**, prior to enabling recording-time precomputation on any iOS device profile.
 
-- **Code baseline:** `bd600826` (`main`, after `D-1123` PR #179) + `CassiniTests/HandsetQualificationTests.swift` and `scripts/devicefarm-qualify.py`.
+- **Code baseline:** `bd600826` (`main`, after `D-1123` PR #179) + `ZirmetoTests/HandsetQualificationTests.swift` and `scripts/devicefarm-qualify.py`.
 - **Shared contracts:** `cassini-ux/contract/HEAD-START-TRANSCRIPTION.md` (`D109`), `cassini-ux/decisions/DECISIONS-UX.md` (`D89`).
 - **Shipped default:** remains `afterStop` (no UI or default-mode change in this PR).
 
@@ -25,7 +25,7 @@ Empirical physical-handset qualification of `transcribeWhileRecording` vs. `afte
 
 Audio: 300 s 48 kHz mono PCM16LE 3-speaker real speech (bundled `WhistleTests/jfk.wav` at 1.00×, 0.86×, 1.16× pitch/rate profiles with 0.6 s silence gaps). Saved-voice store populated with **3 real CAM++-enrolled voices** (`Alice`, `Bruno`, `Carla`).
 
-*Note: The empirical table below was captured from the identical-CAF paired qualification pass (verifying `D109` §1.3 zero-drift checkpoint resume); its latency figures represent post-`precomputer.stop` transcription-job latency until remeasured. Following cross-model review, `HandsetQualificationTests` was updated to also drive both modes through production `RecordingController.finishAudio` (`afterStop` → `audio.m4a` vs. `transcribeWhileRecording` → `capture.caf`) and `PortableExportService.export` (`.opus` `CassiniDocument` verification) with timing starting at capture stop and in-place CAF header finalization (avoiding a full-CAF rewrite on Stop), verified in the always-on contract test.*
+*Note: The empirical table below was captured from the identical-CAF paired qualification pass (verifying `D109` §1.3 zero-drift checkpoint resume); its latency figures represent post-`precomputer.stop` transcription-job latency until remeasured. Following cross-model review, `HandsetQualificationTests` was updated to also drive both modes through production `RecordingController.finishAudio` (`afterStop` → `audio.m4a` vs. `transcribeWhileRecording` → `capture.caf`) and `PortableExportService.export` (`.opus` `ZirmetoDocument` verification) with timing starting at capture stop and in-place CAF header finalization (avoiding a full-CAF rewrite on Stop), verified in the always-on contract test.*
 
 | Handset (OS) | Engine | Mode | Transcription-Job Latency (s, post-`precomputer.stop`) | Speedup | Post-Stop Units | Words / Speakers / Matched Voices | Peak Footprint (MiB) | Min Free RAM (MiB) | Memory Warnings | Peak Thermal | CPU Time (s) | Equivalence |
 | --- | --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: | --- |
@@ -101,10 +101,10 @@ AWS Device Farm handsets run in USB-powered server racks under headless `XCTest`
 
 ```bash
 # Fast deterministic contract test on Simulator (always enabled in scripts/test.sh app):
-scripts/test.sh app -only-testing:CassiniTests/HandsetQualificationTests
+scripts/test.sh app -only-testing:ZirmetoTests/HandsetQualificationTests
 
 # 5-min paired qualification on a physical iPhone (AWS Device Farm, D89 $160/mo budget guard):
-AWS_PROFILE=cassini-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
+AWS_PROFILE=zirmeto-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
   --device-arn <DEVICE_ARN> \
   --pool-name d1126-iphone14pro-27.0 \
   --name d1126-iphone14pro-5min \
@@ -112,7 +112,7 @@ AWS_PROFILE=cassini-devicefarm uv run --with boto3 python3 scripts/devicefarm-qu
   --short-seconds 300 --timeout-minutes 30
 
 # 30-min continuous Parakeet or Whistle qualification:
-AWS_PROFILE=cassini-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
+AWS_PROFILE=zirmeto-devicefarm uv run --with boto3 python3 scripts/devicefarm-qualify.py \
   --device-arn <DEVICE_ARN> \
   --pool-name d1126-iphone11-18.6.2 \
   --name d1126-iphone11-30min-parakeet \

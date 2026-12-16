@@ -2,14 +2,17 @@
 
 The approved slots are **09:00, 14:00 and 20:00 Europe/Berlin**, including daylight saving time.
 The drmeyers LaunchAgent wakes hourly at minute zero; the controller checks the named Berlin zone before doing work.
-`workflow_dispatch` uses the same controller on the exclusive `cassini-ios-release-drmeyers` runner label.
+`workflow_dispatch` uses the same controller on the exclusive `zirmeto-ios-release-drmeyers` runner label.
 Neither route signs on the rented Mac/pool runners. Both controller and archive worker reject a different hostname.
 No scheduler or runner is installed merely by merging this PR. Activation requires the coordinator’s explicit go-ahead.
 
-Existing manual archive/export, GUI/keychain, Apple upload/processing and internal `cassini` group are reused.
+Delivery is disabled until Chris supplies `ZIRMETO_ASC_APP_ID` and `ZIRMETO_ASC_GROUP_ID`
+in the release environment. Start with fresh controller state and profiles. The controller checks the
+record’s bundle ID and internal group before delivery. The archive worker verifies both signed bundles,
+their App Group and the app’s increased memory entitlement before returning an IPA.
 The added pipeline admits current `main` at slot start, waits up to 45 minutes if the newest exact-head main CI run from this repository's push/workflow_dispatch/schedule events is still in progress, and reports
 unchanged, red, or timed-out main CI as a skip. Every push to main and nightly schedule runs CI; only pull requests retain path filters. After archive and validation it publishes the admitted SHA even if `main` fast-forwarded during the build, provided the admitted SHA remains an ancestor of canonical `main` and its latest CI is still green. A private local mutex
-serializes calendar/manual calls; only archive/export hold `~/.cassini-heavy.lock`. Resource/keychain checks happen
+serializes calendar/manual calls; only archive/export hold `~/.zirmeto-heavy.lock`. Resource/keychain checks happen
 inside that lock. A locked keychain fails with the exact Keychain Access unlock instruction; no identity is changed.
 
 Build numbers are allocated from the current marketing version's Apple builds and durable local reservations.
@@ -49,18 +52,18 @@ never clear intent merely to retry an upload. Failed archive numbers remain rese
 ## Activation on drmeyers only after explicit coordinator authorization
 
 Use a dedicated clean **main** clone (not an agent feature worktree) at
-`~/dev/cassini-ios-daily-host`. Keep the existing GUI tmux session available (`~/bin/gui-tmux.command` in the
+`~/dev/zirmeto-ios-daily-host`. Keep the existing GUI tmux session available (`~/bin/gui-tmux.command` in the
 logged-in Terminal). Retain the existing private `.p8` under `~/.appstoreconnect/private_keys/` and issuer file
 `~/.appstoreconnect/issuer-id.txt`; credentials are never copied to Actions or another Mac.
 
-Create private config `~/.config/cassini/ios-daily-release.json` (0600), using absolute paths:
+Create private config `~/.config/zirmeto/ios-daily-release.json` (0600), using absolute paths:
 
 ```json
 {
-  "source": "/Users/silvio/dev/cassini-ios-daily-host",
-  "state_dir": "/Users/silvio/.local/state/cassini-ios-daily",
-  "output_root": "/Volumes/DrMeyers2/cassini-ios-daily",
-  "notification_file": "/Users/silvio/dev/cassini-coordination/DAILY-TEST-RELEASES-IOS.log",
+  "source": "/Users/silvio/dev/zirmeto-ios-daily-host",
+  "state_dir": "/Users/silvio/.local/state/zirmeto-ios-daily",
+  "output_root": "/Volumes/DrMeyers2/zirmeto-ios-daily",
+  "notification_file": "/Users/silvio/dev/zirmeto-coordination/DAILY-TEST-RELEASES-IOS.log",
   "initial_release_head": "<40-character source SHA of the last verified TestFlight>",
   "development_certificate_sha256": "<SHA256 of the existing archive leaf certificate>",
   "distribution_certificate_sha256": "<SHA256 of the existing exported app leaf certificate>"
@@ -73,7 +76,7 @@ USB storage is absent; build outputs, Swift/Whistle/package/module caches, GUI t
 A stale `/Volumes/DrMeyers2` directory is refused. Archives/results are retained for diagnosis; monitor external free
 space and remove only this pipeline's own obsolete build outputs after preserving required evidence.
 
-Render `scripts/launchd/io.codemyriad.cassini.daily-testflight.plist` by replacing `__CONTROL__` with the dedicated
+Render `scripts/launchd/io.codemyriad.zirmeto.daily-testflight.plist` by replacing `__CONTROL__` with the dedicated
 clone's absolute path and `__HOME__` with the home path, then place it in `~/Library/LaunchAgents/`. Validate it with
 `plutil -lint`, then load it using `launchctl bootstrap gui/$(id -u) <plist>`. The hourly wake follows Berlin slots in
 Python independently of the host's configured time zone; it does not use an elapsed-time timer. The shell wrapper
@@ -85,12 +88,12 @@ touch the clone or shared refs. The private lock-transfer CLI options are implem
 The LaunchAgent enters `run-in-gui.py` first. An Aqua LaunchAgent by itself does not inherit Terminal's removable-
 volume permission: the controller creates external outputs before the archive worker starts. The existing GUI tmux
 server must therefore supply Terminal's approved context to the whole scheduled controller. No new permission or
-signing identity is created. `CASSINI_RELEASE_STDERR_RELAY=1` applies only inside this launchd bridge: stderr is
+signing identity is created. `ZIRMETO_RELEASE_STDERR_RELAY=1` applies only inside this launchd bridge: stderr is
 forwarded to the coordinator inbox, so the controller does not append the same failure a second time. Direct manual
 runs keep their normal notification path. Prove activation by starting a no-upload audit through launchd itself;
 a shell/guirun-only dry run cannot establish the LaunchAgent's volume access.
 
-For manual dispatch, register a drmeyers-only Actions runner with label `cassini-ios-release-drmeyers`; this exclusive
+For manual dispatch, register a drmeyers-only Actions runner with label `zirmeto-ios-release-drmeyers`; this exclusive
 label is intentionally absent from general pool selectors. Restrict its runner group to this repository/workflow.
 Keep its service in the logged-in user context with Homebrew tools on PATH. Do not attach this label to any rented Mac.
 Manual workflow runs accept only `workflow_dispatch` on canonical `refs/heads/main`; the checkout explicitly uses main.

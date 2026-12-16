@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that an iOS simulator runtime exports every symbol the built Whistle simulator framework imports.
 
-    scripts/check-whistle-runtime-exports.py <RuntimeRoot> <CassiniWhistleRuntime of a Debug-iphonesimulator build>
+    scripts/check-whistle-runtime-exports.py <RuntimeRoot> <ZirmetoWhistleRuntime of a Debug-iphonesimulator build>
 
 RuntimeRoot is a simulator runtime's root, such as
 /Library/Developer/CoreSimulator/Volumes/iOS_22C150/Library/Developer/CoreSimulator/Profiles/Runtimes/

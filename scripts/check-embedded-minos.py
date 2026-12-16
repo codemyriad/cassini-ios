@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that nothing in a built app needs a newer iOS than the app itself.
 
-    scripts/check-embedded-minos.py <path to Cassini.app>
+    scripts/check-embedded-minos.py <path to Zirmeto.app>
 
 The app's minimum is its Info.plist MinimumOSVersion (the deployment target). Every Mach-O in the bundle (the app,
 PlugIns/*.appex, Frameworks/*, test bundles) must have a minimum OS (LC_BUILD_VERSION or LC_VERSION_MIN_IPHONEOS) at

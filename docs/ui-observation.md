@@ -43,7 +43,7 @@ The UI remains native SwiftUI on iOS 18+, with existing iOS 26 glass and platfor
 - Processing already separates `JobProgress` from lifecycle state. Compact status, details and
   running drafts keep their own observation boundaries. Library notices and Settings notices/
   model rows now read download progress in leaves instead of rebuilding their parent screens.
-- `TranscriptCache` moved into CassiniEngine. Sealed/draft assembly and in-note search run on the
+- `TranscriptCache` moved into ZirmetoEngine. Sealed/draft assembly and in-note search run on the
   concurrent executor, never in a view's body. View-owned tasks publish only uncancelled current
   results. Keys retain transcript timing provenance, speaker names/provenance/colors, saved voice
   names, suggestions, full draft state and search query. Theme is resolved by views from semantic

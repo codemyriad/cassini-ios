@@ -4,7 +4,7 @@
 // Preserve the Swift/reference multiply-then-add sequence, including Release:
 // no contraction, SIMD reduction, reordering, or changed edge padding.
 #pragma STDC FP_CONTRACT OFF
-void cassini_whistle_fir(const float *coefficients, const float *samples,
+void zirmeto_whistle_fir(const float *coefficients, const float *samples,
                         int64_t base, int64_t total, int64_t first_output,
                         float *output, size_t output_count) {
     for (size_t i = 0; i < output_count; ++i) {

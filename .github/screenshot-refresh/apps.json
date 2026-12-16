@@ -8,14 +8,14 @@
       "devices": ["iphone", "ipad"],
       "shots": ["docs/screenshots"],
       "ui": [
-        "Cassini",
-        "CassiniShared",
-        "CassiniActivity",
+        "Zirmeto",
+        "ZirmetoShared",
+        "ZirmetoActivity",
         "Packages",
         ":(exclude,glob)Packages/*/Tests/**",
         "Sources",
         "contracts",
-        "CassiniUITests/ScreenshotTests.swift",
+        "ZirmetoUITests/ScreenshotTests.swift",
         "scripts/screenshots.sh",
         "scripts/screenshot-refresh.sh",
         "project.yml"
@@ -48,7 +48,7 @@
       "devices": ["mac"],
       "shots": ["docs/screenshots"],
       "ui": [
-        "Cassini",
+        "Zirmeto",
         "Components",
         "Sources",
         "Artwork",

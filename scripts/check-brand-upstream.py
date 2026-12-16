@@ -10,7 +10,7 @@ import sys
 
 
 def check(root, fetch=None):
-    folder = Path(root) / 'CassiniShared/Brand'
+    folder = Path(root) / 'ZirmetoShared/Brand'
     pin = json.loads((folder / 'UPSTREAM.json').read_text())
     if (pin.get('repository') != 'https://github.com/codemyriad/cassini-ux'
             or pin.get('path') != 'brand/tokens.json'

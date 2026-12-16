@@ -8,9 +8,9 @@ import re
 
 ROOT = Path(__file__).resolve().parents[1]
 STRINGS_PIN = Path('contracts/shared-strings/UPSTREAM.json')
-SOURCE = Path('Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/status-badges/strings/strings.json')
-OUTPUT = Path('Cassini/Resources/Strings/SettingsPhase2.xcstrings')
-LOOKUP = Path('Cassini/Strings/SettingsPhase2Copy.swift')
+SOURCE = Path('Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/strings/strings.json')
+OUTPUT = Path('Zirmeto/Resources/Strings/SettingsPhase2.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/SettingsPhase2Copy.swift')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 PROPERTIES = {'settings.phone.group.transcripts': 'transcripts',
  'settings.phone.group.meetings': 'meetings',
@@ -105,7 +105,7 @@ PROPERTIES = {'settings.phone.group.transcripts': 'transcripts',
  'backup.info.who.computer.detail': 'backupWhoComputerDetail',
  'backup.info.who.zip': 'backupWhoZip',
  'backup.info.who.zip.detail': 'backupWhoZipDetail',
- 'backup.info.cassiniNever': 'backupCassiniNever',
+ 'backup.info.cassiniNever': 'backupZirmetoNever',
  'firstRun.howTo.phone': 'firstRunHowTo',
  'voices.setup.title': 'voicesTitle',
  'voices.setup.body.phone': 'voicesBody',
@@ -192,7 +192,7 @@ def outputs(root=ROOT):
     lines = [
         f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// Shared Phase 2 settings copy, resolved using the current app language.',
         'enum SettingsPhase2Copy {',

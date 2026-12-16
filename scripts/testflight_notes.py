@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-FALLBACK_NOTES = 'Fixes and improvements under the hood. Nothing changes in how you use Cassini.'
+FALLBACK_NOTES = 'Fixes and improvements under the hood. Nothing changes in how you use Zirmeto.'
 NOTE_LIMIT = 499  # Strictly under 500, counting both Unicode scalars and UTF-16 code units.
 OVERFLOW_NOTE = 'and smaller fixes'
 KINDS = ('new', 'better', 'fixed')

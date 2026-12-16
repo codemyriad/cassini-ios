@@ -65,7 +65,7 @@ def run_render(command, **kwargs):
 
 
 def render(head, base_ref, out, diff_tool=None, pr=None, repo="codemyriad/cassini-ios", render_only=False):
-    if any(os.environ.get(key) == "1" for key in ("CASSINI_IOS_LOCK_HELD", "CASSINI_HEAVY_LOCK_HELD")):
+    if any(os.environ.get(key) == "1" for key in ("ZIRMETO_IOS_LOCK_HELD", "ZIRMETO_HEAVY_LOCK_HELD")):
         raise ValueError("run outside the heavy lock; each screenshots.sh acquires it")
     head = head.resolve()
     sha = git(head, "rev-parse", "HEAD")
@@ -83,13 +83,13 @@ def render(head, base_ref, out, diff_tool=None, pr=None, repo="codemyriad/cassin
         from PIL import Image  # Fail before expensive rendering if the diff environment is missing.
     out.mkdir(parents=True, exist_ok=False)
     session = uuid.uuid4().hex
-    env = dict(os.environ, CASSINI_SIM_PREFIX="ts-prshots-" + session[:12], CASSINI_SHOTS_QUANTIZE="0",
-               CASSINI_SHOTS_RUN_ID=session)
+    env = dict(os.environ, ZIRMETO_SIM_PREFIX="ts-prshots-" + session[:12], ZIRMETO_SHOTS_QUANTIZE="0",
+               ZIRMETO_SHOTS_RUN_ID=session)
     # Each screenshots.sh owns the host lock itself; never acquire a second non-reentrant lock here.
-    env.pop("CASSINI_HEAVY_LOCK_HELD", None)
-    env.pop("CASSINI_IOS_LOCK_HELD", None)
+    env.pop("ZIRMETO_HEAVY_LOCK_HELD", None)
+    env.pop("ZIRMETO_IOS_LOCK_HELD", None)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="cassini-prshots-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="zirmeto-prshots-") as temporary:
         base = Path(temporary) / "base"
         try:
             subprocess.run(["git", "-C", str(head), "worktree", "add", "--detach", str(base), base_sha], check=True)
@@ -103,7 +103,7 @@ def render(head, base_ref, out, diff_tool=None, pr=None, repo="codemyriad/cassin
                 with (out / f"{side}.log").open("w") as log:
                     try:
                         run_render([str(tree / "scripts/screenshots.sh"), "--output", str(out / side)], cwd=tree,
-                                   env=dict(env, CASSINI_SHOTS_RENDERER_SHA=sha if side == 'after' or overlay else base_sha),
+                                   env=dict(env, ZIRMETO_SHOTS_RENDERER_SHA=sha if side == 'after' or overlay else base_sha),
                                    stdout=log, stderr=subprocess.STDOUT)
                     finally:
                         diagnostics = out / "logs" / side

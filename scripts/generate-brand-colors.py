@@ -13,21 +13,23 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "f437a999d48b5489093e7d6b8326e32d7a00b69a"
-TOKEN = "CassiniShared/Brand/tokens.json"
-PIN = "CassiniShared/Brand/UPSTREAM.json"
-OUTPUT = "CassiniShared/CassiniTokens.swift"
-META = "CassiniShared/Brand/COMPATIBILITY.json"
-APPLICATION = "CassiniShared/Brand/application.json"
-ASSET = "Cassini/Resources/Assets.xcassets/AccentColor.colorset/Contents.json"
+TOKEN = "ZirmetoShared/Brand/tokens.json"
+PIN = "ZirmetoShared/Brand/UPSTREAM.json"
+OUTPUT = "ZirmetoShared/ZirmetoTokens.swift"
+META = "ZirmetoShared/Brand/COMPATIBILITY.json"
+APPLICATION = "ZirmetoShared/Brand/application.json"
+ASSET = "Zirmeto/Resources/Assets.xcassets/AccentColor.colorset/Contents.json"
 MARK_SOURCE = "brand/mark/saturn-nav.svg"
-MARK = "CassiniShared/Brand/mark/saturn-nav.svg"
-MARK_ASSET = "Cassini/Resources/Assets.xcassets/SaturnNav.imageset/saturn-nav.svg"
-MARK_CONTENTS = "Cassini/Resources/Assets.xcassets/SaturnNav.imageset/Contents.json"
-SOURCES = ("Cassini/Design/Tokens.swift", "Cassini/Design/Snackbar.swift",
-           "CassiniShared/RecordingActivityColors.swift", "Cassini/Features/Library/NoteRow.swift", ASSET)
+MARK = "ZirmetoShared/Brand/mark/saturn-nav.svg"
+MARK_ASSET = "Zirmeto/Resources/Assets.xcassets/SaturnNav.imageset/saturn-nav.svg"
+MARK_CONTENTS = "Zirmeto/Resources/Assets.xcassets/SaturnNav.imageset/Contents.json"
+SOURCES = ("Zirmeto/Design/Tokens.swift", "Zirmeto/Design/Snackbar.swift",
+           "ZirmetoShared/RecordingActivityColors.swift", "Zirmeto/Features/Library/NoteRow.swift", ASSET)
 
 
 def baseline(path, root=ROOT):
+    # The frozen pre-migration commit has the original directories.
+    path = path.replace("Zirmeto", "Cassini", 1)
     return subprocess.check_output(["git", "-C", str(root), "show", f"{BASELINE}:{path}"])
 
 
@@ -62,12 +64,12 @@ PREVIEW_ALIASES = """
     static let canvasClear = ground.opacity(0)
 
     // L-08 remains a forced-dark policy. Its colours still come from the brand sheet.
-    static let recordingBackground = CassiniTokens.color(.ground, forcedDark: true)
-    static let recordingText = CassiniTokens.color(.ink, forcedDark: true)
-    static let recordingSecondary = CassiniTokens.color(.ink2, forcedDark: true)
-    static let recordingButtonWash = CassiniTokens.color(.ink, forcedDark: true).opacity(0.1)
-    static let recordingLine = CassiniTokens.color(.line, forcedDark: true)
-    static let recordingAccent = CassiniTokens.color(.recordInk, forcedDark: true)
+    static let recordingBackground = ZirmetoTokens.color(.ground, forcedDark: true)
+    static let recordingText = ZirmetoTokens.color(.ink, forcedDark: true)
+    static let recordingSecondary = ZirmetoTokens.color(.ink2, forcedDark: true)
+    static let recordingButtonWash = ZirmetoTokens.color(.ink, forcedDark: true).opacity(0.1)
+    static let recordingLine = ZirmetoTokens.color(.line, forcedDark: true)
+    static let recordingAccent = ZirmetoTokens.color(.recordInk, forcedDark: true)
     static let recordingFinish = record
     static let recordingLive = recordingAccent
     static let unnamedSpeakerTint = speaker0
@@ -137,7 +139,7 @@ def render(root=ROOT):
 // Application mode: {application['mode']}. {('Compatibility baseline ' + BASELINE + '; hashes in Brand/COMPATIBILITY.json.') if plumbing else 'HARMONY 10.1 staging exception closed; all colours derive from pinned roles.'}
 import SwiftUI
 
-enum CassiniTokens {{
+enum ZirmetoTokens {{
     enum Role: String, CaseIterable {{
 {roles}
     }}
@@ -161,8 +163,8 @@ enum CassiniTokens {{
 
 '''
     if not plumbing:
-        aliases = "\n".join(f"    static let {role_name(role)} = CassiniTokens.color(.{role_name(role)})" for role in active)
-        swift = header + "extension Color {\n" + aliases + "\n    static let cardRest = CassiniTokens.cardRest" + PREVIEW_ALIASES
+        aliases = "\n".join(f"    static let {role_name(role)} = ZirmetoTokens.color(.{role_name(role)})" for role in active)
+        swift = header + "extension Color {\n" + aliases + "\n    static let cardRest = ZirmetoTokens.cardRest" + PREVIEW_ALIASES
         colors = []
         for mode in ("light", "dark"):
             raw = active["accent"][mode].removeprefix("#")
@@ -258,7 +260,7 @@ def without_case_patterns(source):
 
 def check_literals(root=ROOT):
     failures = []
-    for directory in ("Cassini", "CassiniShared", "CassiniActivity"):
+    for directory in ("Zirmeto", "ZirmetoShared", "ZirmetoActivity"):
         for path in sorted((root / directory).rglob("*.swift")):
             if path.relative_to(root).as_posix() == OUTPUT:
                 continue

@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "692d5b63d3d0b105f27ead6674ea200f6835f216",
+  "commit": "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7",
   "path": "strings/strings.json",
-  "sha256": "05ea3d1974f72105c636789bf2982b3a635aa88dfcb57e9cc26f2921906478e7",
+  "sha256": "0e29554ac503e4afaab7de9e14c4dde2ad403f1315e7b1e0e298b542114c91fe",
   "vendored_path": "contracts/semantic-search-strings/strings.json"
 }

@@ -3,7 +3,7 @@
 import argparse, hashlib, importlib.util, json, plistlib, subprocess
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-RESOURCE = Path('Packages/CassiniEngine/Sources/CassiniEngine/Resources/import-types.json')
+RESOURCE = Path('Packages/ZirmetoEngine/Sources/ZirmetoEngine/Resources/import-types.json')
 PIN = ROOT / 'contracts/import-types/UPSTREAM.json'
 VALIDATOR = ROOT / 'contracts/import-types/validate_import_types.py'
 p = argparse.ArgumentParser(description=__doc__)
@@ -33,11 +33,11 @@ assert validator.validate(policy) == [], validator.validate(policy)
 import_pin = json.loads(PIN.read_text())
 shared = json.loads((ROOT / 'contracts/shared-strings/UPSTREAM.json').read_text())
 wave5 = json.loads((ROOT / 'contracts/wave5-strings/UPSTREAM.json').read_text())
-markdown = json.loads((ROOT / 'Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/markdown/UPSTREAM.json').read_text())['files']['strings.json']
+markdown = json.loads((ROOT / 'Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/markdown/UPSTREAM.json').read_text())['files']['strings.json']
 assert shared['commit'] == wave5['commit'] == markdown['source_commit'] == import_pin['commit'], 'current contract/string commits differ'
 assert shared['sha256'] == wave5['sha256'] == markdown['source_sha256'], 'current full string hashes differ'
 utis = list(dict.fromkeys(u for t in policy['types'] if t['status'] == 'decided' for u in t['utis']))
-info_path = ROOT / 'Cassini/Resources/Info.plist'
+info_path = ROOT / 'Zirmeto/Resources/Info.plist'
 info = plistlib.loads(info_path.read_bytes())
 declarations = []
 for entry in policy['types']:

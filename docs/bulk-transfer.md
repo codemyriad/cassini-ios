@@ -1,7 +1,7 @@
 # Several notes at once (D96)
 
 The existing multi-file import picker also accepts ZIP. Importing an archive uses the same digest-deduplicating
-importer as individual audio/Cassini files. A completed member stays in the Library if the transfer is
+importer as individual audio/Zirmeto files. A completed member stays in the Library if the transfer is
 cancelled. The summary omits zero counts and reports imported, duplicate, unsupported and failed files. Directories count toward
 archive safety limits but never toward unsupported-file counters. Whole-archive failures have one specific message,
 without also counting a failed file; repeated identical messages are deduplicated. Storage-full errors use the existing
@@ -12,16 +12,16 @@ opened as notes or followed as paths. A directory carrying expanded data refuses
 Library's native Edit control selects notes. Export All as ZIP includes every finished Library note, independently
 of search/Starred filters; Export Selected as ZIP appears only for a nonempty selection. The save/share sheet
 offers a completed archive, containing one file per selected note and no extra manifest. Existing portable
-export handles Cassini documents/versions/provenance. Clean imported documents remain byte-identical, even with
+export handles Zirmeto documents/versions/provenance. Clean imported documents remain byte-identical, even with
 a missing/stale optional TITLE tag, so importing the ZIP detects the original digest. The stored audio/document
 and note.json are never written by bulk export. Actual local transcript/title/speaker edits require a private
 portable snapshot for a verified document because iOS stores those edits beside the source; that snapshot includes
 those edits without replacing the source. Audio-only notes keep their original bytes and extension. ZIP restoration
 accepts the legacy `ArchiveAudio` containers, including CAF captures and AAC imports, after audio validation; Picker/Open-with remain limited to
 the shared decided-format contract. MPEG-4/3GP archive members with video tracks are rejected. Every non-OK
-Cassini document keeps its original bytes even when the note has local words, edits or renamed speakers: those
+Zirmeto document keeps its original bytes even when the note has local words, edits or renamed speakers: those
 changes cannot authenticate the original audio binding or recording start. Its on-device versions remain in the
-Library. Wordless Cassini documents also keep their original bytes. Export names use the existing naming rule, with case-insensitive numeric
+Library. Wordless Zirmeto documents also keep their original bytes. Export names use the existing naming rule, with case-insensitive numeric
 collision suffixes. A missing/deleted/live-recording member fails the export atomically rather than being
 silently omitted. Single-note export formats remain unchanged.
 
@@ -56,7 +56,7 @@ then CP437 when UTF-8 decoding fails, matching Android #193. An unflagged sequen
 interpreted as UTF-8. Valid Unicode-path annotations still apply; raw/decoded local/central identity and annotation
 presence checks remain strict. Unmodified synthetic-text fixtures from macOS ditto and official 7-Zip 26.06 for
 macOS verify filename and payload preservation, including unflagged UTF-8 from ditto. Tool versions, commands,
-hashes and header facts are recorded in [the fixture receipts](../Tests/CassiniCoreTests/Resources/zip/REAL-WRITERS.md).
+hashes and header facts are recorded in [the fixture receipts](../Tests/ZirmetoCoreTests/Resources/zip/REAL-WRITERS.md).
 These are CLI writer captures, not Finder GUI, Windows Explorer, Windows 7-Zip or Android Files evidence.
 
 All archive I/O runs on worker queues, with cancellation checked per chunk; main-actor code only presents
@@ -73,7 +73,7 @@ stored/ZIP64 records and raw [zlib inflate](https://www.zlib.net/manual.html). N
 required.
 
 Platform differences: iOS uses its existing native document picker and system share/save sheet. The picker has
-no custom filter-title API; shared `import.filter.cassiniAndZip` is the import button's accessibility hint.
+no custom filter-title API; shared `import.filter.zirmetoAndZip` is the import button's accessibility hint.
 Individual imports follow the pinned shared decided-format contract (Opus/Ogg, MP3, M4A, WAV and native FLAC). ZIP members
 also admit legacy `ArchiveAudio` containers so exports can be restored unchanged, with audio inspection and
 MPEG-4/3GP video-track rejection. ZIP extraction retains a member's extension on its private UUID scratch file. D96
@@ -90,6 +90,6 @@ covered by regression tests here.
 | Central/local method mismatch | Fixed being downgraded to an individual failed entry. `localHeaderDisagreementsRefuseBeforeAnyPublication` covers name/Unicode/directory/Finder disagreement; `localExtraSecurityRefusalsPrecedeStructuralErrors` covers refusal priority. The directory-payload regression includes both method directions and an ignored README member, after Good.wav, and observes zero importer calls. |
 | Ratio at completion | Uses whole declared compressed size as a conservative streaming denominator, then actual consumed bytes at success **or a corrupt/truncated exit** (fixed after review). `ZIPAgyReviewTests.mixedCompressibilityIsJudgedByTheCompleteStreamNotItsHighlyCompressiblePrefix` independently verifies a prefix above 100:1, accepts the complete valid mixed stream and compares every byte; `prematureEOFStillChecksConsumedRatioBeforeReportingCorruption` exercises EOF after expanded output; `runtimeRatioUsesActualOutputAndActualCompressedInputBeforePadding` still refuses forged/padded bombs. |
 | Single import alongside ZIP | Already uses atomic `NoteStore.insert(_:unlessLiveSourceIs:)`, with no bulk rollback. `singleAndBulkImportsRacingPastDigestLookupCreateOnlyOneNote` gates both after early digest lookup and uses a multiwaiter continuation latch, checks exactly one new note plus one duplicate and verifies the loser staging folder is absent on disk; the late-refusal regression retains the independent edited note. |
-| Queued/failed transcript export | Already serializes stored words independently of the pending/failed transcription status. `ExportServiceTests.archiveKeepsStoredTranscriptWhileAnotherTranscriptionIsQueuedOrFailed` extracts the ZIP and verifies the complete Cassini transcript for both states. |
+| Queued/failed transcript export | Already serializes stored words independently of the pending/failed transcription status. `ExportServiceTests.archiveKeepsStoredTranscriptWhileAnotherTranscriptionIsQueuedOrFailed` extracts the ZIP and verifies the complete Zirmeto transcript for both states. |
 
 These are local regressions; no shared vectors, strings or contract files are changed.

@@ -20,7 +20,7 @@ class FrozenSourceTests(unittest.TestCase):
             text=True, stderr=subprocess.PIPE).strip()
 
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='cassini-testflight-git-')
+        temporary = tempfile.TemporaryDirectory(prefix='zirmeto-testflight-git-')
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.control = self.root / 'control'

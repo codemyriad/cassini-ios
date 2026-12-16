@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Cassini's sherpa-onnx runtime for iOS: the codemyriad fork at 0c2ee3f (tag v1.13.7-cassini-parakeet-ultra-v1, D16:
+# Build Zirmeto's sherpa-onnx runtime for iOS: the codemyriad fork at 0c2ee3f (tag v1.13.7-cassini-parakeet-ultra-v1, D16:
 # NeMo frontend of upstream PR #4024) against ONNX Runtime 1.27.1, C API only, no TTS, for iPhone (OS64) and the
 # Apple-silicon simulator (SIMULATORARM64). The iOS counterpart of cassini-android's scripts/build-native-aar.sh.
 #
@@ -20,7 +20,7 @@
 #   .tools/sherpa/onnxruntime.xcframework            the pinned ONNX Runtime static xcframework, unpacked
 #   .tools/sherpa/dist/<file>.xcframework.zip        the zip that a release would publish
 #   .tools/sherpa/dist/checksum.txt                  its SwiftPM checksum (the zip's SHA-256)
-# CASSINI_SHERPA_LOCAL=1 then makes Package.swift link the two xcframeworks; scripts/verify-native-runtime.sh compares
+# ZIRMETO_SHERPA_LOCAL=1 then makes Package.swift link the two xcframeworks; scripts/verify-native-runtime.sh compares
 # the build with the lock in scripts/native-dependencies.json.
 #
 # The build is reproducible: a second run from a clean .tools/sherpa-build gives the same checksum, also from another
@@ -29,7 +29,7 @@
 #
 # Environment:
 #   SHERPA_ONNX_SRC   an existing sherpa-onnx checkout to build instead of the pinned source archive
-#   CASSINI_JOBS      parallel compile jobs (default: the number of cores)
+#   ZIRMETO_JOBS      parallel compile jobs (default: the number of cores)
 # Never replace the fork with upstream k2-fsa binaries or the fork's own Package.swift: both lack #4024.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -39,7 +39,7 @@ root=$PWD
 downloads=$root/.tools/downloads
 work=$root/.tools/sherpa-build
 out=$root/$sherpa_local
-jobs=${CASSINI_JOBS:-$(sysctl -n hw.ncpu)}
+jobs=${ZIRMETO_JOBS:-$(sysctl -n hw.ncpu)}
 deployment_target=15.1
 artifact=$(pin sherpa-onnx-ios file)
 # The framework's CFBundleVersion and CFBundleShortVersionString: App Store Connect accepts only up to three
@@ -49,7 +49,7 @@ export ZERO_AR_DATE=1 LC_ALL=C SOURCE_DATE_EPOCH=315532800
 # libtool -D zeroes the members' dates and owners but keeps their modes, and zip records modes too: without a fixed
 # umask, a shell with umask 002 builds a different checksum from the same sources.
 umask 022
-# The fork's scripts default to ORT 1.28.1; Cassini pins 1.27.1, the same as Android.
+# The fork's scripts default to ORT 1.28.1; Zirmeto pins 1.27.1, the same as Android.
 export SHERPA_ONNX_ONNXRUNTIME_VERSION=$(pin onnxruntime-ios version)
 
 rm -rf "$work"
@@ -65,8 +65,8 @@ if [ -z "${SHERPA_ONNX_SRC:-}" ]; then
 else
     src=$(cd "$SHERPA_ONNX_SRC" && pwd)
 fi
-# The source sits inside this repository's .tools/; keep git (show-info.cmake runs it) from finding Cassini's repo.
-# git apply needs the same: inside Cassini's repo it would silently skip every path.
+# The source sits inside this repository's .tools/; keep git (show-info.cmake runs it) from finding Zirmeto's repo.
+# git apply needs the same: inside Zirmeto's repo it would silently skip every path.
 GIT_CEILING_DIRECTORIES=$(dirname "$src")
 export GIT_CEILING_DIRECTORIES
 
@@ -104,7 +104,7 @@ ort=$work/onnxruntime/onnxruntime.xcframework
 
 # ---------------------------------------------------------------- compile
 
-# build_slice <PLATFORM> <build dir> <ORT slice>: the flags of the fork's build-ios-no-tts.sh, with Cassini's target.
+# build_slice <PLATFORM> <build dir> <ORT slice>: the flags of the fork's build-ios-no-tts.sh, with Zirmeto's target.
 build_slice() {
     local platform="$1" dir="$2" slice="$3"
     printf '==> %s\n' "$platform"
@@ -160,7 +160,7 @@ archives=(libkaldi-native-fbank-core.a libkissfft-float.a libsherpa-onnx-c-api.a
 # make_framework <build dir> <supported platform>: merge the archives into SherpaOnnxC.framework in that dir.
 make_framework() {
     local dir="$1" supported="$2" fw="$1/SherpaOnnxC.framework" a inputs=()
-    # Every archive the build makes is merged or knowingly left out (the C++ API wraps the C API; Cassini calls C).
+    # Every archive the build makes is merged or knowingly left out (the C++ API wraps the C API; Zirmeto calls C).
     for a in "$dir"/lib/*.a; do
         case " ${archives[*]} libsherpa-onnx-cxx-api.a " in
             *" $(basename "$a") "*) ;;

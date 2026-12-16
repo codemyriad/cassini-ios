@@ -1,6 +1,6 @@
 # Differences from Android
 
-Cassini for iOS is a port of [Cassini for Android](https://github.com/codemyriad/cassini-android/tree/rebuild)
+Zirmeto for iOS is a port of [Zirmeto for Android](https://github.com/codemyriad/cassini-android/tree/rebuild)
 (branch `rebuild`). It keeps Android's behaviour and copy and ports its tests (each marked `// ports:
 <AndroidTest>#<name>`). Where the two disagree, Android's behaviour wins, unless the difference is an iOS-only extra or
 a platform constraint. This page lists every difference that remains and the reason for it. The
@@ -12,7 +12,7 @@ that were not ported, with the reason for each.
 
 ## Cross-app transcription parity (D-1356)
 
-iOS vendors the shared Wave 0 transcription parity vectors from `codemyriad/cassini-ux` (`vectors/transcription-parity/`) under `Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/transcription-parity/`, verified by `TranscriptionParityVectorTests`. Aligned in D-1356:
+iOS vendors the shared Wave 0 transcription parity vectors from `codemyriad/cassini-ux` (`vectors/transcription-parity/`) under `Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/transcription-parity/`, verified by `TranscriptionParityVectorTests`. Aligned in D-1356:
 - **Whistle segment-end clamp:** both `WhistleTranscriber` (post-Stop) and `CAFPrefixPrecomputer` (head-start) clamp decoded word timestamps to `[offset, segmentEnd]` (matching `HEAD-START-TRANSCRIPTION.md` §4.4), verified directly by `HeadStartPrecomputeTests.whistleSegmentEndClampAppliesInBothPostStopAndHeadStartPaths`.
 - **Parakeet D16 speech-bearing scalars (`Transcript.isLetterOrDigit`):** counts all Unicode letters (`L*`) and all Unicode numbers (`N*`: `Nd`, `Nl`, `No` such as `²`, `½`, `Ⅷ`), matching `TRANSCRIPTION-PARITY.md` §3.2 and Android `#294` (`TokenWords.speechBearing`).
 - **Parakeet window merge (`SeamMerge.merge`):** `SeamMerge.merge` requires temporal overlap (`requireTemporalOverlap: true` in `confidentMatches`) for lone matches and orders tied start times by `(startMs, endMs, offset)` (matching Android `#294` and `TRANSCRIPTION-PARITY.md` §3.2), verified against `parakeet-policy-vectors.json` `windowOverlapCases`.
@@ -32,7 +32,7 @@ The constrained ranges start at local midnight (today, six days ago or 29 days a
 calendar arithmetic preserves daylight-saving boundaries. They combine with the text query and Starred using AND.
 Where DST skips midnight (America/Santiago, America/Havana) a day starts at 01:00 and the ranges still start and end
 at each day's real start. A search left open redraws when the local day changes (midnight while the app is open, or
-the next activation), so Today never keeps yesterday's results; a time zone change keeps the launch zone until Cassini
+the next activation), so Today never keeps yesterday's results; a time zone change keeps the launch zone until Zirmeto
 is launched again. Clearing Search resets the transient date choice; it is not saved with scene state. Dates follow
 the stored Library date (`Note.createdAt`); an imported document without a recorded date already uses its import date on mobile,
 whereas desktop can retain an unknown date. Android currently has no date
@@ -53,7 +53,7 @@ S-5's 120-code-point/230-UTF-8-byte limit and hyphen replacement; other mobile f
 Each export gets a unique temporary folder; the destination share provider handles filename collisions.
 
 The byte-exact S-5 cases, D84 row tests and catalog selection are pinned to cassini-ux in
-`Packages/CassiniNotebook/Tests/CassiniNotebookTests/Resources/markdown/UPSTREAM.json` with byte-identical fixture content to Android. Markdown dates use D95 meeting time: a known instant is formatted,
+`Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/markdown/UPSTREAM.json` with byte-identical fixture content to Android. Markdown dates use D95 meeting time: a known instant is formatted,
 a local-only label stays as written, and unknown dates contribute only the duration, never the seal/import date.
 
 ## First-run hero and backup-gated privacy copy (Wave 5, D-974, D98)
@@ -63,7 +63,7 @@ banner: `"Every word written down."` over dimmed `"None of it uploaded."`, a dec
 bars fading toward the trailing edge (mirrored in RTL), the how-to line, and a backup-gated privacy line, while Record
 and Import audio stay in the bottom bar.
 
-Because `NoteRepository` lives in `Application Support/Cassini` without `NSURLIsExcludedFromBackupKey`, OS backups and
+Because `NoteRepository` lives in `Application Support/Zirmeto` without `NSURLIsExcludedFromBackupKey`, OS backups and
 Quick Start device migration are enabled by default on iOS today, so the hero pairs `"None of it uploaded."` with
 `"(except for encrypted cloud backup)"` (spoken as `firstRun.hero.subtitlePhoneNote`) and shows
 `privacy.onDevice.{iphone,ipad}.withBackup`. When the library root is marked `isExcludedFromBackup = true` (Wave 6),
@@ -77,11 +77,11 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 
 ### Speech recognition
 
-- **Engine.** Both apps run Parakeet Ultra INT8 over 28 s windows. iOS's `ParakeetTranscriber` (CassiniInference)
+- **Engine.** Both apps run Parakeet Ultra INT8 over 28 s windows. iOS's `ParakeetTranscriber` (ZirmetoInference)
   is Android's `IncrementalRecognizer`: the file read as 16 kHz mono floats through `AVAudioConverter` (channels
   averaged), `IncrementalTranscript` windows, each window decoded by `ParakeetDecode` (Android's
   `Parakeet.transcribeWithDecoder`) with `DecodePolicy.wholeSpans` and SPEECH cutting when Silero VAD is installed,
-  QUIET otherwise. The native recognizer and detector are CassiniSherpa's `ParakeetDecoder` and `SileroDetector` over
+  QUIET otherwise. The native recognizer and detector are ZirmetoSherpa's `ParakeetDecoder` and `SileroDetector` over
   sherpa-onnx's C API, behind the `SpeechDecoding`/`SpeechDetecting` ports, so the transcriber and the job are tested
   on the host with fakes. Decodes run on one dedicated thread at `.userInitiated` (`InferenceThread`); the recognizer
   is made with the first window and released when the words step ends, before the speaker step loads its models.
@@ -150,18 +150,18 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
     and zero-state steps never made a segment. The recognizer, the word gate, the speakers' input and the recording
     stay raw. On the shared vector `dc-quiet-jfk-v1`, at iOS's 0.18 threshold, the offset makes Silero find spans the
     control does not have; the desktop's 0.5 finds none. Filtered, the vector's spans equal the control's
-    (`CassiniTests/DCVectorTests`). Parakeet hears no words at that vector's level (34 LSB) even without an offset. At
+    (`ZirmetoTests/DCVectorTests`). Parakeet hears no words at that vector's level (34 LSB) even without an offset. At
     the failing microphone's own level (JFK at 1/8 over the same offset), the filtered spans and Parakeet's words equal
     those without the offset. Android has not landed D26.1 yet; its section of the spec asks for the same filter.
     The provenance's segmentation text stays Android's word for word, and changes with Android's when it lands D26.1.
     iOS has no structured field for the stage: every provenance field is one of the format's. The stage's name lives
     in `SpeechInputFilter.stage`.
 - **Decode rules.** Android's pure decode rules are ported one to one into
-  CassiniNotebook/Transcription with the same constants and algorithms: `SpeechWindows` (`DecodePolicy`, quiet
+  ZirmetoNotebook/Transcription with the same constants and algorithms: `SpeechWindows` (`DecodePolicy`, quiet
   pieces, split, fixed, padding, windows), `DecodeSession`, `WordGate`, `SeamMerge`, `IncrementalTranscript`,
   `SpeechFeed`, `TokenWords`, `ProcessingSpeed`, `ParakeetDecode`, and the cutting provenance strings
   (`DecodeCutting`, Android's `Parakeet.Cutting`). The differences are of naming and platform only:
-  - Android's `TimedWord` (a word with its extension cap) is CassiniCore's `DecodedWord`, because the note model
+  - Android's `TimedWord` (a word with its extension cap) is ZirmetoCore's `DecodedWord`, because the note model
     already has a `TimedWord`. `Span`, `Window` and `Chunk` are `SampleSpan`, `DecodeWindow` and `DecodeChunk`, so
     they do not clash with the standard library's `Span` or SwiftUI. Constants are lower camel case
     (`MAX_SAFE_MS` is `maxSafeMs`); `DecodeConstantsTests` pins each to Android's value.
@@ -175,14 +175,14 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
   - `TokenWords` throws `JobFailure.timings` (`JobFailure` is an `Error` on iOS) where Android throws `TIMINGS`.
   - `LongRunMeasurementTests#checkpointPathOfATenHourRun` measures iOS's own checkpoint path (the typed recognizer
     state and `CheckpointState.encoded()` of segments) instead of Android's three word-log variants, because iOS has
-    no word log. `CASSINI_MEASURE_HOURS` shortens it.
+    no word log. `ZIRMETO_MEASURE_HOURS` shortens it.
 - **Speech language.** On Apple Speech devices iOS asks for a speech language in Settings, because Apple's models are
   per language ("· Installed" marks the ones on the device). Parakeet devices have no such picker: Parakeet recognises
   any language on its own, as Android does. A language that Apple does not offer counts as nothing to download, and the
   job fails with `UNSUPPORTED_LANGUAGE` rather than waiting for a consent that cannot help. `UNSUPPORTED_LANGUAGE` and
   `RESERVATION_LIMIT` (Apple's speech assets) are failure codes that exist only on iOS. So that nobody transcribes in
   the wrong language unawares, the consent screen on those devices names the language and where it is set (D59 (2)):
-  "Cassini recognises speech in Italian (Italy). To transcribe another language, change it in Settings › Speech
+  "Zirmeto recognises speech in Italian (Italy). To transcribe another language, change it in Settings › Speech
   language." It is not shown for Identify speakers, which recognises no speech. iOS has no first-run screen, so the
   consent screen at the first transcription is the only place it appears.
 - **Sizes.** Every size on the model download screen and the On-device models rows follows the shared rule of
@@ -193,7 +193,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
   installed with it and counts in the free space. Android sums every model of the part
   (`part.models.sumOf { downloadBytes }`), which its rounding to tens hides (440 either way). The speakers row is the
   diarizer and CAM++, 62 + 26 MB, shown as 88 MB (iOS shows them as one row). On a Parakeet device the consent screen
-  lists each missing part with its size and the body quotes their total ("Cassini needs a one-time download of about
+  lists each missing part with its size and the body quotes their total ("Zirmeto needs a one-time download of about
   **531 MB**", the figure in bold and kept on one line, as Android's), and Settings shows the speech row as "INT8 · 443
   MB" (Android's copy). The free space is the whole install's `ModelPlan` figure, about 1231 MiB, shown as "1.2 GB" by
   the rule. The banners'
@@ -212,7 +212,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 - **Native runtime.** Every iOS build links the same sherpa-onnx fork commit as Android, codemyriad `0c2ee3f` (D16
   §1), against the same ONNX Runtime (1.27.1), as static xcframeworks with only the C API and no TTS, from the fork's
   release `v1.13.7-cassini-mobile.1` (`Package.swift` binary targets; `scripts/build-sherpa-xcframework.sh` rebuilds
-  the same bytes, and `CASSINI_SHERPA_LOCAL=1` links that local build; Android's AAR from the same release keeps its
+  the same bytes, and `ZIRMETO_SHERPA_LOCAL=1` links that local build; Android's AAR from the same release keeps its
   JNI layer). Speaker diarization is on in
   both, and both apply Android's `scripts/streaming-diarization.patch` (Sortformer's incremental mode). That patch adds
   its entry points only to JNI and Kotlin, so iOS adds a second, iOS-only patch,
@@ -224,7 +224,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
   the 500 ms tail, gives "4.892" where the golden has "4892" and otherwise matches it word for word (with the tail it
   also gives "raggiun" for "raggiunge"; the goldens decode VAD spans, which the spike does not), so iOS will keep
   goldens of its own.
-- **Pinned model downloads (D4, D16, D53.1).** `CassiniEngine/Models` ports Android's
+- **Pinned model downloads (D4, D16, D53.1).** `ZirmetoEngine/Models` ports Android's
   `ModelCatalog`, `ModelPart` rules, `ModelPlan`, `RedirectPolicy`, `ArtifactFetcher`, `DistManifest`,
   `ModelInstaller`, `ModelRepository` and `ModelInstallOwner` (as `PinnedModelInstaller`) with the same dist pins
   (`parakeet-ultra-0.6b-int8`, `silero-vad`, `nemotron-3-diarization-int8`, `campplus-voxceleb-16k`, each by
@@ -244,14 +244,14 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
     kills), writes it through (`F_FULLFSYNC`) and renames it into place (`RENAME_EXCL`), then writes the parent through,
     as the desktop does; the directory's name is the pin. A model is ready when its revision directory has every file
     at its pinned size and a `NOTICE.txt`. A revision that is there but incomplete, or fails its check, is retired by
-    renaming it to `.remove-<UUID>` before it is deleted. The root stays `Application Support/CassiniModels` (not the
-    desktop's `…/Cassini/models`): `Application Support/Cassini` holds the backed-up note folders. Directories of earlier
+    renaming it to `.remove-<UUID>` before it is deleted. The root stays `Application Support/ZirmetoModels` (not the
+    desktop's `…/Zirmeto/models`): `Application Support/Zirmeto` holds the backed-up note folders. Directories of earlier
     development builds (`parakeet-ultra/`, `vad/`, `speaker-models/`), other revisions and retired revisions are deleted
     at launch (`ModelRepository.prune`, D51: nothing is migrated).
   - **Manifest checks.** Both apps read the live manifest before a download and take only the pinned row, checking
     every artifact entry against the pins. iOS also requires the manifest's `base_url`, each entry's URL to be
     `base_url/key`, `encoding` `zstd-seekable` and `format_version` `0.1.0`. A missing or contradicted pin is iOS's own
-    failure, `DOWNLOAD_PIN_UNAVAILABLE`: the banner "Model not available" says to update Cassini and has no Retry
+    failure, `DOWNLOAD_PIN_UNAVAILABLE`: the banner "Model not available" says to update Zirmeto and has no Retry
     (Android reports `VERIFY`, File check failed, with Download again). A manifest longer than 1 MiB, sent or
     announced, is refused the same way. The On-device models row of that part keeps Android's single failed status
     ("Download failed — tries again next time", which opens the model download): the next install, by a job or the
@@ -294,7 +294,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
     `ModelInstallOwnerTest` cases start that caller with `install`.
   - **Compressed downloads.** Every model file is seekable Zstandard, which Apple's Compression framework does not read.
     `ArtifactFetcher.fetchCompressed` takes a `Decompressing` port, which the app fills with `ZstdDecompressor`
-    (CassiniInference, `ZstdModelTest` ported as `ZstdDecompressorTests`).
+    (ZirmetoInference, `ZstdModelTest` ported as `ZstdDecompressorTests`).
     `aCompressedDownloadChecksOnceFromZeroToItsSize` runs with a stand-in format.
   - **Consent** follows Android (`models.consentAt`, or Parakeet installed). Only on devices that keep Apple Speech
     does the Apple rule add to it (assets installed, or not offered for the language); on a Parakeet device assets
@@ -364,7 +364,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 
 ### Memory
 
-- iOS ends an app that runs out of memory without an error that Cassini can catch, so there is no TX_MEMORY banner.
+- iOS ends an app that runs out of memory without an error that Zirmeto can catch, so there is no TX_MEMORY banner.
   At the start of a job, `MemoryPreflight` compares the recording's 16 kHz samples, plus 30 % headroom, with
   `os_proc_available_memory()`, as Android's `Limits.memoryAllows` does, and sets the card's low-memory hint. The hint
   says "iPad" on an iPad. A pause for memory shows as an ordinary pause. A `MEMORY` failure reads "Couldn't transcribe"
@@ -377,11 +377,11 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 
 ### Notes are `note.json`, not documents
 
-- Android transcribes into a sealed Cassini document (`document.opus`) and keeps a Room catalogue. iOS keeps each note
+- Android transcribes into a sealed Zirmeto document (`document.opus`) and keeps a Room catalogue. iOS keeps each note
   as `<root>/<id>/note.json` (title, transcript passages with word times, speakers, versions, bookmarks, status,
-  playback position, waveform), next to its audio. The portable Cassini document is written only at export. A note
+  playback position, waveform), next to its audio. The portable Zirmeto document is written only at export. A note
   with a transcript, or one transcribed to no words, counts as a readable document for the status table, unless it was
-  imported from a document that Cassini could not read or that is newer.
+  imported from a document that Zirmeto could not read or that is newer.
 - **Passages, not one word list.** iOS notes keep passages (`TranscriptSegment`) with optional word times. Android
   keeps one word list with a speaker per word. The screen flattens the shown version's passages into words. A passage
   without word times (an edited one) counts as one word of its whole text, so it plays and highlights as one piece.
@@ -413,7 +413,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 - **Passages without a speaker** are only those the user set to no speaker (Edit passage, "Unassigned"). They show as
   "Unknown speaker" in amber, and their header is not a button. In exports they get the id `unassigned`, the id the
   sealed document uses. Android's words always have a speaker. The TXT, SRT and WebVTT exports label them "Unknown
-  speaker" in the app's language, and the Cassini document writes the same label into its `speakers[]` entry for
+  speaker" in the app's language, and the Zirmeto document writes the same label into its `speakers[]` entry for
   `unassigned` (D47, parity report risk 4), so every reader shows what the app showed rather than the raw id, which
   Android and this app read as an unlabelled "Speaker N". The entry is added only when a word uses it. A verified source
   that already has an `unassigned` entry keeps it verbatim, label included: it was written when its words were produced,
@@ -427,7 +427,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
   without a transcript.
 - **Version kinds.** Transcript versions store a kind (`transcription`, `mergedSpeakers`, `editedPassages`, …), and
   the screen names it in the reader's language. For builds before the change, each version also stores its English
-  `name`. An unknown kind written by a newer build is kept, written back, and shown as "From a newer Cassini". Android's
+  `name`. An unknown kind written by a newer build is kept, written back, and shown as "From a newer Zirmeto". Android's
   variants carry no display name.
 - **Speaker placeholders (D47).** A placeholder is written in the app's language when the speakers are told apart:
   "Speaker N", "Voce N", "Intervenant N", "Hablante N", "Locutor N" or "Orador N" (`DefaultLabels.words`, the
@@ -446,7 +446,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 - Android keeps the queue in Room's `jobs` table. iOS keeps it in `<root>/jobs.json` (`{version, jobs}` in `seq`
   order). Every transition is one atomic write, made before the call returns. A failed write leaves the queue in memory
   as it was, so a claim that cannot be saved leaves the job queued for the next drain.
-- A `jobs.json` from a newer Cassini is kept as it is, and the queue takes no writes in that run: Transcribe is refused
+- A `jobs.json` from a newer Zirmeto is kept as it is, and the queue takes no writes in that run: Transcribe is refused
   with `queueUnavailable`. An unreadable one is moved to `jobs.json.unreadable-<date>`, and the queue starts empty.
   Either way no `work/` is deleted at launch, and notes that said they were queued are set back with `INTERRUPTED`.
 - The job is the truth. The coordinator keeps each note's coarse `status` in step with it, for older readers. There is
@@ -487,7 +487,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 - A variant's language is the language of the recognizer run that made its words, written the same in the word body,
   the transcript descriptor and the processing step. It never comes from the speech language in Settings, which only
   picks the locale Apple Speech is asked for. The shared cases are coordination
-  `ux-draft/library-vectors/language-tag`, copied into `CassiniEngineTests/Resources/language-tag` with its SHA-256
+  `ux-draft/library-vectors/language-tag`, copied into `ZirmetoEngineTests/Resources/language-tag` with its SHA-256
   pinned (`LanguageTagVectorTests`); the rule is `TranscriptLanguage`.
 - **Parakeet** reports no language, so its words are `und` in all three places, as Android writes since b61ef49
   (`TranscriptionJobTest#theRecognizersLanguageIsWrittenAlikeInBodyDescriptorAndProvenance`, ported).
@@ -519,7 +519,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
   the words it describes. A run that makes exactly the words of an earlier one replaces that run's record. The words' members are recorded when the words are saved, the speaker members when the speaker step has
   put its speakers into the note.
 - An export writes into each variant the record of the newest run that made its words (`ExportProvenance`). Otherwise the
-  variant gets `{engine: cassini-ios, kind: user-edited}`. A version made by a merge also gets `x-speakerMerges`,
+  variant gets `{engine: zirmeto-ios, kind: user-edited}`. A version made by a merge also gets `x-speakerMerges`,
   `x-speakerAssignmentEditedBy` and `x-derivedFromTranscript`, as Android's merged variant does.
 - **Parakeet runs** write Android's processing step (`TranscriptProvenance.parakeetRun`): `backend` "sherpa-onnx",
   `engine` "Parakeet TDT", `model` `parakeet-ultra-0.6b-int8@<source_sha256>` (D16 §5; Android writes
@@ -587,7 +587,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 - Claims are kept by the main-actor `TrashService`, not a note lock. Restore refuses a note that is being deleted, and
   a failed delete gives the note back.
 
-### The format layer (CassiniCore)
+### The format layer (ZirmetoCore)
 
 The format layer follows [cassini-format](https://github.com/codemyriad/cassini-format)'s SPEC.md wherever Android is
 stricter or looser than the spec.
@@ -598,7 +598,7 @@ stricter or looser than the spec.
   `audio-shape-mismatch`).
 - **TITLE follows the manifest on every seal.** The first TITLE is set to `meeting.title`, and repeats are dropped.
   Android writes TITLE only on a fresh seal that has none.
-- **A fresh seal drops every `CASSINI_*` tag of the source** and keeps only foreign comments. Android keeps old
+- **A fresh seal drops every `ZIRMETO_*` tag of the source** and keeps only foreign comments. Android keeps old
   `CASSINI_TX_*` chunk sets.
 - **Comments are decoded one at a time.** A foreign comment that is not UTF-8 is skipped with a warning and written
   back byte for byte. Android rejects the whole file.
@@ -626,7 +626,7 @@ stricter or looser than the spec.
   There is therefore no separate "Unsupported WAV" failure and no IMPORT_WAV banner.
 - **Sniffing.** AVFoundation reports no MIME type, so the stored name comes from the container signature in the first
   64 bytes (`ImportClassifier`). A display name's extension still wins, as on Android.
-- **Opus playback.** iOS cannot play Ogg Opus directly. An imported plain Opus file or Cassini document is decoded once
+- **Opus playback.** iOS cannot play Ogg Opus directly. An imported plain Opus file or Zirmeto document is decoded once
   to `playback.caf`, which the note plays. The imported file is kept as it was and is what an export seals. A document
   whose audio does not decode stays a document note with unplayable audio, so its transcript still shows.
 - **Document cache.** A document is verified once at import, and what was read is stored in `note.json`
@@ -665,19 +665,19 @@ stricter or looser than the spec.
   import:
   - **Verified:** every variant stays, and the note's versions are added beside them, with the note's title and
     speaker names.
-  - **Any non-OK Cassini document:** the export is the original document itself, byte for byte, even after
+  - **Any non-OK Zirmeto document:** the export is the original document itself, byte for byte, even after
     Transcribe again, local editing or a merge added on-device versions. Its original meeting time, integrity,
     variants, provenance, private data and honest trust state all survive. No timestamp repair or re-signing occurs;
     local words cannot authenticate the source's audio binding or recording start. Local versions remain available
     in the note, but are not inserted into a non-OK portable original during export. The low-level
-    `CassiniDocument.create(…, carrying:)` API remains available to explicit callers; app exports do not use it to
+    `ZirmetoDocument.create(…, carrying:)` API remains available to explicit callers; app exports do not use it to
     repair a non-OK original.
   - **Plain audio:** a fresh seal with the note's words. A trustworthy own-recording start is written as
     `recordedAtUtc` with its UTC mirror and DATE; unknown starts remain absent.
 - **Cross-app vectors** (parity report risk 6). The files of coordination `ux-draft/cross-app-vectors`, which every
-  Cassini app must open the same way, are copied byte for byte into `CassiniEngineTests/Resources/cross-app-vectors`
+  Zirmeto app must open the same way, are copied byte for byte into `ZirmetoEngineTests/Resources/cross-app-vectors`
   with `expected.json`, each pinned by its SHA-256 (a file's pin is `SHA256.json`'s). `CrossAppVectorTests` checks
-  every expectation through the reader (`CassiniDocument.read`, audio verified) and through the import, down to the
+  every expectation through the reader (`ZirmetoDocument.read`, audio verified) and through the import, down to the
   words the Note screen opens on. `two-versions-default-switched.opus` (D53.3, the shape Android writes when you choose
   a version) opens on `second-pass`, "ONE TWO. THREE.", with no change to the reader. `android-written-v1.opus`, a note
   written by cassini-android's own writers, opens on its speaker merge `words-78fd7ee6` with all five words by "Anna".
@@ -718,7 +718,7 @@ stricter or looser than the spec.
   written.
 - **Termination.** On `willTerminate` the recorder stops synchronously, so the CAF header is written. The note is not
   sealed there, because a synchronous handler cannot wait for the note writes already queued. The next launch's
-  recovery seals it, so a recording ended by swiping Cassini away is reported as recovered.
+  recovery seals it, so a recording ended by swiping Zirmeto away is reported as recovered.
 - **Finish** seals the note and opens it at once. The waveform, the compression and the hand-off to transcription
   follow while the note is on screen. To keep the user's consent through a kill during compression, a note to
   transcribe is sealed as `queued`. While the audio compresses, the note shows "Waiting to transcribe" with Cancel.
@@ -735,7 +735,7 @@ stricter or looser than the spec.
   asks for both together on API 33 and later.
 - **Live Activity instead of an ongoing notification.** The Lock Screen and the Dynamic Island show the title, the
   running time, the paused state and the storage warning, with Pause, Resume and Finish buttons (`LiveActivityIntent`s
-  in `CassiniShared`). A tap opens `cassini://recording`. Every recording activity except the current one is ended at
+  in `ZirmetoShared`). A tap opens `zirmeto://recording`. Every recording activity except the current one is ended at
   launch and at each start. Each button carries its note id, so a leftover activity cannot control another recording.
 - **Recovery.** At launch, interrupted notes get their CAF `data` chunk repaired (`CAFRepair`) instead of Android's
   Ogg repair. A note directory with audio but a missing or undecodable `note.json` becomes "Recovered recording 8 Oct",
@@ -746,33 +746,33 @@ stricter or looser than the spec.
 ## Transcription
 
 - **Background time** (iOS 26 and later). Android runs the drain in a foreground service with an ongoing notification.
-  iOS holds one `BGContinuedProcessingTask` for the whole drain (`io.codemyriad.cassini.transcription.queue`). It is
+  iOS holds one `BGContinuedProcessingTask` for the whole drain (`io.codemyriad.zirmeto.transcription.queue`). It is
   asked for at the drain's first claim, from the screen. The system shows "Transcribing “title”" with the job's progress
-  and a Stop button, and each next job only changes the title. iOS grants this request only while Cassini is on the
+  and a Stop button, and each next job only changes the title. iOS grants this request only while Zirmeto is on the
   screen. A drain that starts in the background, or a refused request, falls back to the finite time of
   `beginBackgroundTask`. The standalone model download (Settings, the model download screen; Android runs it in the same
   foreground service) holds its own continued task under a second identifier
-  (`io.codemyriad.cassini.transcription.work`), titled "Downloading models" with the subtitle "They run on this device"
+  (`io.codemyriad.zirmeto.transcription.work`), titled "Downloading models" with the subtitle "They run on this device"
   (the queue's says "Your audio stays on this device"; it names no source, as Apple's speech assets come from Apple and
   the rest from the model host), from its start to its end (`ModelInstalls`), so a 443 MB Ultra download goes on after
-  Cassini leaves the screen. Its progress weighs each part by its download, so it never goes back when the next part
+  Zirmeto leaves the screen. Its progress weighs each part by its download, so it never goes back when the next part
   starts. When iOS takes that time back, or the person presses Stop, the standalone download stops as its Cancel does
   and the part shows "Download stopped" (STOPPED_BY_SYSTEM), as Android's `stopDownloads()` shows it, until its next
   install.
 - **Background time on iOS 18.** iOS 18 has no continued processing (`PlatformFacts.continuedProcessing`), so the
   drain and the standalone download always take the finite time of `beginBackgroundTask`, and `BGTaskScheduler` is
-  never called. A transcription still running when that time ends (about 30 s after Cassini leaves the screen) pauses
+  never called. A transcription still running when that time ends (about 30 s after Zirmeto leaves the screen) pauses
   as below and needs Resume; the standalone download stops with "iOS stopped the download. Try again to continue
   where it stopped." and keeps its bytes. Android keeps both running in its foreground service. This is a platform
   constraint (decision 5 in [iOS 18](ios18.md), awaiting Silvio's review). Not yet verified on iOS 18.2.
 - **When iOS takes the time back.** Expiry and the system's Stop do what Android's `onTimeout` does. The job's stop is
   signalled before iOS's expiration handler returns, the queue is held (`system`), and the job shows as paused by the
-  system. While Cassini is hidden, the notification "Transcription paused by iOS · iOS needed the time back. Open
-  Cassini to resume." is posted. Only the hold is stored before the handler returns. If iOS kills Cassini first, the
+  system. While Zirmeto is hidden, the notification "Transcription paused by iOS · iOS needed the time back. Open
+  Zirmeto to resume." is posted. Only the hold is stored before the handler returns. If iOS kills Zirmeto first, the
   next launch finishes the pause (`Reconcile`, `ReconcileReport.pausedBySystem`). The notification carries no "Paused
   at" numbers, because the stop reaches the queue before its last progress is saved. The banner copy reads "iOS ended
-  the time Cassini had in the background. Resume to continue where it stopped."
-- **On the screen.** Cassini counts as hidden only in `.background`. `.inactive` (Control Center, the app switcher, a
+  the time Zirmeto had in the background. Resume to continue where it stopped."
+- **On the screen.** Zirmeto counts as hidden only in `.background`. `.inactive` (Control Center, the app switcher, a
   system alert) still counts as visible.
 - **The queue runs on the main actor.** `TranscriptionCoordinator` is a `@MainActor @Observable` class. Android's queue
   `Mutex` becomes a serial main-actor section. The job runs off the main actor, and its events reach one ordered
@@ -782,7 +782,7 @@ stricter or looser than the spec.
   logs a refused Transcribe. The iOS note screen says why.
 - **Consent** is the recorded `models.consentAt`, or nothing to download, as on Android. Speakers-only jobs use the
   separate speaker-model consent. Consent is given only on the model download screen.
-- **The model download screen** says "Transcribe on this device", because Cassini also runs on iPad. Back closes it.
+- **The model download screen** says "Transcribe on this device", because Zirmeto also runs on iPad. Back closes it.
   Notifications are asked for once, during the download step. The standalone Download installs every part that is not
   ready, one after another (`ModelInstalls`). Settings shows a running standalone install as DL_DOWNLOADING with
   Cancel, because the screen closes once the download starts.
@@ -814,17 +814,17 @@ stricter or looser than the spec.
 - **The draft** shows Apple's volatile results (on the fallback devices) as words that may still change. It follows its end as on Android: the
   header and the progress card stay fixed above it while 160 pt are left for the draft.
 - **Recently Deleted.** A queued job of a note moved to Recently Deleted is removed from the queue right after the
-  trash, in the queue's serial section, not in the same transaction. The launch repair finishes a trash that Cassini
+  trash, in the queue's serial section, not in the same transaction. The launch repair finishes a trash that Zirmeto
   closed in the middle of.
 
 ### Automatic titles (D-1488, D123)
 
 - **Who a title belongs to.** `note.json` keeps `titleSource` and `titleGeneration` with the cross-app values. `user` is
   a typed title, the name of an imported file and the title of an imported or restored document: nothing generated
-  replaces it. `meeting-window` without a stage is a default Cassini wrote ("Voice note 8 Oct, 09:41", "Recovered
+  replaces it. `meeting-window` without a stage is a default Zirmeto wrote ("Voice note 8 Oct, 09:41", "Recovered
   recording 8 Oct", "Imported audio" for a nameless file). iOS always stores the shown title, where the shared contract
   has a null title. A note without the field, from an earlier build, reads as `user`, even when it shows a default
-  title. Rename's Save makes a title the person's: it is on for an unchanged title only while that title is Cassini's.
+  title. Rename's Save makes a title the person's: it is on for an unchanged title only while that title is Zirmeto's.
 - **The draft** (`RecurringTopicTitle`, stage `instant`) is made when the transcription saves its words, in the same write
   and before the speaker step, with no model, download or summary: up to two pairs of adjacent words said at least twice
   that share no word, "Solar panels · Battery pack", by the rules of `cassini-summary-llm` d1528. Only a default title
@@ -877,15 +877,15 @@ These features exist only on iOS. They were kept by decision.
   recording or import", on by default), Speakers (identify speakers, name strong matches automatically) and Your
   library (counts and duration). Turning automatic transcription off makes every finish and import audio only.
 - **Notices that exist only on iOS:** REC_INPUT_LOST, REC_COMPRESSION_FAILED, NOTES_UNREADABLE ("2 notes can't be
-  read"), DL_PIN_UNAVAILABLE ("Model not available": the model host no longer offers the pinned model; update Cassini;
+  read"), DL_PIN_UNAVAILABLE ("Model not available": the model host no longer offers the pinned model; update Zirmeto;
   no Retry, closable), "No speakers were detected" and "This audio can't be played" (a playback error at run time).
 - **Titles by Apple Intelligence (D-1539, D123).** On iOS 26 and later, Apple's on-device model
-  (`SystemLanguageModel.default`) may replace a title Cassini gave with a more specific one (`titleGeneration`
+  (`SystemLanguageModel.default`) may replace a title Zirmeto gave with a more specific one (`titleGeneration`
   `refined`). It adds no download and has no cloud fallback.
-  - `AppleTitles` runs it once no recording or transcription is under way and Cassini is open. A transcription that
+  - `AppleTitles` runs it once no recording or transcription is under way and Zirmeto is open. A transcription that
     ended in the background gets its title when the app comes back.
   - It needs Apple Intelligence to be available, and a transcript language that both the model (`supportsLocale`) and
-    Cassini's check for vague titles know: English, Italian, French, German, Spanish or Portuguese. Japanese, Korean
+    Zirmeto's check for vague titles know: English, Italian, French, German, Spanish or Portuguese. Japanese, Korean
     and Chinese notes keep their title until the check can tell their words apart. When the recognizer does not say the
     language, the words decide.
   - The model reads at most 1,200 code points, from four places in the transcript, without background voices or speaker
@@ -920,7 +920,7 @@ These features exist only on iOS. They were kept by decision.
   takes no inline error. The Library and the Note screen share one Rename sheet and one rule. The confirmation "Stop
   transcription and move to Recently Deleted?" is presented from the root, so both screens share it.
 - **The actions sheet** is a context menu (long press) with the same rows. Export is a submenu: the transcript
-  formats (disabled, with the reason, without a transcript), Export Cassini document and Share original audio (Android's
+  formats (disabled, with the reason, without a transcript), Export Zirmeto document and Share original audio (Android's
   Save a copy rows), the audio always offered. The Note screen's menu has the same rows, and both show Transcribe
   again's "Adds version N. Speaker names carry over.". Its button is labelled "Share and more", as on Android.
 - **Rename of a saved voice** is the same sheet as a note's Rename: 80 characters, "Enter a name." under the field, and
@@ -936,12 +936,12 @@ These features exist only on iOS. They were kept by decision.
 ### Language and copy
 
 - **App language.** iOS sets an app's language in the Settings app, so the row shows the current language in its own
-  words ("Português (Brasil)") and opens Cassini's page there. Android has a Phone / English / Italiano control.
-  Without a choice there, Cassini follows the system's language (D50.1), using Foundation's matching:
+  words ("Português (Brasil)") and opens Zirmeto's page there. Android has a Phone / English / Italiano control.
+  Without a choice there, Zirmeto follows the system's language (D50.1), using Foundation's matching:
   `LocalizationTests` checks that `pt` reads as pt-BR, pt-AO as pt-PT, es-MX as es and de as English.
 - **Copy.** Shared Phase 1 strings (`MeetingPhase1`) use the pinned `cassini-ux` catalog; on iPad, `.iphone` strings
   ("The voiceprint stays on this iPhone.") fall back to `Speakers` device wording ("The voiceprint never leaves this
-  device.") because Cassini also runs on iPad, as do remaining strings derived from Android's English ("Transcribe on
+  device.") because Zirmeto also runs on iPad, as do remaining strings derived from Android's English ("Transcribe on
   this device", "Voiceprints stay on this device"). Dates have Android's forms
   (`DateLabels`): "Monday 5 Oct" in the Library and on the Note screen, "Deleted 2 Oct", "8 Oct, 9:41 AM", the year
   only for another year; the time of day follows the locale's 12- or 24-hour clock.
@@ -953,15 +953,15 @@ These features exist only on iOS. They were kept by decision.
   (the formats AVFoundation reads), MODEL (Apple's speech model can be missing for the device, not only not downloaded)
   and SPEAKERS (Android's says no turns were found; iOS's says the step did not finish and the transcript is saved).
   INTERRUPTED, UNSUPPORTED_LANGUAGE, RESERVATION_LIMIT and CHECKPOINT_MISMATCH exist only on iOS.
-- **No NO_ENCODER banner.** libopus is built into Cassini (`CassiniAudio`), so the encoder is always there.
+- **No NO_ENCODER banner.** libopus is built into Zirmeto (`ZirmetoAudio`), so the encoder is always there.
 - **String check.** Android lint fails on missing translations. iOS has `scripts/check-strings.sh`, which runs in
   `scripts/test.sh fast`. It fails on a value in any of the five translations that is missing, new, `needs_review` or
   empty, on a plural without its language's CLDR categories, on arguments that differ from the English, on a dropped
-  "Cassini", on stale or missing keys, and on literals outside any table.
+  "Zirmeto", on stale or missing keys, and on literals outside any table.
 
 ### Notifications and deep links
 
-- Results are posted only while Cassini is in the background, silently. Each replaces the note's earlier one, as on
+- Results are posted only while Zirmeto is in the background, silently. Each replaces the note's earlier one, as on
   Android's results channel. With previews hidden, the Lock Screen shows "A note was transcribed" and never the title.
   "Paused by iOS" and "Transcription stopped" carry Resume.
 - There are no ongoing notifications. The recording uses a Live Activity, and on iOS 26 and later a drain uses the
@@ -969,14 +969,14 @@ These features exist only on iOS. They were kept by decision.
 - Notification permission is asked once (`NoticeCenter.askNotificationsOnce`, for every path): at the first
   recording, the first Transcribe from a screen, or the model download, and only while it is not decided.
   NOTIFICATIONS_OFF means denied. Before the first question, nothing counts as off.
-- `cassini://note/<id>` and `cassini://recording` go through `DeepLinks.parse`. Android's `ACTION_VIEW` import is
+- `zirmeto://note/<id>` and `zirmeto://recording` go through `DeepLinks.parse`. Android's `ACTION_VIEW` import is
   iOS's `onOpenURL` of a file.
 
 ### Look and accessibility
 
-- **Palette (W1 draft preview).** The pinned Cassini sheet supplies cool grey light/dark grounds, navy light
+- **Palette (W1 draft preview).** The pinned Zirmeto sheet supplies cool grey light/dark grounds, navy light
   actions, a separate dark highlight and Record/error/status roles. `scripts/generate-brand-colors.py` turns
-  byte-identical `CassiniShared/Brand/tokens.json` into the app/widget role table and native accent asset; CI checks
+  byte-identical `ZirmetoShared/Brand/tokens.json` into the app/widget role table and native accent asset; CI checks
   generated output and immutable upstream bytes. All 53 roles are decided. The four desktop-only roles are listed
   as unused by name. Resting meeting cards use the generated derived card-rest, and neutral pills and secondary
   controls composite ink at 10% over their actual backdrop.
@@ -1023,22 +1023,22 @@ These features exist only on iOS. They were kept by decision.
 
 These have no Android counterpart; they are what App Store Connect reads from the build.
 
-- **Privacy manifests.** `Cassini/Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data, and the
+- **Privacy manifests.** `Zirmeto/Resources/PrivacyInfo.xcprivacy` declares no tracking, no collected data, and the
   required-reason APIs the code calls: UserDefaults (CA92.1, the app's settings), disk space (E174.1,
   the checks before recording, a checkpoint and a model install; 85F4.1, "Space for about N more" on the recording
   screen), file timestamps (C617.1, sizes and dates of files in the app container) and system boot time (35F9.1,
-  `ProcessInfo.systemUptime` timing the playback position saves). The Live Activity extension links CassiniNotebook
-  and has its own manifest, `CassiniActivity/PrivacyInfo.xcprivacy`, with C617.1 only: its binary references no
+  `ProcessInfo.systemUptime` timing the playback position saves). The Live Activity extension links ZirmetoNotebook
+  and has its own manifest, `ZirmetoActivity/PrivacyInfo.xcprivacy`, with C617.1 only: its binary references no
   UserDefaults. `AppStoreManifestTests` checks both in the built app.
 - **Export compliance.** `ITSAppUsesNonExemptEncryption` is false: the app uses only HTTPS through `URLSession` and
   CryptoKit hashing, so no build waits for the encryption question.
-- **Memory limit.** `Cassini/Cassini.entitlements` asks for `com.apple.developer.kernel.increased-memory-limit`, which
+- **Memory limit.** `Zirmeto/Zirmeto.entitlements` asks for `com.apple.developer.kernel.increased-memory-limit`, which
   raises the limit on devices that allow it. Android has no equivalent.
 - **App Privacy answers.** "Data Not Collected", no tracking. Model downloads send no user data.
 
 ## Test map: decode rules
 
-Each Android test below has an iOS test of the same name in `Packages/CassiniNotebook/Tests/CassiniNotebookTests`,
+Each Android test below has an iOS test of the same name in `Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests`,
 marked `// ports: <AndroidTest>#<name>`. Android's tests run at 16 and 48 kHz where they do; so do the ports.
 
 | Android (core/src/test/.../asr, .../checkpoint) | iOS suite | Tests |
@@ -1050,7 +1050,7 @@ marked `// ports: <AndroidTest>#<name>`. Android's tests run at 16 and 48 kHz wh
 | `IncrementalTranscriptTest` | `IncrementalTranscriptTests` | 5 |
 | `SpeechFeedTest` | `SpeechFeedTests` | 8 |
 | `ProcessingSpeedTest` | `ProcessingSpeedTests` | 1 |
-| `LongRunMeasurementTest` (gated by `CASSINI_MEASURE`) | `LongRunMeasurementTests` | 2 |
+| `LongRunMeasurementTest` (gated by `ZIRMETO_MEASURE`) | `LongRunMeasurementTests` | 2 |
 
 The word gate measures AC level (D26.1): it takes off the DC, the mean of at least 1 s around the word
 (`WordGate.dcContextMs`), so an offset is not sound while a click of a few samples cannot move it. A DC under
@@ -1069,13 +1069,13 @@ calls, reset, the denormal guard and the windowed track), `DecodeConstantsTests`
 
 | Android | iOS suite | Notes |
 |---|---|---|
-| `ParakeetDecoderConfigTest` (2), `SileroDetectorConfigTest` (1) | `ParakeetDecoderConfigTests` (CassiniEngine) | Over the pure `ParakeetConfig`/`SileroConfig` that CassiniSherpa copies into the C structs; plus the `TIMINGS` rule, padding and cancel of `SpeechWordDecoder` |
+| `ParakeetDecoderConfigTest` (2), `SileroDetectorConfigTest` (1) | `ParakeetDecoderConfigTests` (ZirmetoEngine) | Over the pure `ParakeetConfig`/`SileroConfig` that ZirmetoSherpa copies into the C structs; plus the `TIMINGS` rule, padding and cancel of `SpeechWordDecoder` |
 | `CheckpointGoldenTest` | `CheckpointGoldenTests` | A version 2 golden; `aChangedLanguageNoLongerMatches` became `aChangedModelNoLongerMatches`; `anAppleEraCheckpointIsNotResumedWithUltra` adapts `aCheckpointOfParakeetV3IsNotResumedWithUltra` |
 | `CheckpointStateTest` | `CheckpointStateTests` | The `recognition` member and its rules |
 | `TranscriptionJobTest` (windows, fsync, stop and resume, stop before the first window, body limit, mismatch, `OutOfMemoryError`) | `TranscriptionJobParakeetTests` | Over a scripted recognizer and the real `IncrementalTranscript`; the failure mapping (`MEMORY`, `TIMINGS`, `MODEL`, `CANCELLED`) |
-| `TranscriptionJobTest#aMissingSpeechDetectorIsFetchedAgainOnlyOnline` | `ParakeetTranscriberTests` (CassiniInference) | With the rest of the adapter: windows on the inference thread, consent and install, revision directory and sizes, the per-session check, memory, resume, cancel |
+| `TranscriptionJobTest#aMissingSpeechDetectorIsFetchedAgainOnlyOnline` | `ParakeetTranscriberTests` (ZirmetoInference) | With the rest of the adapter: windows on the inference thread, consent and install, revision directory and sizes, the per-session check, memory, resume, cancel |
 | — (D26.1) | `DCVectorTests` (hosted, `scripts/sherpa-bench.sh`) | The shared `dc-quiet-jfk-v1` vector and JFK at the failing microphone's level through the real Silero and Ultra, with and without the offset |
-| `DeviceSmokeTest` FLEURS golden | `ParakeetJobTests` (hosted, `scripts/sherpa-bench.sh`) | A real job on the arm64 simulator against iOS's own golden (`CassiniTests/Goldens/fleurs-it-short.ios.json`), because the int8 kernels differ from the x86_64 emulator's; on 2026-10-15 its text equalled Android's golden word for word |
+| `DeviceSmokeTest` FLEURS golden | `ParakeetJobTests` (hosted, `scripts/sherpa-bench.sh`) | A real job on the arm64 simulator against iOS's own golden (`ZirmetoTests/Goldens/fleurs-it-short.ios.json`), because the int8 kernels differ from the x86_64 emulator's; on 2026-10-15 its text equalled Android's golden word for word |
 
 `Golden010`, the 0.1.0 provenance record, belongs to WP5 (provenance), with `provenanceEqualsThe010Record`. The job
 tests about the sealed document have no iOS counterpart (see below); those about the voice clips and live voice
@@ -1084,8 +1084,8 @@ matching are in the [speakers test map](#test-map-speakers).
 ## Test map: speakers
 
 Android's streaming speaker rules and draft naming, marked `// ports: <AndroidTest>#<name>`. The pure rules are in
-`Packages/CassiniNotebook/Tests/CassiniNotebookTests`, the stores and the job in
-`Packages/CassiniEngine/Tests/CassiniEngineTests`.
+`Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests`, the stores and the job in
+`Packages/ZirmetoEngine/Tests/ZirmetoEngineTests`.
 
 | Android | iOS suite | Tests |
 |---|---|---|
@@ -1106,8 +1106,8 @@ enrols the print, unless Forget everyone came after it.
 
 iOS-only: `SpeakerBudgetTests` also pins Android's figures and `Diarization`'s settings, the filtering of a chunk's
 segments (finite, slots 0..7, milliseconds cut toward zero and held to the chunk), and `Voiceprints.normalised`;
-`CassiniSherpaTests` pins `SortformerConfig` and `VoiceprintConfig` against Android's settings. The native wrappers
-run in `CassiniTests/SpeakerSmokeTests` (`scripts/speaker-smoke.sh`, env-gated, arm64 simulator): streaming
+`ZirmetoSherpaTests` pins `SortformerConfig` and `VoiceprintConfig` against Android's settings. The native wrappers
+run in `ZirmetoTests/SpeakerSmokeTests` (`scripts/speaker-smoke.sh`, env-gated, arm64 simulator): streaming
 Sortformer over a 45.4 s mix of two FLEURS speakers (A, B, A) in the job's 28 s windows finds two speakers with A's
 slot in both of A's spans; a diarizer restored from the state saved after the first window saves the same floats and
 then returns the same turns as the original; an oversized or foreign state is refused; the whole-recording call

@@ -9,8 +9,8 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 STRINGS_PIN = Path('contracts/wave5-strings/UPSTREAM.json')
 SOURCE = Path('contracts/wave5-strings/strings.json')
-OUTPUT = Path('Cassini/Resources/Strings/Wave6.xcstrings')
-LOOKUP = Path('Cassini/Strings/Wave6Copy.swift')
+OUTPUT = Path('Zirmeto/Resources/Strings/Wave6.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/Wave6Copy.swift')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 PROPERTIES = {
     'backup.phoneOnlyCard.close.a11y': 'backupPhoneOnlyCardCloseA11y',
@@ -116,7 +116,7 @@ def outputs(root=ROOT):
     lines = [
         f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// Shared Wave 6 iOS backup and saved-voice copy, resolved using the current app language.',
         'enum Wave6Copy {',

@@ -29,17 +29,17 @@ jobs:
     timeout-minutes: 150
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
-      CASSINI_LOCK_MINUTES: '90'
-      CASSINI_KEEP_SIMS: '0'
+      ZIRMETO_LOCK_MINUTES: '90'
+      ZIRMETO_KEEP_SIMS: '0'
       DEVICE: ${{ github.event_name == 'workflow_dispatch' && inputs.device || 'iphone' }}
     steps:
       - name: Name this run's simulator clones
-        run: printf 'CASSINI_SIM_PREFIX=ts-ci-shots-%s\n' "$(printf '%s' "$RUNNER_NAME" | tr -cs 'A-Za-z0-9._-' '-')" >> "$GITHUB_ENV"
+        run: printf 'ZIRMETO_SIM_PREFIX=ts-ci-shots-%s\n' "$(printf '%s' "$RUNNER_NAME" | tr -cs 'A-Za-z0-9._-' '-')" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-          path: cassini-ios
+          path: zirmeto-ios
       - uses: actions/checkout@v7
         with:
           repository: codemyriad/cassini-format
@@ -47,7 +47,7 @@ jobs:
           persist-credentials: false
           path: cassini-format
       - name: Toolchain and simulators
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
           test -d "$DEVELOPER_DIR"
           command -v xcodegen
@@ -56,14 +56,14 @@ jobs:
           # Lists every phone the simulator offers (a foldable iPhone would show here).
           xcrun simctl list devicetypes | grep -i iphone
       - name: Take the screenshots
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: |
           set -- --output "$RUNNER_TEMP/shots"
           [ "$DEVICE" = both ] || set -- "$@" --device "$DEVICE"
-          CASSINI_SHOTS_RUN_ID="$GITHUB_RUN_ID" scripts/screenshots.sh "$@"
+          ZIRMETO_SHOTS_RUN_ID="$GITHUB_RUN_ID" scripts/screenshots.sh "$@"
       - name: Remove only this run's simulator clones
         if: always()
-        working-directory: cassini-ios
+        working-directory: zirmeto-ios
         run: scripts/test.sh clean
       - uses: actions/upload-artifact@v7
         if: always()
@@ -71,6 +71,6 @@ jobs:
           name: screenshots-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/shots
-            cassini-ios/DerivedData.noindex/screenshots/*.log
+            zirmeto-ios/DerivedData.noindex/screenshots/*.log
           retention-days: 14
           if-no-files-found: warn

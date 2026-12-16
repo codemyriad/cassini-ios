@@ -1,5 +1,5 @@
 #!/bin/bash
-# Takes the README's screenshots (CassiniUITests/ScreenshotTests) and saves them under docs/screenshots/.
+# Takes the README's screenshots (ZirmetoUITests/ScreenshotTests) and saves them under docs/screenshots/.
 #
 #   scripts/screenshots.sh                 every shot: iPhone 17 and iPad Pro 13-inch (M5), light and dark, English
 #   scripts/screenshots.sh --locale it     the same in Italian, under docs/screenshots/it/ (also fr, es, pt-BR and pt-PT)
@@ -7,7 +7,7 @@
 #                                          only that device or appearance (stale files are then left alone)
 #   scripts/screenshots.sh --output DIR  save the same stable layout under DIR (relative to the calling directory)
 #   scripts/screenshots.sh --no-build      use the last `scripts/test.sh build`
-#   scripts/screenshots.sh -- <xcodebuild arguments>, e.g. -- -only-testing:CassiniUITests/ScreenshotTests/test03Transcribing
+#   scripts/screenshots.sh -- <xcodebuild arguments>, e.g. -- -only-testing:ZirmetoUITests/ScreenshotTests/test03Transcribing
 #
 # It builds through `scripts/test.sh build` and runs the tests on simulator clones of its own (<prefix>-shots-iphone and
 # <prefix>-shots-ipad, which `scripts/test.sh clean` deletes). The device gets the appearance and the region (en_US, it_IT,
@@ -23,17 +23,17 @@
 #   docs/screenshots/ipad/{light,dark}/NN-name.png   iPad, the split view in landscape and portrait
 #   docs/screenshots/<locale>/...                    the same layout for --locale it, fr, es, pt-BR or pt-PT
 #
-# Environment: CASSINI_IPHONE / CASSINI_IPAD device types (default "iPhone 17", "iPad Pro 13-inch (M5)"),
-# CASSINI_SIM_PREFIX as for scripts/test.sh, CASSINI_KEEP_SIMS=1 to leave the clones booted.
-# CASSINI_SHOTS_QUANTIZE=0 disables pngquant (default for --output, which also writes shots.json).
+# Environment: ZIRMETO_IPHONE / ZIRMETO_IPAD device types (default "iPhone 17", "iPad Pro 13-inch (M5)"),
+# ZIRMETO_SIM_PREFIX as for scripts/test.sh, ZIRMETO_KEEP_SIMS=1 to leave the clones booted.
+# ZIRMETO_SHOTS_QUANTIZE=0 disables pngquant (default for --output, which also writes shots.json).
 set -euo pipefail
 script_args=("$@")
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 derived="$root/DerivedData.noindex"
-prefix="${CASSINI_SIM_PREFIX:-ts-$(basename "$root")}"
-iphone_type="${CASSINI_IPHONE:-iPhone 17}"
-ipad_type="${CASSINI_IPAD:-iPad Pro 13-inch (M5)}"
+prefix="${ZIRMETO_SIM_PREFIX:-ts-$(basename "$root")}"
+iphone_type="${ZIRMETO_IPHONE:-iPhone 17}"
+ipad_type="${ZIRMETO_IPAD:-iPad Pro 13-inch (M5)}"
 # Thirty-five phone stories and five iPad views in each appearance.
 iphone_shots=35 ipad_shots=5
 locale=en devices="iphone ipad" appearances="light dark" build=1 extra=() output=""
@@ -63,20 +63,20 @@ case "$appearances" in light|dark|"light dark") ;; *) echo "error: --appearance 
 if [ -n "$output" ]; then
     case "$output" in /*) out="$output" ;; *) out="$PWD/$output" ;; esac
 fi
-[ -z "$output" ] || export CASSINI_SHOTS_QUANTIZE="${CASSINI_SHOTS_QUANTIZE:-0}"
+[ -z "$output" ] || export ZIRMETO_SHOTS_QUANTIZE="${ZIRMETO_SHOTS_QUANTIZE:-0}"
 # Every screenshot test, unless the extra arguments pick some (two -only-testing would run both).
-only=(-only-testing:CassiniUITests/ScreenshotTests)
+only=(-only-testing:ZirmetoUITests/ScreenshotTests)
 for argument in ${extra[@]+"${extra[@]}"}; do case "$argument" in -only-testing*) only=() ;; esac; done
 full=1
 [ "$devices" = "iphone ipad" ] && [ "$appearances" = "light dark" ] && [ ${#extra[@]} = 0 ] && [ -z "$output" ] || full=0
 
 # One heavy run at a time per host (scripts/test.sh, "the host"): this script runs under the host lock, which the
 # scripts/test.sh it calls then knows it holds.
-if [ "${CASSINI_IOS_LOCK_HELD:-}" != 1 ]; then
-    echo "taking the host lock ${CASSINI_HEAVY_LOCK:-$HOME/.cassini-heavy.lock} (waits while another run holds it)"
+if [ "${ZIRMETO_IOS_LOCK_HELD:-}" != 1 ]; then
+    echo "taking the host lock ${ZIRMETO_HEAVY_LOCK:-$HOME/.zirmeto-heavy.lock} (waits while another run holds it)"
     # Only this acquisition sets the legacy marker too, for callers from older checkouts.
-    exec env CASSINI_IOS_LOCK_HELD=1 CASSINI_HEAVY_LOCK_HELD=1 /usr/bin/lockf -k -t $(( ${CASSINI_LOCK_MINUTES:-60} * 60 )) \
-        "${CASSINI_HEAVY_LOCK:-$HOME/.cassini-heavy.lock}" "$0" ${script_args[@]+"${script_args[@]}"}
+    exec env ZIRMETO_IOS_LOCK_HELD=1 ZIRMETO_HEAVY_LOCK_HELD=1 /usr/bin/lockf -k -t $(( ${ZIRMETO_LOCK_MINUTES:-60} * 60 )) \
+        "${ZIRMETO_HEAVY_LOCK:-$HOME/.zirmeto-heavy.lock}" "$0" ${script_args[@]+"${script_args[@]}"}
 fi
 
 # Record only clones touched by this invocation; failure/signal cleanup never boots or changes another worktree.
@@ -86,7 +86,7 @@ cleanup() {
     trap - EXIT
     for udid in ${owned[@]+"${owned[@]}"}; do
         xcrun simctl ui "$udid" appearance light >/dev/null 2>&1 || true
-        if [ "${CASSINI_KEEP_SIMS:-0}" != 1 ]; then xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; fi
+        if [ "${ZIRMETO_KEEP_SIMS:-0}" != 1 ]; then xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; fi
     done
     exit "$rc"
 }
@@ -97,7 +97,7 @@ work="$derived/screenshots"
 rm -rf "$work"; mkdir -p "$work"
 
 if [ "$build" = 1 ]; then "$root/scripts/test.sh" build; fi
-xctestrun=$(ls -t "$derived"/Build/Products/Cassini_*.only-CassiniUITests.xctestrun 2>/dev/null | head -1)
+xctestrun=$(ls -t "$derived"/Build/Products/Zirmeto_*.only-ZirmetoUITests.xctestrun 2>/dev/null | head -1)
 [ -n "$xctestrun" ] || { echo "error: no UI test build; run without --no-build" >&2; exit 1; }
 
 # The UDID of the clone called $1 of device type $2, created when missing.
@@ -132,7 +132,7 @@ for test in json.load(open(sys.argv[1])):
         if match: print(f"{match.group(1)}\t{attachment['exportedFileName']}")
 PY
         sips -Z 1200 "$exported/$file" --out "$target/$name.png" > /dev/null
-        if [ "${CASSINI_SHOTS_QUANTIZE:-1}" != 0 ] && command -v pngquant > /dev/null; then
+        if [ "${ZIRMETO_SHOTS_QUANTIZE:-1}" != 0 ] && command -v pngquant > /dev/null; then
             pngquant --force --skip-if-larger --quality 75-95 --strip --output "$target/$name.png" "$target/$name.png" || true
         fi
         echo "$target/$name.png"
@@ -168,8 +168,8 @@ for device in $devices; do
         xcrun simctl ui "$udid" appearance "$appearance"
         bundle="$work/$device-$appearance.xcresult"
         # TEST_RUNNER_ variables reach the test runner without the prefix.
-        if ! TEST_RUNNER_CASSINI_SCREENSHOTS=1 TEST_RUNNER_CASSINI_SCREENSHOT_LANGUAGE="$locale" \
-            TEST_RUNNER_CASSINI_SCREENSHOT_REGION="$region" \
+        if ! TEST_RUNNER_ZIRMETO_SCREENSHOTS=1 TEST_RUNNER_ZIRMETO_SCREENSHOT_LANGUAGE="$locale" \
+            TEST_RUNNER_ZIRMETO_SCREENSHOT_REGION="$region" \
             xcodebuild test-without-building -xctestrun "$xctestrun" -destination "platform=iOS Simulator,id=$udid" \
             -resultBundlePath "$bundle" -collect-test-diagnostics never -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600 \
@@ -191,7 +191,7 @@ for device in $devices; do
         fi
     done
     xcrun simctl ui "$udid" appearance light
-    [ "${CASSINI_KEEP_SIMS:-0}" = 1 ] || xcrun simctl shutdown "$udid" 2> /dev/null || true
+    [ "${ZIRMETO_KEEP_SIMS:-0}" = 1 ] || xcrun simctl shutdown "$udid" 2> /dev/null || true
     owned=()
 done
 

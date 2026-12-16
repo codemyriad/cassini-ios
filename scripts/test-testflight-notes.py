@@ -14,7 +14,7 @@ SPEC.loader.exec_module(notes)
 
 class UserReleaseNotesTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='cassini-user-notes-')
+        temporary = tempfile.TemporaryDirectory(prefix='zirmeto-user-notes-')
         self.addCleanup(temporary.cleanup)
         self.source = Path(temporary.name)
         self.directory = self.source / 'release-notes.d'
@@ -28,7 +28,7 @@ class UserReleaseNotesTests(unittest.TestCase):
     def test_empty_source_has_the_exact_non_developer_fallback(self):
         self.assertEqual(notes.collect_fragments(self.source, {}), [])
         self.assertEqual(notes.render_test_notes([]),
-            'Fixes and improvements under the hood. Nothing changes in how you use Cassini.')
+            'Fixes and improvements under the hood. Nothing changes in how you use Zirmeto.')
         self.directory.rmdir()
         self.assertEqual(notes.collect_fragments(self.source, {}), [])
 

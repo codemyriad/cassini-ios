@@ -1,16 +1,16 @@
 #!/bin/bash
 # Prepare the independent schema validator once in the caller's build cache; never alter system Python.
 # Prints only the venv interpreter on stdout; installation/diagnostics go to stderr.
-# Usage: export CASSINI_SCHEMA_PYTHON="$(scripts/prepare-schema-tests.sh "$CASSINI_TEST_CACHE")"
-# Standalone Swift tests require that export and CASSINI_CONFORMANCE; unit tests never fetch dependencies.
+# Usage: export ZIRMETO_SCHEMA_PYTHON="$(scripts/prepare-schema-tests.sh "$ZIRMETO_TEST_CACHE")"
+# Standalone Swift tests require that export and ZIRMETO_CONFORMANCE; unit tests never fetch dependencies.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-cache="${1:-${CASSINI_TEST_CACHE:-}}"
+cache="${1:-${ZIRMETO_TEST_CACHE:-}}"
 if [ -z "$cache" ]; then
-    echo 'Schema tests: supply a build-cache directory as argument or CASSINI_TEST_CACHE.' >&2
+    echo 'Schema tests: supply a build-cache directory as argument or ZIRMETO_TEST_CACHE.' >&2
     exit 1
 fi
-exec "${CASSINI_SCHEMA_BOOTSTRAP_PYTHON:-/usr/bin/python3}" - "$here/schema-test-requirements.txt" "$cache" <<'PY'
+exec "${ZIRMETO_SCHEMA_BOOTSTRAP_PYTHON:-/usr/bin/python3}" - "$here/schema-test-requirements.txt" "$cache" <<'PY'
 import fcntl
 import hashlib
 import os
@@ -27,7 +27,7 @@ requirements = Path(sys.argv[1]).resolve()
 cache = Path(sys.argv[2]).expanduser().resolve()
 cache.mkdir(parents=True, exist_ok=True)
 if sys.version_info < (3, 9):
-    sys.exit('Schema tests need Python 3.9 or newer; set CASSINI_SCHEMA_BOOTSTRAP_PYTHON to that interpreter.')
+    sys.exit('Schema tests need Python 3.9 or newer; set ZIRMETO_SCHEMA_BOOTSTRAP_PYTHON to that interpreter.')
 versions = dict(line.strip().split('==', 1) for line in requirements.read_text().splitlines()
                 if line.strip() and not line.lstrip().startswith('#'))
 key = hashlib.sha256(requirements.read_bytes()).hexdigest()[:16]
@@ -61,7 +61,7 @@ with (cache / (name + '.lock')).open('a') as lock:
             verify(folder / 'bin/python')
         except (OSError, subprocess.CalledProcessError):
             sys.exit('Cached schema validator is incomplete: ' + str(folder)
-                     + '. Choose a new CASSINI_TEST_CACHE or repair this task-owned cache before retrying.')
+                     + '. Choose a new ZIRMETO_TEST_CACHE or repair this task-owned cache before retrying.')
     else:
         temporary = Path(tempfile.mkdtemp(prefix=name + '.tmp-', dir=cache))
         try:

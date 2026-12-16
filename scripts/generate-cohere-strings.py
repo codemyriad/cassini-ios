@@ -9,8 +9,8 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 STRINGS_PIN = Path('contracts/cohere-strings/UPSTREAM.json')
 SOURCE = Path('contracts/cohere-strings/strings.json')
-OUTPUT = Path('Cassini/Resources/Strings/CohereNano.xcstrings')
-LOOKUP = Path('Cassini/Strings/CohereNanoCopy.swift')
+OUTPUT = Path('Zirmeto/Resources/Strings/CohereNano.xcstrings')
+LOOKUP = Path('Zirmeto/Strings/CohereNanoCopy.swift')
 LANGUAGES = ('en', 'it', 'fr', 'es', 'pt-BR', 'pt-PT')
 PROPERTIES = {
     'models.cohereNano.name': 'name',
@@ -63,7 +63,7 @@ def outputs(root=ROOT):
     lines = [
         f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
         'import Foundation',
-        'import CassiniNotebook',
+        'import ZirmetoNotebook',
         '',
         '/// Shared Cohere Transcribe 2 Nano copy, resolved using the current app language.',
         'enum CohereNanoCopy {',

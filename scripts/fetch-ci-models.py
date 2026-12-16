@@ -4,7 +4,7 @@
 Usage: scripts/fetch-ci-models.py [--dest DIR] [--print-key | --print-path ID | --ready ID... | --check-live]
 
 The default DIR is .tools/ci-models (gitignored). Each model goes into DIR/models/<id>/<source_sha256>/, as the app
-installs it into Application Support/CassiniModels (D4): every file comes as its own seekable Zstandard object, which
+installs it into Application Support/ZirmetoModels (D4): every file comes as its own seekable Zstandard object, which
 is resumed with Range and If-Range (the host's entity tag is the quoted SHA-256 of the compressed file) and asked for
 with Accept-Encoding: identity. A 200 restarts from zero whatever its entity tag; a 206 without that tag or with another
 range, and a 416, delete the part, so the next attempt starts clean; a 206 that stops short of the end, or an answer cut
@@ -77,7 +77,7 @@ def matches(path: Path, pin: dict) -> bool:
 
 
 def read(url: str, limit: int) -> bytes:
-    request = urllib.request.Request(allowed(url), headers={"User-Agent": "cassini-ios-ci", "Accept-Encoding": "identity"})
+    request = urllib.request.Request(allowed(url), headers={"User-Agent": "zirmeto-ios-ci", "Accept-Encoding": "identity"})
     with OPENER.open(request, timeout=60) as response:
         if response.headers.get("Content-Encoding", "identity").lower() != "identity":
             raise SystemExit(f"{url} came encoded.")
@@ -103,7 +103,7 @@ def download(pin: dict, partial: Path) -> None:
         offset = partial.stat().st_size if partial.exists() else 0
         if offset == pin["size"]:
             return
-        headers = {"User-Agent": "cassini-ios-ci", "Accept-Encoding": "identity"}
+        headers = {"User-Agent": "zirmeto-ios-ci", "Accept-Encoding": "identity"}
         if offset:
             headers.update({"Range": f"bytes={offset}-", "If-Range": tag})
         print(f"Downloading {url} from byte {offset} (attempt {attempt} of {ATTEMPTS})", flush=True)

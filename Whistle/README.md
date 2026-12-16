@@ -59,10 +59,10 @@ same build):
   `WhistleRecordingAdapterTests` (the bundled English recording through the VAD and Needle) pass on an iPhone 16 /
   iOS 18.2 simulator, as on 27.0 and 26.0, from `scripts/test.sh build` products of this branch. The Whistle DC gate
   (the shared `dc-quiet-jfk-v1` pair keeping the desktop's six boundaries) passes on 18.2 in a separate run with
-  `CASSINI_WHISTLE_DC` set; with this 18.0-linked framework it was skipped, not run, on 26.0 and 27.0;
+  `ZIRMETO_WHISTLE_DC` set; with this 18.0-linked framework it was skipped, not run, on 26.0 and 27.0;
 - **parity:** the 13 fixtures above match the frozen Mac results exactly (text, language, 104 words, at most 80 ms)
   on an iPhone 16 / iOS 18.2 simulator and on the iOS 26.0 simulator (23A343), run by the spike's unchanged driver
-  around the simulator framework Cassini embeds;
+  around the simulator framework Zirmeto embeds;
 - the CPU rule: the archive needs FEAT_LSE and FEAT_LRCPC; unit tests show that a CPU reporting either as missing or
   0 (the A10's values) is refused and the A12's values are accepted (`WhistleCapability.supports(cpu:)`). The app reads
   them from `hw.optional.arm.*` only below iOS 26 (`supports(cpu:operatingSystemMajor:)`): every iOS 26 device is an
@@ -70,7 +70,7 @@ same build):
   with the host Mac's features. On the two iOS 18 devices below it answered 1 for both keys; no A10 has run it.
 
 The parity harness is outside the repository, on drmeyers under
-`/Volumes/DrMeyers2/cassini-ios18-cache/ios18-e/evidence/` (`INDEX.txt` lists every run, `run-ios18.2.sh` the 18.2
+`/Volumes/DrMeyers2/zirmeto-ios18-cache/ios18-e/evidence/` (`INDEX.txt` lists every run, `run-ios18.2.sh` the 18.2
 one): `parity-harness/build-probe.py` SHA-256 `c1d0de194bcf9fe23302cc997fca003373724e00a1e9a0507ffbef5c6332c785`,
 `parity-harness/run-parity.py` SHA-256 `f2badbc02f67be71b1a5efe10075179ca34fd0f4e0ecad479b2af35c8bc2bceb` (the 26.0
 run's version, `f388ecd5…878b`, plus a device-type parameter, kept as `run-parity-v1-ios26.0.py`). It compiles the
@@ -109,7 +109,7 @@ Still not shown:
 
 ## Loading and capability selection
 
-`CassiniWhistle.WhistleRuntime.shared` is the only process-global engine owner. It hashes the weights and
+`ZirmetoWhistle.WhistleRuntime.shared` is the only process-global engine owner. It hashes the weights and
 the framework’s signing-stable section identity before `dlopen`, sets and checks all three privacy flags before engine constructors, resolves
 the narrow C API, and copies weights into explicitly owned storage retained for every native borrow, including dyld-retained C++ images. Raw-segment calls are serial,
 bounded to240128 samples (15.008s: the desktop’s15s limit rounded to a512-sample frame) of finite16kHz mono PCM and1MiB of JSON, use automatic language detection and word timestamps, validate
@@ -158,7 +158,7 @@ disabled Whistle and selected unavailable Apple Speech. This was a packaging-ver
 The app now verifies the complete weights/VAD hashes and provenance metadata, and requires the regular runtime
 file at its fixed path inside the running app's bundle. Another bundle and symlinks escaping that path are refused.
 It then sets the privacy environment before `dlopen`; iOS authenticates the signed executable code when loading it.
-Apple's encryption is opaque to Cassini. There is no receipt/DEBUG bypass, code decryption, load-command rewriting
+Apple's encryption is opaque to Zirmeto. There is no receipt/DEBUG bypass, code decryption, load-command rewriting
 or warning suppression. The minos27 exception (since extended from the 26.0 link to 18.0, on the iOS 18.2
 simulator evidence above) and all source-archive/model pins remain unchanged.
 
@@ -168,7 +168,7 @@ and [iOS code-signature validation for embedded frameworks](https://support.appl
 The startup gate verifies assets/location; the native loader authenticates code at first use. A missing runtime,
 bad model hash or load/signature failure stays unavailable. No arbitrary or system runtime is searched.
 
-`io.codemyriad.cassini` / `WhistleBundle` logs startup success or the first failed asset/location stage, the selected
+`io.codemyriad.zirmeto` / `WhistleBundle` logs startup success or the first failed asset/location stage, the selected
 recognizer and physical memory, and native load errors/model readiness. No recording content enters these logs.
 Distribution acceptance requires a TestFlight-installed build (Beta signer, `get-task-allow=false`) to transcribe
 the controlled English sample; an archive/export or sideloaded success is not that proof.
@@ -199,7 +199,7 @@ native output. The hosted `WhistleRuntimeTests` is mandatory on arm64 and loads 
 fetched only for Debug or explicit local lab builds and compared to the frozen Mac text/language/22 words and80ms timestamp bounds;
 it is absent from normal Release and internal TestFlight exports. Neither waveform nor model weights are committed.
 
-Builds default to ignored `.tools/whistle` for inputs. Set `CASSINI_WHISTLE_CACHE` to another cache root if needed.
+Builds default to ignored `.tools/whistle` for inputs. Set `ZIRMETO_WHISTLE_CACHE` to another cache root if needed.
 On drmeyers all tools/build outputs/caches live on `/Volumes/DrMeyers2`, and the build runs under the shared heavy
 lock. Never nest a lock around `scripts/test.sh`, which already takes it. No generated framework or model is committed.
 
