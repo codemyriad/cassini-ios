@@ -414,7 +414,10 @@ for name in ('fixture-owner.pid', 'child.pid', 'grandchild.pid'):
         (self.root / "grandchild.py").write_text(
             "import os, pathlib, signal\n"
             "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-            "pathlib.Path('grandchild.pid').write_text(str(os.getpid()))\n"
+            # The directory watcher can wake as soon as the file is created.
+            # Publish the PID only after write_text has closed the complete file.
+            "pathlib.Path('grandchild.tmp').write_text(str(os.getpid()))\n"
+            "os.replace('grandchild.tmp', 'grandchild.pid')\n"
             "while True: signal.pause()\n")
         (self.root / "child.py").write_text(
             "import os, pathlib, subprocess, sys\n"
