@@ -132,7 +132,7 @@ def outputs(root=ROOT):
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         comment_tail = '; named placeholders stay verbatim.' if argument else '.'
         strings[key] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {key}{comment_tail}',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {key}{comment_tail}',
             'extractionState': 'manual', 'localizations': locales,
         }
 
@@ -150,7 +150,7 @@ def outputs(root=ROOT):
                 raise ValueError(f'Template placeholder drift: {key} {language}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[key] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {key}; named placeholders stay verbatim.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {key}; named placeholders stay verbatim.',
             'extractionState': 'manual', 'localizations': locales,
         }
 
@@ -172,7 +172,7 @@ def outputs(root=ROOT):
             other_locales[language] = {'stringUnit': {'state': 'translated', 'value': other}}
         for suffix, locales in (('one', one_locales), ('other', other_locales)):
             strings[f'{key}.{suffix}'] = {
-                'comment': f'Generated from cassini-ux {pin["commit"]}, {key} ({suffix}); named placeholders stay verbatim.',
+                'comment': f'Generated from shared UX revision {pin["commit"]}, {key} ({suffix}); named placeholders stay verbatim.',
                 'extractionState': 'manual', 'localizations': locales,
             }
 
@@ -194,13 +194,13 @@ def outputs(root=ROOT):
             other_locales[language] = {'stringUnit': {'state': 'translated', 'value': other}}
         for suffix, locales in (('one', one_locales), ('other', other_locales)):
             strings[f'{key}.{suffix}'] = {
-                'comment': f'Generated from cassini-ux {pin["commit"]}, {key} ({suffix}); named placeholders stay verbatim.',
+                'comment': f'Generated from shared UX revision {pin["commit"]}, {key} ({suffix}); named placeholders stay verbatim.',
                 'extractionState': 'manual', 'localizations': locales,
             }
 
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
-    lines = [f'// Generated from cassini-ux {pin["commit"]}; do not edit.', 'import Foundation', '',
+    lines = [f'// Generated from shared UX revision {pin["commit"]}; do not edit.', 'import Foundation', '',
              '/// Shared Phase 1 meeting and speaker copy, resolved using the current app language.',
              'enum MeetingPhase1Copy {']
     for key, (name, argument) in sorted(ENTRIES.items()):

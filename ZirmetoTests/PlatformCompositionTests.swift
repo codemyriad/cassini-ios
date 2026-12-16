@@ -39,7 +39,7 @@ import ZirmetoWhistle
     func testTheCPUFeaturesAreTheSystems() throws {
         let lse = try XCTUnwrap(LivePlatform.sysctlBytes(WhistleCPUFeatures.atomicsKey), "the key exists here")
         XCTAssertEqual(lse.count, 4)
-        XCTAssertNil(LivePlatform.sysctlBytes("hw.optional.arm.FEAT_CASSINI_NONE"), "an unknown key is no answer")
+        XCTAssertNil(LivePlatform.sysctlBytes("hw.optional.arm.FEAT_ZIRMETO_NONE"), "an unknown key is no answer")
         XCTAssertEqual(LivePlatform.cpuFeatures, WhistleCPUFeatures(reading: LivePlatform.sysctlBytes))
         #if targetEnvironment(simulator) && arch(arm64)
         XCTAssertTrue(LivePlatform.cpuFeatures.atomics && LivePlatform.cpuFeatures.rcpc)

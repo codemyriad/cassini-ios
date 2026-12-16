@@ -144,6 +144,11 @@ CROSS_PLATFORM_SHARED = {"models.parakeetUltra.removedFallback"}
 IDS = set(PROPERTIES)
 
 
+def native_key(key):
+    # Catalog v5 IDs stay stable upstream. Only the local lookup uses the new name.
+    return key.replace('cassini', 'zirmeto')
+
+
 def outputs(root=ROOT):
     pin_path = root / STRINGS_PIN
     pin = json.loads(pin_path.read_text())
@@ -182,15 +187,15 @@ def outputs(root=ROOT):
                     for category, value in forms.items()}}}
             else:
                 locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
-        strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+        strings[native_key(entry['id'])] = {
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {native_key(entry["id"])}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
         'import ZirmetoNotebook',
         '',
@@ -201,10 +206,10 @@ def outputs(root=ROOT):
         if key in PLURALS:
             english = next(e['en'] for e in selected if e['id'] == key).replace('{n}', r'\(count)')
             lines += [f'    static func {name}(_ count: Int) -> String {{',
-                      f'        String(localized: "{key}", defaultValue: "{english}", table: "SettingsPhase2")', '    }']
+                      f'        String(localized: "{native_key(key)}", defaultValue: "{english}", table: "SettingsPhase2")', '    }']
         else:
             lines += [f'    static var {name}: String {{',
-                      f'        String(localized: "{key}", table: "SettingsPhase2")', '    }']
+                      f'        String(localized: "{native_key(key)}", table: "SettingsPhase2")', '    }']
     lines += ['}', '']
     return {OUTPUT: catalog, LOOKUP: '\n'.join(lines).encode()}
 

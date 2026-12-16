@@ -1,4 +1,4 @@
-// Generated from cassini-ux aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7; do not edit.
+// Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7; do not edit.
 import Foundation
 import ZirmetoNotebook
 
@@ -8,10 +8,10 @@ enum ExportPhase2Copy {
         String(localized: "export.audioOnly.note", table: "ExportPhase2")
     }
     static var zirmetoDescription: String {
-        String(localized: "export.cassiniFile.description.short", table: "ExportPhase2")
+        String(localized: "export.zirmetoFile.description.short", table: "ExportPhase2")
     }
     static var zirmetoFile: String {
-        String(localized: "export.cassiniFile.label", table: "ExportPhase2")
+        String(localized: "export.zirmetoFile.label", table: "ExportPhase2")
     }
     static var exportButton: String {
         String(localized: "export.exportButton", table: "ExportPhase2")

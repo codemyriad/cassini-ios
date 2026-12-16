@@ -188,7 +188,7 @@ import Testing
             let after = try retitle(source, "Renamed vector")
             #expect(after.state == .ok)
             #expect(after.title == "Renamed vector")
-            #expect(after.manifest!.has("zirmetoFutureField"))
+            #expect(after.manifest!.has("cassiniFutureField"))
             #expect(before.variants.map(\.body) == after.variants.map(\.body))
             #expect(titleTags(after) == ["TITLE=Renamed vector"])
         }

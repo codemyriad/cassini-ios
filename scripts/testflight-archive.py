@@ -154,7 +154,7 @@ def main(arguments):
         for name in ('SherpaOnnxC.framework', 'onnxruntime.framework'):
             require(not (app / 'Frameworks' / name).exists(), 'Static framework stub must not ship')
         manifest = json.loads((app / 'Whistle/manifest.json').read_text())
-        require(manifest['identitySchema'] == 'cassini-whistle-sections-v1' and manifest['target'] == 'ios-arm64'
+        require(manifest['identitySchema'] == 'zirmeto-whistle-sections-v1' and manifest['target'] == 'ios-arm64'
                 and manifest['engineRevision'] == pins['engineRevision']
                 and manifest['minimumOS'] == pins['deploymentTarget'], 'Whistle metadata disagrees with pins')
         runtime = app / 'Frameworks/ZirmetoWhistleRuntime.framework/ZirmetoWhistleRuntime'

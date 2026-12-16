@@ -11,6 +11,7 @@ import importlib.util
 import json
 from pathlib import Path
 import plistlib
+import zipfile
 import subprocess
 import sys
 import shutil
@@ -197,7 +198,11 @@ class ReleaseTests(unittest.TestCase):
                 raise RuntimeError('keychain locked')
             output = Path(context['output'])
             ipa = output/'app.ipa'
-            ipa.write_bytes(b'controlled signed fixture')
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                archive.writestr('Payload/Zirmeto.app/Info.plist',
+                                 plistlib.dumps(dict(CFBundleIdentifier='io.codemyriad.zirmeto')))
+                archive.writestr('Payload/Zirmeto.app/PlugIns/ZirmetoActivity.appex/Info.plist',
+                                 plistlib.dumps(dict(CFBundleIdentifier='io.codemyriad.zirmeto.activity')))
             daily.save(output/'artifact.json', dict(head=HEAD, version='0.1.0', build=context['build'],
                 ipa=str(ipa), bytes=ipa.stat().st_size, sha256=hashlib.sha256(ipa.read_bytes()).hexdigest()))
         if '--validate-app' in args and self.red_after_validation:
@@ -555,6 +560,17 @@ class ReleaseTests(unittest.TestCase):
         for endpoint in ['/v1/betaGroups', '/v1/appStoreVersions', '/v1/betaTesters']:
             with self.assertRaisesRegex(RuntimeError, 'Only TestFlight'):
                 apple.request(endpoint, 'POST', {})
+
+    def test_wrong_ipa_cannot_use_a_valid_record(self):
+        for wrong in ['app', 'extension']:
+            ipa = io.BytesIO()
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                for kind, path, bundle in [('app', '', 'io.codemyriad.zirmeto'),
+                                           ('extension', 'PlugIns/ZirmetoActivity.appex/', 'io.codemyriad.zirmeto.activity')]:
+                    archive.writestr('Payload/Zirmeto.app/' + path + 'Info.plist',
+                                     plistlib.dumps(dict(CFBundleIdentifier='other' if wrong == kind else bundle)))
+            with self.assertRaisesRegex(RuntimeError, 'destination'):
+                daily.verify_destination(ipa)
 
     def test_unregistered_or_wrong_app_never_uploads(self):
         apple = daily.Apple.__new__(daily.Apple)

@@ -48,7 +48,7 @@ import Testing
     @Test func schemaTwoRoundTripsEveryField() throws {
         var note = Note(id: id, title: "Full", createdAt: Date(timeIntervalSince1970: 100), audioFilename: "audio.m4a")
         note.language = "it-IT"; note.audio = .unplayable(.interrupted); note.origin = .recovered
-        note.document = DocumentInfo(state: .staleAudio, warnings: ["w"], unavailableVariants: ["v2": "broken"], trustAcknowledged: true, vendor: "cassini-android")
+        note.document = DocumentInfo(state: .staleAudio, warnings: ["w"], unavailableVariants: ["v2": "broken"], trustAcknowledged: true, vendor: "zirmeto-android")
         note.sourceSha256 = "abc"; note.trashedJob = TrashedJob(state: .queued, kind: .transcribeAgain)
         note.previewText = "Preview…"; note.failure = .download(.notEnoughStorage); note.speakerAnalysisFailure = .speakers
         note.fallbackFailure = .memory

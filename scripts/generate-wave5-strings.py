@@ -105,14 +105,14 @@ def _library_outputs(pin, all_entries):
                 raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
         'import ZirmetoNotebook',
         '',
@@ -190,14 +190,14 @@ def _saved_voices_outputs(pin, all_entries):
                     raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
                 locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
         'import ZirmetoNotebook',
         '',
@@ -309,7 +309,7 @@ def _phase2_outputs(root, pin, all_entries):
                     value = entry['en'] if language == 'en' else translation['text']
                     locales[language] = {'stringUnit': {'state': 'translated', 'value': compile_value(value)}}
             catalog['strings'][key] = {
-                'comment': f'Generated from cassini-ux {pin["commit"]}, {shared_id}.',
+                'comment': f'Generated from shared UX revision {pin["commit"]}, {shared_id}.',
                 'extractionState': 'manual',
                 'localizations': locales,
             }

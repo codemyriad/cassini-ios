@@ -62,8 +62,10 @@ public struct Transcript: Hashable, Sendable {
             }
             let word = Word(speaker, try o.number("startMs"), try o.number("endMs"), text,
                             lowConfidenceSpeaker: o["lowConfidenceSpeaker"]?.bool == true)
-            try check(word.endMs >= word.startMs && !word.speaker.isEmpty && !text.isEmpty &&
-                      !text.contains { $0.isWhitespace }, "Invalid word timings")
+            // D124 recordings may time a whole utterance as one item. Keep its
+            // original interval and spacing, without inventing word boundaries.
+            try check(word.endMs >= word.startMs && !word.speaker.isEmpty &&
+                      text.contains { !$0.isWhitespace }, "Invalid word timings")
             return word
         }
         return Transcript(words, language: body["language"]?.string ?? "")

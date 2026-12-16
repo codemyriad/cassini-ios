@@ -17,7 +17,7 @@ public enum WhistleBinaryIdentity {
               try u32(12) == 6 else { throw WhistleError.integrity }
         let count = Int(try u32(16)), size = Int(try u32(20))
         guard count <= 1024, size <= data.count-32 else { throw WhistleError.integrity }
-        var hashed = Data("cassini-whistle-sections-v1\0".utf8)
+        var hashed = Data("zirmeto-whistle-sections-v1\0".utf8)
         hashed.append(data[4..<16])
         var at = 32, sections = 0
         for _ in 0..<count {

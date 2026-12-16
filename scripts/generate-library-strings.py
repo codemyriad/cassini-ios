@@ -89,12 +89,12 @@ def outputs(root=ROOT):
                     raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
                 locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
         strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}.',
             'extractionState': 'manual', 'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
-    lines = [f'// Generated from cassini-ux {pin["commit"]}; do not edit.', 'import Foundation', 'import ZirmetoNotebook', '',
+    lines = [f'// Generated from shared UX revision {pin["commit"]}; do not edit.', 'import Foundation', 'import ZirmetoNotebook', '',
              '/// Shared library copy, resolved using the current app language.', 'enum LibraryPhase1Copy {']
     for key, name in sorted(PROPERTIES.items()):
         lines += [f'    static var {name}: String {{',

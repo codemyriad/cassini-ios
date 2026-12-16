@@ -598,8 +598,9 @@ stricter or looser than the spec.
   `audio-shape-mismatch`).
 - **TITLE follows the manifest on every seal.** The first TITLE is set to `meeting.title`, and repeats are dropped.
   Android writes TITLE only on a fresh seal that has none.
-- **A fresh seal drops every `ZIRMETO_*` tag of the source** and keeps only foreign comments. Android keeps old
-  `CASSINI_TX_*` chunk sets.
+- **Portable identity (D124).** Verify the current family first and fall back to a complete legacy
+  recording. Rewrites discard both namespaces, including unknown tags, and reissue only the selected
+  transcript chunks and derived metadata under the legacy prefix until the coordinated writer switch.
 - **Comments are decoded one at a time.** A foreign comment that is not UTF-8 is skipped with a warning and written
   back byte for byte. Android rejects the whole file.
 - **Every copy of the manifest is rebuilt on write.** A file that reads back with a `tag-manifest-disagreement` is

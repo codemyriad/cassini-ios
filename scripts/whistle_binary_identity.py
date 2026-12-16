@@ -15,7 +15,7 @@ def identity(data):
         raise ValueError("Expected arm64 MH_DYLIB")
     count, size = u32(16), u32(20)
     if count > 1024 or size > len(data)-32: raise ValueError("Invalid load commands")
-    out = bytearray(b"cassini-whistle-sections-v1\0") + data[4:16]
+    out = bytearray(b"zirmeto-whistle-sections-v1\0") + data[4:16]
     at = 32; sections = 0
     for _ in range(count):
         cmd, length = u32(at), u32(at+4)

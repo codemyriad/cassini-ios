@@ -31,7 +31,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       ZIRMETO_LOCK_MINUTES: '90'
       ZIRMETO_KEEP_SIMS: '0'
-      DEVICE: ${{ github.event_name == 'workflow_dispatch' && inputs.device || 'iphone' }}
+      DEVICE: ${{ github.event_name == 'workflow_dispatch' && inputs.device || 'both' }}
     steps:
       - name: Name this run's simulator clones
         run: printf 'ZIRMETO_SIM_PREFIX=ts-ci-shots-%s\n' "$(printf '%s' "$RUNNER_NAME" | tr -cs 'A-Za-z0-9._-' '-')" >> "$GITHUB_ENV"

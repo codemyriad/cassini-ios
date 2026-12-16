@@ -39,7 +39,7 @@ the spike's 26.0-linked probe framework; the iOS 18 evidence below says what was
 
 Linking for 18.0 changes only the framework's `LC_BUILD_VERSION` (minos 18.0 instead of 26.0), its `LC_UUID`, and
 the plist and manifest minimums. Every section's bytes, the other load commands and the import set are unchanged
-(compared on both slices). Because the runtime identity (`cassini-whistle-sections-v1`) hashes those two commands,
+(compared on both slices). Because the runtime identity (`zirmeto-whistle-sections-v1`) hashes those two commands,
 both slices have new `runtimeIdentity` values, on iOS 26 as on 18.
 
 Apple no longer offers the iOS 18.6 simulator runtime that decision 1 in `REPLIES-IOS18.md` named, so the coordinator
@@ -148,7 +148,7 @@ memory reports; lab fixtures are never included in TestFlight exports.
 
 Runtime input pinning happens before Apple distribution: the build verifies the source archives, import closure
 and weights/VAD hashes, signs the private framework, and records its clear code/data fingerprint as
-`runtimeIdentity` / `cassini-whistle-sections-v1`. The strict Swift/Python fingerprint utility remains suitable
+`runtimeIdentity` / `zirmeto-whistle-sections-v1`. The strict Swift/Python fingerprint utility remains suitable
 for clear build/export artifacts and rejects encrypted input. It is not an installed-runtime gate.
 
 Actual TestFlight8 on the A12/3GB iPad failed at `runtimeIdentityParse`, `encryptedRuntime`, before loading native

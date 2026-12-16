@@ -52,14 +52,14 @@ def render(root=ROOT):
                     if form.replace('{n}', str(count)) != value.replace('{n}', str(count)):
                         raise ValueError(f'New plural needs runtime count selection: {entry["id"]} {language}/{category}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
-        strings[entry['id']] = {'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}; named placeholders stay verbatim.',
+        strings[entry['id']] = {'comment': f'Generated from shared UX revision {pin["commit"]}, {entry["id"]}; named placeholders stay verbatim.',
                                 'extractionState': 'manual', 'localizations': locales}
     return (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'}, ensure_ascii=False, indent=2) + '\n').encode()
 
 
 def render_lookup(root=ROOT):
     pin = json.loads((root / SOURCE / 'UPSTREAM.json').read_text())
-    lines = [f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+    lines = [f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
              'import Foundation', '', '/// Literal call sites keep Xcode extraction and the compiled catalog in agreement.',
              'enum StatusBadgeStrings {',
              '    static func template(_ id: String, bundle: Bundle, locale: Locale) -> String {',

@@ -34,6 +34,11 @@ PROPERTIES = {
 IDS = set(PROPERTIES)
 
 
+def native_key(key):
+    # Catalog v5 IDs stay stable upstream. Only the local lookup uses the new name.
+    return key.replace('cassini', 'zirmeto')
+
+
 def outputs(root=ROOT):
     pin_path = root / STRINGS_PIN
     pin = json.loads(pin_path.read_text())
@@ -65,15 +70,15 @@ def outputs(root=ROOT):
             if translation.get('plural'):
                 raise ValueError(f'Unexpected plural requirement: {entry["id"]} {language}')
             locales[language] = {'stringUnit': {'state': 'translated', 'value': value}}
-        strings[entry['id']] = {
-            'comment': f'Generated from cassini-ux {pin["commit"]}, {entry["id"]}.',
+        strings[native_key(entry['id'])] = {
+            'comment': f'Generated from shared UX revision {pin["commit"]}, {native_key(entry["id"])}.',
             'extractionState': 'manual',
             'localizations': locales,
         }
     catalog = (json.dumps({'sourceLanguage': 'en', 'strings': strings, 'version': '1.0'},
                           ensure_ascii=False, indent=2) + '\n').encode()
     lines = [
-        f'// Generated from cassini-ux {pin["commit"]}; do not edit.',
+        f'// Generated from shared UX revision {pin["commit"]}; do not edit.',
         'import Foundation',
         'import ZirmetoNotebook',
         '',
@@ -83,7 +88,7 @@ def outputs(root=ROOT):
     for key, name in sorted(PROPERTIES.items()):
         lines += [
             f'    static var {name}: String {{',
-            f'        String(localized: "{key}", table: "ExportPhase2")',
+            f'        String(localized: "{native_key(key)}", table: "ExportPhase2")',
             '    }',
         ]
     lines += [

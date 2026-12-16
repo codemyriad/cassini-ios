@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "NSMicrophoneUsageDescription": {
-      "comment": "From cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, permissionPrompt.microphone.iphone (L-68, D-1095).",
+      "comment": "From shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, permissionPrompt.microphone.iphone (L-68, D-1095).",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "NSMicrophoneUsageDescription~ipad": {
-      "comment": "From cassini-ux b375acb240b90eeb859f59360cebf9802986de4c, permissionPrompt.microphone.ipad (L-68, D-1095).",
+      "comment": "From shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, permissionPrompt.microphone.ipad (L-68, D-1095).",
       "extractionState": "manual",
       "localizations": {
         "en": {

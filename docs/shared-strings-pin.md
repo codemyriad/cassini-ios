@@ -1,6 +1,6 @@
 # Shared string source
 
-The current global shared catalog pin (updated in D-1470) is `codemyriad/cassini-ux`
+The current global shared catalog pin (updated in D-1318) is `codemyriad/cassini-ux`
 `aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7`, `strings/strings.json`, SHA-256
 `0e29554ac503e4afaab7de9e14c4dde2ad403f1315e7b1e0e298b542114c91fe`.
 `contracts/shared-strings/UPSTREAM.json` is the global source pin and points to the complete, byte-identical catalog in

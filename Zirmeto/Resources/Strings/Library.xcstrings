@@ -768,7 +768,7 @@
       }
     },
     "Date unknown": {
-      "comment": "Shared catalog library.group.unknownDate: heading for meetings without a known recording date (D95); cassini-ux 484c6048447381e04fd1d1133e7ae02c6c6d5e58",
+      "comment": "Shared catalog library.group.unknownDate: heading for meetings without a known recording date (D95); shared UX revision 484c6048447381e04fd1d1133e7ae02c6c6d5e58",
       "localizations": {
         "en": {
           "stringUnit": {

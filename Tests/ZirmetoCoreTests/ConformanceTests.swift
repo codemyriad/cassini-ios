@@ -120,9 +120,9 @@ struct ConformanceTests {
                 let mismatched = reported.contains { $0.hasPrefix("payload-sha256-mismatch") }
                 (classification, payloadTrust, audioTrust) = ("damaged-metadata", mismatched ? "mismatched" : "unverified", "unverified")
             case .unreadable: (classification, payloadTrust, audioTrust) = ("crash", "unverified", "unverified")
-            case .unverified: (classification, payloadTrust, audioTrust) = ("zirmeto", "verified", "unverified")
-            case .staleAudio: (classification, payloadTrust, audioTrust) = ("zirmeto", "verified", "mismatched")
-            case .ok: (classification, payloadTrust, audioTrust) = ("zirmeto", "verified", "verified")
+            case .unverified: (classification, payloadTrust, audioTrust) = ("cassini", "verified", "unverified")
+            case .staleAudio: (classification, payloadTrust, audioTrust) = ("cassini", "verified", "mismatched")
+            case .ok: (classification, payloadTrust, audioTrust) = ("cassini", "verified", "verified")
             }
         }
     }

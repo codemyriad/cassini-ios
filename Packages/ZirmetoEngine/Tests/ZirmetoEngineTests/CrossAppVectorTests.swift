@@ -253,7 +253,7 @@ import ZirmetoNotebook
     /// The classification of the conformance suite's vocabulary for the reader's `state`.
     private static func classification(_ state: DocumentState) -> String? {
         switch state {
-        case .ok, .unverified, .staleAudio: "zirmeto"
+        case .ok, .unverified, .staleAudio: "cassini"
         case .plainAudio: "plain-audio"
         case .unknownFormat: "unsupported-version"
         case .invalidMetadata: "damaged-metadata"

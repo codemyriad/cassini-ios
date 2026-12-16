@@ -165,7 +165,7 @@ def bundle(cache, offline=False):
         # Pre-Apple build/export fingerprint, not an installed-runtime check: Apple can encrypt the image.
         # iOS validates the distributed framework's code signature when loading the app-bundled image.
         manifest = {"engineRevision": PINS["engineRevision"], "modelSha256": PINS["artifacts"]["whistle.cact"]["sha256"],
-                    "runtimeIdentity": identity(binary.read_bytes()), "identitySchema": "cassini-whistle-sections-v1", "target": kind, "minimumOS": DEPLOYMENT_TARGET, "sourceArchiveMinimumOS": SOURCE_ARCHIVE_MINIMUM_OS}
+                    "runtimeIdentity": identity(binary.read_bytes()), "identitySchema": "zirmeto-whistle-sections-v1", "target": kind, "minimumOS": DEPLOYMENT_TARGET, "sourceArchiveMinimumOS": SOURCE_ARCHIVE_MINIMUM_OS}
         verify(archive, PINS["artifacts"][kind + "/libneedle.a"])
         shutil.rmtree(framework, ignore_errors=True)
         shutil.move(staged, framework)

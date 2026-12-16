@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
+import zipfile
 import re
 import shutil
 import subprocess
@@ -302,8 +304,24 @@ def delivery_uuid(stdout, stderr):
     return None  # wait_processing supports the app/version/build route in this same invocation.
 
 
+def verify_destination(ipa):
+    # altool derives the destination from the IPA, independently of the ASC API guard.
+    expected = {
+        'Payload/Zirmeto.app/Info.plist': 'io.codemyriad.zirmeto',
+        'Payload/Zirmeto.app/PlugIns/ZirmetoActivity.appex/Info.plist': 'io.codemyriad.zirmeto.activity',
+    }
+    with zipfile.ZipFile(ipa) as archive:
+        plists = [name for name in archive.namelist()
+                  if re.fullmatch(r'Payload/[^/]+[.]app/(PlugIns/[^/]+[.]appex/)?Info[.]plist', name)]
+        if sorted(plists) != sorted(expected) or any(
+                plistlib.loads(archive.read(path)).get('CFBundleIdentifier') != bundle
+                for path, bundle in expected.items()):
+            raise RuntimeError('Unexpected IPA delivery destination')
+
+
 def upload(apple, ipa, output):
     apple.guard()
+    verify_destination(ipa)
     args = ['xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
             *apple.auth(), '--output-format', 'json']
     try:
@@ -527,6 +545,7 @@ def publish(config, state_path, source, apple=None, *, clock=time.monotonic, sle
             digest.update(chunk)
     if digest.hexdigest() != artifact['sha256']:
         raise RuntimeError('IPA changed after signature verification')
+    verify_destination(ipa)
     apple.guard()
     if int(next_build(apple.builds(), version, {})) > int(build):
         raise RuntimeError('Another upload consumed the next number during archive; no upload attempted')

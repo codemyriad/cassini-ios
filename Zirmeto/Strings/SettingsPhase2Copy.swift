@@ -1,4 +1,4 @@
-// Generated from cassini-ux aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7; do not edit.
+// Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7; do not edit.
 import Foundation
 import ZirmetoNotebook
 
@@ -53,7 +53,7 @@ enum SettingsPhase2Copy {
         String(localized: "about.version", table: "SettingsPhase2")
     }
     static var backupZirmetoNever: String {
-        String(localized: "backup.info.cassiniNever", table: "SettingsPhase2")
+        String(localized: "backup.info.zirmetoNever", table: "SettingsPhase2")
     }
     static var backupIncludedHeading: String {
         String(localized: "backup.info.included.heading", table: "SettingsPhase2")

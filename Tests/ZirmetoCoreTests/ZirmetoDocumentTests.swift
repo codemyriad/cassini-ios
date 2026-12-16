@@ -126,7 +126,7 @@ private func rewritten(_ data: [UInt8], tags: ([String]) -> [String] = { $0 }, m
         #expect(after.state == .ok)
         #expect(after.speakerLabel("spk_a") == "Anna")
         #expect(before.speakerLabel("spk_b") == after.speakerLabel("spk_b"))
-        #expect(after.manifest!.has("zirmetoFutureField"))
+        #expect(after.manifest!.has("cassiniFutureField"))
         #expect(before.manifest?["speakers"]?.array?[0].object?["pronouns"] == after.manifest?["speakers"]?.array?[0].object?["pronouns"])
         #expect(before.variants.map { $0.body } == after.variants.map { $0.body })
         #expect(before.manifest?["integrity"]?.object?["opusAudioSha256"] == after.manifest?["integrity"]?.object?["opusAudioSha256"])

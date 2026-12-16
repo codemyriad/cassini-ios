@@ -3,7 +3,7 @@
   "file": "two-versions-default-switched.opus",
   "decision": "D53.3",
   "expect": {
-   "classification": "zirmeto",
+   "classification": "cassini",
    "state": "ok",
    "payloadTrust": "verified",
    "transcriptIds": [
@@ -29,7 +29,7 @@
   "file": "android-written-v1.opus",
   "decision": "parity review risk 6; D47, D53.2, D53.3, D59",
   "expect": {
-   "classification": "zirmeto",
+   "classification": "cassini",
    "state": "ok",
    "payloadTrust": "verified",
    "audioTrust": "verified",
