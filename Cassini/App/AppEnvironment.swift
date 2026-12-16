@@ -50,6 +50,8 @@ import CassiniEngineTesting
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
     var downloadTranscriber: (any Transcribing)?
+    /// Apple's on-device model for titles: only the live app has it, so no test's titles depend on the machine it runs on.
+    var appleTitleModel: AppleTitleModel?
 
     /// What a UI-test launch asks for.
     struct LaunchOptions {
@@ -211,6 +213,7 @@ import CassiniEngineTesting
         value.speechModels = speechModels
         value.semanticSearchModels = semanticSearchModels
         value.downloadTranscriber = first.recognizer == .parakeet ? first : speech
+        value.appleTitleModel = .system
         if laboratory {
             value.models = modelRoot
             value.exports = root.appendingPathComponent("Exports", isDirectory: true)

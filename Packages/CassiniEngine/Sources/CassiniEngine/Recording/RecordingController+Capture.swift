@@ -73,7 +73,7 @@ extension RecordingController {
             do { try await clock.sleep(for: debounce) } catch { return }
             guard !Task.isCancelled, let self, let active = state.activeRecording, active.noteID == noteID,
                   let title = NoteTitles.clean(active.title) else { return }
-            _ = try? await parts.notes.update(noteID) { $0.title = title }
+            _ = try? await parts.notes.update(noteID) { $0.setRecordingTitle(title, defaultTitle: active.defaultTitle) }
             publishActivity()
         }
     }

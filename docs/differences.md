@@ -856,6 +856,20 @@ These features exist only on iOS. They were kept by decision.
 - **Notices that exist only on iOS:** REC_INPUT_LOST, REC_COMPRESSION_FAILED, NOTES_UNREADABLE ("2 notes can't be
   read"), DL_PIN_UNAVAILABLE ("Model not available": the model host no longer offers the pinned model; update Cassini;
   no Retry, closable), "No speakers were detected" and "This audio can't be played" (a playback error at run time).
+- **Titles by Apple Intelligence (D-1539, D123).** On iOS 26 and later, Apple's on-device model
+  (`SystemLanguageModel.default`) may replace a title Cassini gave with a more specific one (`titleGeneration`
+  `refined`). It adds no download and has no cloud fallback.
+  - `AppleTitles` runs it once no recording or transcription is under way and Cassini is open. A transcription that
+    ended in the background gets its title when the app comes back.
+  - It needs Apple Intelligence to be available, and a transcript language that both the model (`supportsLocale`) and
+    Cassini's check for vague titles know: English, Italian, French, German, Spanish, Portuguese, Japanese, Korean or
+    Chinese. When the recognizer does not say the language, the words decide.
+  - The model reads at most 1,200 code points, from four places in the transcript, without background voices or speaker
+    names. Sampling is greedy, with at most 32 tokens of answer.
+  - `AppleTitleCheck` takes a title only when it names at least two topics of that excerpt and nothing else. It refuses
+    generic titles, refusals and invented names or numbers. On any doubt or error the title stays as it was.
+  - `titleSource` `user` (typed, imported or from an earlier build) is never replaced, and a title made from words that
+    have changed since is dropped.
 - **Document info** adds "Made by" (an imported document's vendor). Its model row names Parakeet Ultra ("Parakeet
   Ultra, INT8") by the provenance model string, iOS's pin or Android's `<id> <precision>`
   (`ModelCatalog.speechModelNames`, as Android's `NoteMapping.modelName`), and Apple's speech model by its engine;

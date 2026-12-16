@@ -29,6 +29,8 @@ import CassiniWhistle
     let imports: ImportStore
     let trash: TrashService
     let exports: ExportStore
+    /// Refines generated titles with Apple's on-device model; nil where iOS has none.
+    let appleTitles: AppleTitles?
     /// What the Settings screen reads.
     let settingsPorts: SettingsAdapter
     let libraryScreen: LibraryScreenModel
@@ -239,6 +241,8 @@ import CassiniWhistle
                                         notices: noticeCenter, transcriber: environment.transcriber,
                                         platform: environment.platform, modelsRoot: environment.models,
                                         defaults: environment.defaults)
+        appleTitles = AppleTitles(model: environment.appleTitleModel, notes: library.noteStore, processing: processing,
+                                  recording: recording.controller) { [startup] in _ = await startup.ready() }
         notices = NoticesStore(center: noticeCenter, router: router, processing: processing, recording: recording)
         registerNotices()
         registerStartup()
@@ -408,6 +412,7 @@ import CassiniWhistle
     func becameActive() -> Task<Void, Never> {
         appActiveFlag.set(true)
         memoryWarningFlag.set(false)
+        appleTitles?.setOpen(true)
         precomputer?.wake()
         if let semanticSearch {
             let activeFlag = appActiveFlag
@@ -442,6 +447,7 @@ import CassiniWhistle
         }
         let token = environment.background.begin(title: String(localized: "Saving your recordings", table: "Recording"), onExpire: {})
         playback.savePosition()
+        appleTitles?.setOpen(false)
         Task { [playback, library, background = environment.background] in
             await playback.settle()
             await library.settle()

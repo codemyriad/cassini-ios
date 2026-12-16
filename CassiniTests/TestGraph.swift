@@ -20,7 +20,8 @@ import CassiniEngineTesting
     init(root: URL? = nil, suite: String? = nil, clock: FakeClock = FakeClock(),
          transcriber: any Transcribing = FakeTranscriber(.returns([], total: 1)), analyzer: any SpeakerAnalyzing = FakeAnalyzer(), speechModels: SpeechModelsStore? = nil,
          downloadTranscriber: (any Transcribing)? = nil, modelRoot: URL? = nil, platform: PlatformFacts = .iOS26,
-         audio: any AudioProcessing = LocalAudioProcessing(), timeChanges: NotificationCenter = NotificationCenter()) {
+         audio: any AudioProcessing = LocalAudioProcessing(), timeChanges: NotificationCenter = NotificationCenter(),
+         appleTitleModel: AppleTitleModel? = nil) {
         self.root = root ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.suite = suite ?? "cassini.tests.\(UUID().uuidString)"
         self.clock = clock
@@ -36,6 +37,7 @@ import CassiniEngineTesting
         environment.exports = self.root.appendingPathComponent("tmp/Exports", isDirectory: true)
         environment.speechModels = speechModels
         environment.downloadTranscriber = downloadTranscriber
+        environment.appleTitleModel = appleTitleModel
         if let modelRoot { environment.models = modelRoot }
         graph = AppGraph(environment: environment)
     }
