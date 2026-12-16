@@ -130,6 +130,7 @@ final class LibraryUITests: XCTestCase {
         }
         captureEvidence("Two consecutive recordings with identical generated titles", app)
         let field = openRename(app, "Voice note 8 Oct, 09:41")
+        XCTAssertTrue(app.buttons["Save"].waitForEnabled(within: uiWaitFloor), "a title Cassini made can be kept as it is")
         field.replaceText(with: "First capture")
         app.buttons["Save"].tap()
         let first = row(app, "First capture")

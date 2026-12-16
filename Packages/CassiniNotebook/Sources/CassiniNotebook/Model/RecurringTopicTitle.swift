@@ -5,16 +5,41 @@ import Foundation
 /// other notes and no network. Nil when nothing recurs: the note then keeps its dated default title ("Voice note 8
 /// Oct, 09:41"), which is iOS's fallback without history.
 ///
-/// Only English and Italian filler is known here, so callers ask `supports(language:)` first. One pass over the
-/// words, so an 11-hour transcript costs no more per word than a short one.
+/// Only English and Italian filler is known here, so callers ask `supports(language:)` first, and `hasKnownFiller` when
+/// nobody said the language (the gate of cassini-ux `contract/TITLES.md`). One pass over the words for each question, so an 11-hour transcript costs no more per word than a short one.
 public enum RecurringTopicTitle {
     static let separator = " · "
     static let minimumCount = 2
+    static let minimumFillerPercent = 40
 
     /// Whether the filler of `tag`'s language is known. `tag` is BCP-47.
     public static func supports(language tag: String) -> Bool {
-        let code = tag.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased()
+        let code = primarySubtag(tag)
         return code == "en" || code == "it"
+    }
+
+    /// Whether `tag` names no language: empty, or `und` with or without further subtags.
+    public static func isUndetermined(language tag: String) -> Bool {
+        let code = primarySubtag(tag)
+        return code.isEmpty || code == TranscriptLanguage.undetermined
+    }
+
+    private static func primarySubtag(_ tag: String) -> String {
+        tag.trimmingCharacters(in: .whitespacesAndNewlines).prefix { $0 != "-" && $0 != "_" }.lowercased()
+    }
+
+    /// Whether enough of the words are English or Italian filler to take them for those languages. Every word counts,
+    /// before elisions and short words are dealt with; the acronym "AI" is no evidence of Italian.
+    public static func hasKnownFiller(passages: some Sequence<String>) -> Bool {
+        var total = 0, hits = 0
+        for passage in passages {
+            forEachToken(passage) { token in
+                guard let word = token else { return }
+                total += 1
+                if word != "AI", filler.contains(word.lowercased()) { hits += 1 }
+            }
+        }
+        return total > 0 && 100 * hits >= minimumFillerPercent * total
     }
 
     /// The draft for `passages`, the spoken text alone: no speaker labels and no times. A pair never spans two passages.
@@ -70,8 +95,9 @@ public enum RecurringTopicTitle {
         return best
     }
 
-    /// Calls `body` with each word (letters, joined by inner hyphens and apostrophes), and with nil for anything else
-    /// that is not a space: punctuation, digits and line breaks end a phrase.
+    /// Calls `body` with each word (letters with their combining marks, joined by inner hyphens and apostrophes), and
+    /// with nil for anything else that is not a space: punctuation, digits, a mark without a letter and line breaks end
+    /// a phrase.
     private static func forEachToken(_ text: String, _ body: (String?) -> Void) {
         let scalars = text.precomposedStringWithCanonicalMapping.unicodeScalars
         var index = scalars.startIndex
@@ -84,7 +110,7 @@ public enum RecurringTopicTitle {
             }
             let start = index
             while index < scalars.endIndex {
-                if isLetter(scalars[index]) { index = scalars.index(after: index); continue }
+                if isLetter(scalars[index]) || isMark(scalars[index]) { index = scalars.index(after: index); continue }
                 let next = scalars.index(after: index)
                 guard isJoiner(scalars[index]), next < scalars.endIndex, isLetter(scalars[next]) else { break }
                 index = next
@@ -96,6 +122,14 @@ public enum RecurringTopicTitle {
     private static func isLetter(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter: true
+        default: false
+        }
+    }
+
+    /// A mark that NFC leaves apart from its letter ("q̇"), and the vowel signs of Indic scripts.
+    private static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: true
         default: false
         }
     }

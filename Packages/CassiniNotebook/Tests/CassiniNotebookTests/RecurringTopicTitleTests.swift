@@ -33,6 +33,11 @@ import Testing
         #expect(RecurringTopicTitle.draft(passages: ["qualita\u{300} acqua", "qualità acqua"]) == "qualità acqua")
     }
 
+    @Test func aMarkWithoutAComposedFormStaysInItsWord() {
+        #expect(RecurringTopicTitle.draft(passages: ["q\u{307}bit design. Q\u{307}BIT DESIGN."]) == "q\u{307}bit design")
+        #expect(RecurringTopicTitle.draft(passages: ["blue \u{307} bird. blue \u{307} bird."]) == nil, "a mark without a letter ends a phrase")
+    }
+
     @Test func theSameWordsGiveTheSameDraft() {
         let passages = ["red fox. blue bird. green frog.", "green frog. blue bird. red fox."]
         for _ in 0..<20 { #expect(RecurringTopicTitle.draft(passages: passages) == "red fox · blue bird") }
@@ -41,6 +46,25 @@ import Testing
     @Test func onlyEnglishAndItalianFillerIsKnown() {
         for tag in ["en-US", "en", "EN_gb", "it-IT", "it"] { #expect(RecurringTopicTitle.supports(language: tag)) }
         for tag in ["fr-FR", "und", "", "ita-x", "es"] { #expect(!RecurringTopicTitle.supports(language: tag)) }
+    }
+
+    @Test func onlyAnEmptyOrUndPrimarySubtagIsUndetermined() {
+        for tag in ["", " ", "und", "UND", "und-Latn", "und_IT"] { #expect(RecurringTopicTitle.isUndetermined(language: tag)) }
+        for tag in ["en", "it-IT", "nl", "fr-FR", "undx"] { #expect(!RecurringTopicTitle.isUndetermined(language: tag)) }
+    }
+
+    @Test(arguments: [
+        ("The of alpha beta gamma", true), // 2 of 5: exactly 40%.
+        ("The of alpha beta gamma delta", false),
+        ("Il di alfa beta gamma", true),
+        ("Il di alfa beta gamma delta", false),
+        ("the 1 2 3, 4!", true), // Numbers and punctuation are not words.
+        ("ai alpha", true), ("AI alpha", false), // The acronym is no evidence.
+        ("the dell’energia l’acqua", false), // An elided word counts once, whole.
+        ("", false), ("42 ...", false)
+    ] as [(String, Bool)])
+    func knownFillerIsAtLeastFortyPercentOfTheWords(text: String, expected: Bool) {
+        #expect(RecurringTopicTitle.hasKnownFiller(passages: [text]) == expected)
     }
 
     /// Bug class 1: twice the words take about twice the time, up to an 11-hour transcript.

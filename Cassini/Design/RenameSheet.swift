@@ -3,13 +3,15 @@ import CassiniNotebook
 
 /// The Rename form shared by a note's title and a saved voice's name (Android's rename dialogs): the field stops at
 /// `limit` characters, a blank one says `blankMessage` under the field, and Save, which hands `save` the cleaned text,
-/// is on only when it changed. A sheet rather than an alert, because an iOS alert's text field takes no inline error.
+/// is on only when it changed or `savesUnchanged` is set. A sheet rather than an alert, because an iOS alert's text field takes no inline error.
 /// The screen that opens it keeps the text being typed (`textChanged`) and hands it back as `draft` when the sheet
 /// opens again after Cassini was closed.
 struct RenameSheet: View {
     let navigationTitle: String
     let fieldLabel: String
     let original: String
+    /// Whether saving `original` as it is means something: a title Cassini made becomes the person's.
+    var savesUnchanged = false
     var draft: String?
     let limit: Int
     let blankMessage: String
@@ -27,7 +29,7 @@ struct RenameSheet: View {
     @FocusState private var focused: Bool
 
     private var cleaned: String? { clean(String(text.prefix(limit))) }
-    private var canSave: Bool { cleaned.map { $0 != original } ?? false }
+    private var canSave: Bool { cleaned.map { savesUnchanged || $0 != original } ?? false }
 
     var body: some View {
         NavigationStack {
