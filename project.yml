@@ -44,6 +44,9 @@ targets:
       # The sherpa-onnx runtime: the release xcframeworks, or the local build with CASSINI_SHERPA_LOCAL=1 (Package.swift).
       - package: Cassini
         product: CassiniSherpa
+      # iOS 26's on-device model (AppleTitles.swift). Weak, so Cassini still launches on iOS 18.
+      - sdk: FoundationModels.framework
+        weak: true
       # Imported only in Debug builds, for UI-test launches.
       - package: Cassini
         product: CassiniEngineTesting
@@ -133,6 +136,9 @@ targets:
         product: CassiniWhistle
       - package: Cassini
         product: CassiniCohere
+      # AppleTitlesTests.swift imports it. Weak, as in the app, so the tests still load on iOS 18.
+      - sdk: FoundationModels.framework
+        weak: true
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
