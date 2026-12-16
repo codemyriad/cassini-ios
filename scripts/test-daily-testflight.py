@@ -582,6 +582,32 @@ class ReleaseTests(unittest.TestCase):
                     daily.upload(apple, 'unused.ipa', None)
                 run.assert_not_called()
 
+    def test_destination_comes_from_the_config_and_the_environment_overrides_it(self):
+        config = dict(asc_app_id='123', asc_group_id='a'*36)
+        for settings, environment, expected in [
+                (config, {}, ('123', 'a'*36)),
+                (dict(config, asc_app_id=123), {}, ('123', 'a'*36)),
+                (config, dict(ZIRMETO_ASC_APP_ID='456', ZIRMETO_ASC_GROUP_ID='b'*36), ('456', 'b'*36)),
+                (config, dict(ZIRMETO_ASC_APP_ID='', ZIRMETO_ASC_GROUP_ID=''), ('123', 'a'*36)),
+                ({}, {}, ('', ''))]:
+            with self.subTest(settings=settings, environment=environment), \
+                    patch.object(daily, 'APP', 'stale'), patch.object(daily, 'GROUP', 'stale'), \
+                    patch.dict(os.environ, environment):
+                for name in ('ZIRMETO_ASC_APP_ID', 'ZIRMETO_ASC_GROUP_ID'):
+                    if name not in environment:
+                        os.environ.pop(name, None)
+                daily.configure_destination(settings)
+                self.assertEqual((daily.APP, daily.GROUP), expected)
+
+    def test_missing_or_malformed_ids_are_rejected_before_any_apple_request(self):
+        apple = daily.Apple.__new__(daily.Apple)
+        for app, group in [('', 'a'*36), ('123', ''), ('com.example', 'a'*36), ('123', 'not-a-group')]:
+            with self.subTest(app=app, group=group), patch.object(daily, 'APP', app), \
+                    patch.object(daily, 'GROUP', group), patch.object(apple, 'request') as request:
+                with self.assertRaisesRegex(RuntimeError, 'asc_app_id and asc_group_id'):
+                    apple.guard()
+                request.assert_not_called()
+
     @patch.object(daily, 'APP', '123')
     @patch.object(daily, 'GROUP', 'a'*36)
     def test_existing_internal_group_is_required_without_mutating_membership(self):
@@ -860,6 +886,46 @@ class SchedulerTests(unittest.TestCase):
              patch.object(daily, 'publish') as publish, contextlib.redirect_stdout(io.StringIO()):
             result = daily.main()
         return result, command, refresh, publish
+
+    def run_main(self, mode, config):
+        said, complained = io.StringIO(), io.StringIO()
+        with patch.object(daily.sys, 'argv', ['daily-testflight.py', mode, '--config', str(config)]), \
+             patch.object(daily.platform, 'node', return_value='drmeyers'), \
+             patch.object(daily.platform, 'system', return_value='Darwin'), \
+             patch.object(daily.Path, 'home', return_value=self.root), patch.object(daily, 'publish') as publish, \
+             patch.object(daily, 'scheduled', return_value=True), \
+             contextlib.redirect_stdout(said), contextlib.redirect_stderr(complained):
+            result = daily.main()
+        return result, said.getvalue(), complained.getvalue(), publish
+
+    def test_without_a_config_the_schedule_skips_and_a_manual_run_fails(self):
+        missing = self.root/'absent'/'ios-daily-release.json'
+        result, said, complained, publish = self.run_main('--scheduled', missing)
+        self.assertEqual((result, complained), (0, ''))
+        self.assertEqual(said, f'[iOS] daily test release skipped: not activated, no release config at {missing}\n')
+        publish.assert_not_called()
+        result, said, complained, publish = self.run_main('--manual', missing)
+        self.assertEqual((result, said), (1, ''))
+        self.assertIn('daily test release failed', complained)
+        self.assertIn(str(missing), complained)
+        publish.assert_not_called()
+
+    def test_an_unusable_config_still_fails_the_schedule(self):
+        self.config.chmod(0o644)
+        result, _, complained, publish = self.run_main('--scheduled', self.config)
+        self.assertEqual(result, 1)
+        self.assertIn('must be private', complained)
+        publish.assert_not_called()
+
+    def test_main_takes_the_destination_from_the_config(self):
+        self.config.write_text(json.dumps(dict(json.loads(self.config.read_text()),
+                                               asc_app_id='123', asc_group_id='a'*36)))
+        with patch.object(daily, 'APP', ''), patch.object(daily, 'GROUP', ''), patch.dict(os.environ):
+            os.environ.pop('ZIRMETO_ASC_APP_ID', None)
+            os.environ.pop('ZIRMETO_ASC_GROUP_ID', None)
+            result, _, _, publish = self.run_main('--manual', self.config)
+            self.assertEqual((result, daily.APP, daily.GROUP), (0, '123', 'a'*36))
+        publish.assert_called_once()
 
     def test_between_slots_a_waiting_upload_is_finished_without_ref_or_release_work(self):
         (self.state/'state.json').write_text(json.dumps(dict(pending=dict(version='0.1.0', build='12', head=HEAD))))

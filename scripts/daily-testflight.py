@@ -31,9 +31,10 @@ from testflight_notes import (FALLBACK_NOTES, collect_fragments, github_release_
 NOTES_FORMAT = 'user-fragments-v1'
 
 REPOSITORY = 'codemyriad/cassini-ios'
-# Fresh registration only. No fallback to a previous release destination.
-APP = os.environ.get('ZIRMETO_ASC_APP_ID', '')
-GROUP = os.environ.get('ZIRMETO_ASC_GROUP_ID', '')
+# Fresh registration only. No fallback to a previous release destination. main() fills both from the private config;
+# Apple.guard() rejects missing or wrong values before any delivery.
+APP = ''
+GROUP = ''
 ORIGIN = 'https://api.appstoreconnect.apple.com'
 SLOTS = (9, 14, 20)
 CI_WAIT_SECONDS = 45 * 60
@@ -48,6 +49,13 @@ WAITING_STATES = ('PROCESSING', 'READY_FOR_BETA_TESTING')
 class NotReadyYet(RuntimeError):
     """Apple has the upload but has not made it available to internal testers yet. Nothing failed: the upload
     intent stays, and the next hourly wake finishes it."""
+
+
+def configure_destination(config):
+    # launchd and the workflow pass only --config, so the IDs live there; the environment overrides them.
+    global APP, GROUP
+    APP = str(os.environ.get('ZIRMETO_ASC_APP_ID') or config.get('asc_app_id') or '')
+    GROUP = str(os.environ.get('ZIRMETO_ASC_GROUP_ID') or config.get('asc_group_id') or '')
 
 
 def scheduled(now):
@@ -196,7 +204,8 @@ class Apple:
 
     def guard(self):
         if not re.fullmatch(r'[0-9]+', APP) or not re.fullmatch(r'[a-fA-F0-9-]{36}', GROUP):
-            raise RuntimeError('Configure the new Zirmeto ASC app and internal group before delivery')
+            raise RuntimeError('Configure the new Zirmeto ASC app and internal group before delivery: '
+                               'asc_app_id and asc_group_id in the private release config')
         if self.request('/v1/apps/' + APP)['data']['attributes']['bundleId'] != 'io.codemyriad.zirmeto':
             raise RuntimeError('Wrong ASC app')
         attributes = self.request('/v1/betaGroups/' + GROUP)['data']['attributes']
@@ -596,10 +605,14 @@ def main():
     try:
         if platform.system() != 'Darwin' or platform.node().split('.')[0].lower() != 'drmeyers':
             raise RuntimeError('Signing is permitted only on drmeyers, never a rented/pool runner')
+        if args.scheduled and not args.config.exists():
+            print(f'[iOS] daily test release skipped: not activated, no release config at {args.config}')
+            return 0
         in_slot = not args.scheduled or scheduled(dt.datetime.now(dt.timezone.utc))
         if args.config.stat().st_mode & 0o077:
             raise RuntimeError('Release config must be private (mode0600)')
         config = json.loads(args.config.read_text())
+        configure_destination(config)
         state_dir = Path(config['state_dir']).expanduser()
         if not in_slot and not pending_upload(state_dir/'state.json'):
             print('[iOS] daily test release skipped: outside 09/14/20 Europe/Berlin slots')
