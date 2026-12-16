@@ -6,8 +6,10 @@ The drmeyers LaunchAgent wakes hourly at minute zero; the controller checks the 
 Neither route signs on the rented Mac/pool runners. Both controller and archive worker reject a different hostname.
 No scheduler or runner is installed merely by merging this PR. Activation requires the coordinator’s explicit go-ahead.
 
-Delivery is disabled until Chris supplies `ZIRMETO_ASC_APP_ID` and `ZIRMETO_ASC_GROUP_ID`
-in the release environment. Start with fresh controller state and profiles. The controller checks the
+Delivery is disabled until the private release config holds `asc_app_id` and `asc_group_id` (see Activation below).
+The environment variables `ZIRMETO_ASC_APP_ID` and `ZIRMETO_ASC_GROUP_ID` override them for a single run. Missing,
+malformed or wrong values fail before delivery. While the config file does not exist, each scheduled wake logs one
+"skipped: not activated" line and exits 0; a manual run fails. Start with fresh controller state and profiles. The controller checks the
 record’s bundle ID and internal group before delivery. The archive worker verifies both signed bundles,
 their App Group and the app’s increased memory entitlement before returning an IPA.
 The added pipeline admits current `main` at slot start, waits up to 45 minutes if the newest exact-head main CI run from this repository's push/workflow_dispatch/schedule events is still in progress, and reports
@@ -64,11 +66,16 @@ Create private config `~/.config/zirmeto/ios-daily-release.json` (0600), using a
   "state_dir": "/Users/silvio/.local/state/zirmeto-ios-daily",
   "output_root": "/Volumes/DrMeyers2/zirmeto-ios-daily",
   "notification_file": "/Users/silvio/dev/zirmeto-coordination/DAILY-TEST-RELEASES-IOS.log",
+  "asc_app_id": "6848286173",
+  "asc_group_id": "<ID of the internal TestFlight group named zirmeto>",
   "initial_release_head": "<40-character source SHA of the last verified TestFlight>",
   "development_certificate_sha256": "<SHA256 of the existing archive leaf certificate>",
   "distribution_certificate_sha256": "<SHA256 of the existing exported app leaf certificate>"
 }
 ```
+
+`asc_app_id` is the Apple ID of the Zirmeto record in App Store Connect (bundle ID `io.codemyriad.zirmeto`).
+`asc_group_id` is the 36-character ID of its internal group. Neither is a secret, but both select where builds go.
 
 Use the known successful archive/export for certificate baselines; do not trust a newly produced identity.
 Do not fabricate the source seed from the latest main commit. State and upload intent stay internal/durable when
