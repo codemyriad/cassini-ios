@@ -29,6 +29,32 @@ import Testing
         #expect(edited.title == "Revised schedule")
     }
 
+    @Test func editedExportMatchesTheSharedRevision() throws {
+        let audio = Array(try Data(contentsOf: fixture("zirmeto")))
+        var source = ZirmetoDocument.read(audio)
+        let expected = ZirmetoDocument.read(try fixture("edited"))
+        var words = try #require(source.selected()?.transcript)
+        words.words[0] = Word("spk-1", 1000, 4000, "Buongiorno, José!")
+        var x = try #require(source.manifest?["x"]?.object)
+        var details = try x.object("codemyriad.io")
+        var meeting = try details.object("meeting")
+        meeting["title"] = .string("Revised schedule")
+        details["meeting"] = .object(meeting)
+        details["revision"] = .int(5)
+        x["codemyriad.io"] = .object(details)
+        source.manifest?["x"] = .object(x)
+        let bytes = try ZirmetoDocument.create(audio, transcript: words, title: "Revised schedule",
+            processing: JSONObject(), speakerLabels: ["spk-1": "Sam", "spk-2": "Robin"], carrying: source)
+        let result = ZirmetoDocument.read(bytes)
+        #expect(result.state == .ok)
+        #expect(result.title == expected.title)
+        #expect(result.selected()?.transcript == expected.selected()?.transcript)
+        #expect(result.manifest?["x"] == expected.manifest?["x"])
+        #expect(result.manifest?["integrity"] == expected.manifest?["integrity"])
+        #expect(!result.comments.contains { ZirmetoDocument.tagName($0).hasPrefix("ZIRMETO_") })
+        #expect(result.comments.contains("CASSINI_FORMAT=" + ZirmetoDocument.format))
+    }
+
     @Test func selectsOneWholeFamilyAndRewritesOnlyLegacy() throws {
         let source = try fixture("zirmeto")
         let current = ZirmetoDocument.read(source)

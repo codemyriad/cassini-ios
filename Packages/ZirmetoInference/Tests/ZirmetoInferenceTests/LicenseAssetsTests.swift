@@ -76,7 +76,7 @@ import ZirmetoNotebook
     @Test func theDiarizationBackendNamesThePinnedRuntime() throws {
         let lock = try String(contentsOf: Self.root.appendingPathComponent("scripts/native-dependencies.json"), encoding: .utf8)
         // The D16 fork's tag, 1.13.7-cassini-parakeet-ultra-v1 at 0c2ee3f.
-        #expect(lock.contains("\"version\": \"\(TranscriptProvenance.sherpaVersion)-zirmeto-"))
+        #expect(lock.contains("\"version\": \"\(TranscriptProvenance.sherpaVersion)-cassini-parakeet-ultra-v1"))
         #expect(TranscriptProvenance.SpeakerDiarization.sortformerBackend.hasPrefix("sherpa-onnx \(TranscriptProvenance.sherpaVersion) "))
         let package = try String(contentsOf: Self.root.appendingPathComponent("Package.swift"), encoding: .utf8)
         #expect(package.contains("facebook/zstd.git\", revision: \"\(ZstdDecompressor.revision)\""))
