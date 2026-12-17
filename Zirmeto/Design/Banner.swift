@@ -82,7 +82,7 @@ private struct BannerButtonStyle: ButtonStyle {
             .foregroundStyle(filled ? Color.onAccent : Color.ink)
             .padding(.horizontal, 14).padding(.vertical, 7)
             .background {
-                if filled { Capsule().fill(Color.ink) } else { Capsule().fill(Color.ink.opacity(0.1)).overlay(Capsule().strokeBorder(Color.ink.opacity(0.35))) }
+                if filled { Capsule().fill(Color.ink) } else { Capsule().strokeBorder(Color.ink) }
             }
             .opacity(configuration.isPressed ? 0.7 : 1)
             .frame(minHeight: HitTarget.minimum)
@@ -93,6 +93,7 @@ private struct BannerButtonStyle: ButtonStyle {
 /// A screen's banner list, one under the other.
 struct BannerList: View {
     let specs: [BannerSpec]
+    var fillsFirstAction = true
     var onAction: (BannerSpec, BannerAction) -> Void
     var onDismiss: (BannerSpec) -> Void
 
@@ -101,7 +102,7 @@ struct BannerList: View {
             let primary = specs.first { !$0.actions.isEmpty }?.id
             VStack(spacing: Spacing.row) {
                 ForEach(specs) { spec in
-                    Banner(spec: spec, primaryAction: spec.id == primary,
+                    Banner(spec: spec, primaryAction: fillsFirstAction && spec.id == primary,
                            onAction: { onAction(spec, $0) }, onDismiss: { onDismiss(spec) })
                 }
             }

@@ -99,7 +99,7 @@ import ZirmetoNotebook
             nonText("checkmark on done step badge", .onAccent, on: .accentStrong),
             text("ink on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
             text("muted No on compact speaker suggestion (neutral tint)", .muted, on: .paper, .neutralTint),
-            nonText("Yes pill fill on compact speaker suggestion (neutral tint)", .accentStrong, on: .paper, .neutralTint),
+            text("Yes on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
         ]
         // Cover both system rows and the field fill inside dark sheets.
         for (name, color) in [("ink", Color.ink), ("muted", .muted), ("accent", .accentInk), ("error", .toneError)] {
