@@ -53,10 +53,13 @@ struct NoteReadingScroll: View {
                     if mode.hasPlayer, !note.bookmarks.isEmpty {
                         BookmarksSection(note: note, transcript: headerTranscript, isExpanded: $model.showBookmarks, model: model)
                     }
-                    if mode == .reading, !transcript.isEmpty, let summaries = processing.summaries {
+                    let summaryState = processing.summaries?.state(for: note.id) ?? .idle
+                    let showSummaryAtTop = mode == .reading && !transcript.isEmpty
+                        && (note.currentSummary != nil || summaryState != .idle || processing.localLLMModels?.isDownloading == true)
+                    if showSummaryAtTop, let summaries = processing.summaries {
                         MeetingSummarySection(
                             note: note,
-                            state: summaries.state(for: note.id),
+                            state: summaryState,
                             isDownloadingModel: processing.localLLMModels?.isDownloading == true,
                             summarize: { summaries.summarize(noteID: note.id) },
                             cancel: { summaries.cancel(noteID: note.id) }
@@ -73,6 +76,15 @@ struct NoteReadingScroll: View {
                                           renamable: true, following: model.screen.follow.following,
                                           actions: actions, geometry: geometry, proxy: proxy,
                                           position: $scrollPosition, suggestion: suggestion)
+                        if mode == .reading, !showSummaryAtTop, let summaries = processing.summaries {
+                            MeetingSummarySection(
+                                note: note,
+                                state: summaryState,
+                                isDownloadingModel: processing.localLLMModels?.isDownloading == true,
+                                summarize: { summaries.summarize(noteID: note.id) },
+                                cancel: { summaries.cancel(noteID: note.id) }
+                            )
+                        }
                     }
                 }
                 .padding(.horizontal, Spacing.gutter).padding(.top, 8).padding(.bottom, Spacing.gutter)

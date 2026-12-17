@@ -78,6 +78,8 @@ struct MeetingSummarySection: View {
         if isWorking {
             Button(SettingsPhase2Copy.cancel, role: .cancel, action: cancel)
                 .font(.subheadline.weight(.medium))
+                .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier("summaryCancelButton")
         } else if let summary {
             HStack(spacing: 12) {
@@ -90,15 +92,21 @@ struct MeetingSummarySection: View {
                     }
                 }
                 .font(.subheadline.weight(.medium))
+                .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier("summaryCopyButton")
 
                 Button(SummaryCopy.regenerate, action: summarize)
                     .font(.subheadline.weight(.medium))
+                    .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("summaryRegenerateButton")
             }
         } else {
             Button(SummaryCopy.summarize, action: summarize)
                 .font(.subheadline.weight(.medium))
+                .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+                .contentShape(Rectangle())
                 .accessibilityIdentifier("summaryGenerateButton")
         }
     }
