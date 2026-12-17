@@ -6,6 +6,7 @@ struct NoticeCard: View {
     var body: some View {
         Label(title, systemImage: symbol).font(.subheadline).foregroundStyle(Color.ink)
             .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(Color.accentTint, in: RoundedRectangle(cornerRadius: Radius.control))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.control))
+            .overlay { RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.line) }
     }
 }

@@ -17,13 +17,13 @@ struct BackupSection: View {
             Toggle(isOn: Binding(get: { settings.cloudBackup }, set: { change(cloud: $0) })) {
                 backupLabel(SettingsPhase2Copy.backupMeetings, subtitle: SettingsPhase2Copy.backupMeetingsSubtitle)
             }
-            .toggleStyle(TopAlignedSwitchToggleStyle())
+            .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.backupMeetings, topAligned: true))
             .accessibilityIdentifier("cloudBackupToggle")
             Toggle(isOn: Binding(get: { settings.includeSavedVoicesInBackups }, set: { change(voices: $0) })) {
                 backupLabel(SettingsPhase2Copy.backupVoices,
                             subtitle: pad ? SettingsPhase2Copy.backupVoicesDescriptionIpad : SettingsPhase2Copy.backupVoicesDescriptionIphone)
             }
-            .toggleStyle(TopAlignedSwitchToggleStyle())
+            .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.backupVoices, topAligned: true))
             .accessibilityIdentifier("includeSavedVoicesToggle")
         }
         .disabled(backup.updating || !backup.ready)
@@ -193,7 +193,7 @@ struct BackupNoticeCard: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: min(contentHeight > 0 ? contentHeight : maximumHeight, maximumHeight))
         .background(Color.raised, in: RoundedRectangle(cornerRadius: 24))
-        .overlay { RoundedRectangle(cornerRadius: 24).stroke(Color.line, lineWidth: 0.5).allowsHitTesting(false) }
+        .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.ink.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
         .compositingGroup()
         .shadow(color: Color.shadow, radius: 16, y: 4)
         .disabled(backup.updating)

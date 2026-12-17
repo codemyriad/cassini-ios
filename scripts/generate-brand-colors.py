@@ -113,8 +113,8 @@ def render(root=ROOT):
     sheet = json.loads(raw)
     tokens = sheet["tokens"]
     active = {k: v for k, v in tokens.items() if v["status"] == "decided"}
-    if len(active) != 53 or len(active) != len(tokens):
-        raise ValueError("expected all 53 decided brand roles")
+    if len(active) != 54 or len(active) != len(tokens):
+        raise ValueError("expected all 54 decided brand roles")
     derived = sheet.get("derived", {})
     if set(derived) != {"card-rest"} or derived["card-rest"]["status"] != "decided":
         raise ValueError("expected decided card-rest derived role")
@@ -143,7 +143,7 @@ enum ZirmetoTokens {{
     enum Role: String, CaseIterable {{
 {roles}
     }}
-    // Derived independently from the 53 token roles, byte-for-byte from the sheet's derived block.
+    // Derived independently from the 54 token roles, byte-for-byte from the sheet's derived block.
     static let cardRest = Color(light: rgba(0x{packed(derived['card-rest']['light'])}),
                                 dark: rgba(0x{packed(derived['card-rest']['dark'])}))
     private final class BundleAnchor: NSObject {{}}

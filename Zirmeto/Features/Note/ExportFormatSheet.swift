@@ -42,6 +42,7 @@ struct ExportFormatSheet: View {
                 Section {
                     ForEach(state.primary) { row($0) }
                 }
+                .sheetRows()
                 .accessibilityLabel(ExportPhase2Copy.formatGroup)
                 if !state.moreFormats.isEmpty {
                     Section {
@@ -49,13 +50,16 @@ struct ExportFormatSheet: View {
                     } header: {
                         Text(ExportPhase2Copy.otherFormats)
                     }
+                    .sheetRows()
                 }
                 if state.audioOnly {
                     Section {
                         Text(ExportPhase2Copy.audioOnlyNote).foregroundStyle(Color.muted)
                     }
+                    .sheetRows()
                 }
             }
+            .sheetListBackground(systemInLight: true)
             .accessibilityIdentifier("exportFormats")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -75,6 +79,7 @@ struct ExportFormatSheet: View {
         }
         .presentationDetents([.medium, .large])
         .compactDragIndicator()
+        .sheetEdge()
         .task(id: note.id) {
             let note = self.note
             let audioURL = library.audioURL(note)

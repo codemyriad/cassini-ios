@@ -44,6 +44,7 @@ struct VoicesQuestionSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(contentHeight), .large])
         .compactDragIndicator()
+        .sheetEdge()
         .presentationCornerRadius(34)
         .presentationBackground(Color.raised)
     }
@@ -89,10 +90,12 @@ struct VoiceEnrollmentView: View {
                     Text(Wave6Copy.voicesEnrollInstructions)
                     TextField(SpeakersCopy.nameField, text: $name).textInputAutocapitalization(.words)
                 }
+                .sheetRows()
                 Section {
                     Text(Wave6Copy.voicesEnrollTestPhrase)
                     Text(Wave6Copy.voicesEnrollFromTranscriptHint).font(.footnote).foregroundStyle(Color.muted)
                 } header: { Text(Wave6Copy.voicesEnrollTestPhraseLabel) }
+                .sheetRows()
                 Section {
                     Button(enrollment.recording ? Wave6Copy.commonStop : Wave6Copy.voicesEnrollRecord) {
                         Task {
@@ -117,11 +120,14 @@ struct VoiceEnrollmentView: View {
                     }
                     .disabled(enrollment.print == nil || enrollment.busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                .sheetRows()
             }
+            .sheetListBackground(systemInLight: true)
             .navigationTitle(Wave6Copy.voicesEnrollTitle)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(Wave6Copy.commonCancel) { dismiss() }.disabled(enrollment.busy) } }
             .interactiveDismissDisabled(enrollment.busy)
             .onDisappear { Task { await enrollment.cancel() } }
         }
+        .sheetEdge()
     }
 }

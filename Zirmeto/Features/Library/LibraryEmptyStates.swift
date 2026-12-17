@@ -8,7 +8,7 @@ struct NoStarredState: View {
             ZStack {
                 Circle().fill(Color.accentTint).frame(width: 148, height: 148)
                 Circle().stroke(Color.accentTint, lineWidth: 1).frame(width: 180, height: 180)
-                OrbitMark(size: 88)
+                PineconeMark(size: 88)
             }
             .padding(.top, 24).accessibilityHidden(true)
             VStack(spacing: 10) {

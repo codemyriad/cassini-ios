@@ -88,7 +88,7 @@ struct StatusPill: View {
         case .dot:
             Circle().frame(width: StatusBadgeView.Metrics.dot, height: StatusBadgeView.Metrics.dot)
         case .spinner:
-            ProgressView().tint(glyphInk ?? ink).controlSize(.mini).dynamicTypeSize(.medium).scaleEffect(0.75)
+            ProgressView().tint(.ink).controlSize(.mini).dynamicTypeSize(.medium).scaleEffect(0.75)
                 .frame(width: StatusBadgeView.Metrics.spinner, height: StatusBadgeView.Metrics.spinner)
         case .symbol(let name, let size):
             Image(systemName: name).font(.system(size: size, weight: .semibold))

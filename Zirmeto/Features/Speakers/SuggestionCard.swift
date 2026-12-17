@@ -28,7 +28,9 @@ struct SuggestionCard: View {
             Text(SpeakersCopy.suggestion(suggestion.voiceName)).font(.body).foregroundStyle(Color.ink)
             HStack(spacing: 10) {
                 Button(SpeakersCopy.yes(suggestion.voiceName)) { answer(yes: true) }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
+                    .buttonStyle(.bordered).foregroundStyle(Color.ink)
+                    .buttonBorderShape(.capsule)
+                    .overlay { Capsule().strokeBorder(Color.ink).allowsHitTesting(false) }
                     .accessibilityIdentifier("suggestionYes")
                 Button(SpeakersCopy.not(suggestion.voiceName)) { answer(yes: false) }
                     .buttonStyle(.bordered)
@@ -120,10 +122,10 @@ struct CompactSuggestionRow: View {
         Button { answer(suggestion, true) } label: {
             Text(MeetingPhase1Copy.speakerSuggestionYes)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.onAccent)
+                .foregroundStyle(Color.ink)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 4)
-                .background(Color.accentStrong, in: Capsule())
+                .background { Capsule().strokeBorder(Color.ink) }
                 .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
                 .contentShape(Rectangle())
         }

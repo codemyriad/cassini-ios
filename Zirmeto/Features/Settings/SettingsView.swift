@@ -228,7 +228,7 @@ private struct SettingsForm: View {
                             // Keep the disclosure beside the mark so long translations use the card's full width.
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
-                                    OrbitMark(size: 36)
+                                    PineconeMark(size: 36)
                                     Spacer()
                                     Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                                 }
@@ -240,7 +240,7 @@ private struct SettingsForm: View {
                             }
                         } else {
                             HStack(spacing: 12) {
-                                OrbitMark(size: 36)
+                                PineconeMark(size: 36)
                                 SettingsRowLabel(title: SettingsPhase2Copy.nameVersion.replacingOccurrences(of: "{version}", with: model.version),
                                                  subtitle: SettingsPhase2Copy.aboutSubtitle)
                             }
@@ -296,7 +296,9 @@ private struct SettingsForm: View {
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.line)
             Section {
-                Toggle(SettingsPhase2Copy.rightAway, isOn: $settings.autoTranscribe).accessibilityIdentifier("autoTranscribeToggle")
+                Toggle(SettingsPhase2Copy.rightAway, isOn: $settings.autoTranscribe)
+                    .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.rightAway))
+                    .accessibilityIdentifier("autoTranscribeToggle")
             } header: { Text(SettingsPhase2Copy.afterRecording).padding(.top, 24) } footer: { Text(SettingsPhase2Copy.rightAwaySubtitle) }
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.line)
@@ -324,13 +326,13 @@ private struct SettingsForm: View {
                     settings.identifySpeakers = value
                     if value { model.openModel(.speakers, fromSwitch: true) }
                 })) { description(SettingsPhase2Copy.tellApart, SettingsPhase2Copy.tellApartDescription) }
-                    .toggleStyle(TopAlignedSwitchToggleStyle())
+                    .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.tellApart, topAligned: true))
                     .accessibilityIdentifier("identifySpeakersToggle")
                 Toggle(isOn: Binding(get: { settings.recogniseSavedVoices }, set: { value in
                     settings.recogniseSavedVoices = value
                     if value { model.openModel(.voices, fromSwitch: true) }
                 })) { description(SettingsPhase2Copy.recognise, SettingsPhase2Copy.recogniseDescription) }
-                    .toggleStyle(TopAlignedSwitchToggleStyle())
+                    .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.recognise, topAligned: true))
                     .accessibilityIdentifier("recogniseSavedVoicesToggle")
             } header: { Text(SettingsPhase2Copy.whoIsSpeaking) } footer: {
                 Text(pad ? SettingsPhase2Copy.runsOnIpad : SettingsPhase2Copy.runsOnIphone)
@@ -341,12 +343,12 @@ private struct SettingsForm: View {
                 Toggle(isOn: Binding(get: { settings.rememberPeopleIName }, set: settings.setRememberPeopleIName)) {
                     description(SettingsPhase2Copy.rememberDefault, SettingsPhase2Copy.rememberDefaultSubtitle)
                 }
-                .toggleStyle(TopAlignedSwitchToggleStyle())
+                .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.rememberDefault, topAligned: true))
                 .accessibilityIdentifier("rememberPeopleToggle")
                 Toggle(isOn: $settings.automaticallyNameVoices) {
                     description(SettingsPhase2Copy.autoName, SettingsPhase2Copy.autoNameSubtitle)
                 }
-                .toggleStyle(TopAlignedSwitchToggleStyle())
+                .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.autoName, topAligned: true))
                 .accessibilityIdentifier("autoNameVoicesToggle")
                 voicesRow
             } header: { Text(SettingsPhase2Copy.savedVoices) } footer: { Text(Wave6Copy.savedVoicesPrivacyPhone) }
@@ -376,7 +378,7 @@ private struct SettingsForm: View {
         Group {
             Section {
                 VStack(spacing: 8) {
-                    OrbitMark(size: 64)
+                    PineconeMark(size: 64)
                     Text(verbatim: ProductName.full).font(.title2.weight(.semibold))
                     Text(SettingsPhase2Copy.version.replacingOccurrences(of: "{version}", with: model.version)).foregroundStyle(Color.muted)
                     Text(pad ? SettingsPhase2Copy.taglineIpad : SettingsPhase2Copy.taglineIphone)
@@ -522,7 +524,8 @@ private struct SpeechChoicesView: View {
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: store.displayRecognizer == .cohereNano ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(store.displayRecognizer == .cohereNano ? Color.accent : Color.muted)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(store.displayRecognizer == .cohereNano ? Color.onAccent : Color.muted, Color.accent)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(CohereNanoCopy.name).foregroundStyle(Color.ink)
                         Text(CohereNanoCopy.descriptionShort).font(.subheadline).foregroundStyle(Color.muted)
@@ -605,7 +608,8 @@ private struct SpeechChoicesView: View {
             } label: {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: store.displayRecognizer == recognizer ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(store.displayRecognizer == recognizer ? Color.accent : Color.muted)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(store.displayRecognizer == recognizer ? Color.onAccent : Color.muted, Color.accent)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).foregroundStyle(Color.ink)
                         Text(subtitle).font(.subheadline).foregroundStyle(Color.muted)
@@ -736,19 +740,6 @@ private struct SemanticSearchModelRowView: View {
                 }
         } else {
             row
-        }
-    }
-}
-
-/// Aligns a Form switch to the first line of a multi-line label, keeping single-line rows on the default centred style.
-struct TopAlignedSwitchToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            configuration.label
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Toggle(isOn: configuration.$isOn) { EmptyView() }
-                .labelsHidden()
-                .toggleStyle(.switch)
         }
     }
 }

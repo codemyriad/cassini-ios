@@ -28,13 +28,15 @@ struct TranscriptVersionsView: View {
                             }
                         }
                     }
+                    .sheetRows()
                     .accessibilityAddTraits(note?.selectedVersionID == version.id ? .isSelected : [])
                 }
             }
-            .paperListBackground()
+            .sheetListBackground()
             .navigationTitle(SpeakersCopy.versionsTitle).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(SpeakersCopy.done) { dismiss() } } }
         }
+        .sheetEdge()
     }
 
     /// "Transcribed 8 Oct, 9:41 AM · 4,812 words", "Speakers merged · from version 1 · 8 Oct, 9:41 AM", or what made

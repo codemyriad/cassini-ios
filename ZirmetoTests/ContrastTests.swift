@@ -51,7 +51,7 @@ import ZirmetoNotebook
             nonText("hero privacy shield on paper", .accent, on: .paper),
             text("accent on paper", .accentInk, on: .paper),
             text("accent on card", .accentInk, on: .card),
-            text("accent on notice tint", .accentInk, on: .accentTint),
+            text("ink on notice surface", .ink, on: .surface),
             text("processing on paper", .processing, on: .paper),
             text("paper on ink (selected filter)", .paper, on: .ink),
             text("active word ink on highlight", .highlightInk, on: .highlight),
@@ -70,7 +70,7 @@ import ZirmetoNotebook
             text("recording accent on recording background", .recordingAccent, on: .recordingBackground),
             text("label on recording finish", .onRecord, on: .recordingFinish),
             nonText("recording live dot on recording background", .recordingLive, on: .recordingBackground),
-            nonText("info bar on its track", Tone.info.color, on: .paper, Tone.info.background, Tone.info.color.opacity(0.18)),
+            nonText("progress fill on its track", .progress, on: .line),
             text("ink on sunken", .ink, on: .sunken),
             text("ink on Name a speaker notice pill", .ink, on: .sunken, Color.ink.opacity(0.1)),
             text("ink on Likely pill", .ink, on: .card, Color.ink.opacity(0.1)),
@@ -93,17 +93,18 @@ import ZirmetoNotebook
             nonText("accent spinner on paper", .accent, on: .paper),
             nonText("accent spinner on raised sheet", .accent, on: .raised),
             nonText("accent spinner on sheet secondary button", .accent, on: .raised, Color.ink.opacity(0.1)),
-            nonText("accent progress fill on status track", .accent, on: .paper, .neutralTint),
-            nonText("accent progress fill on sheet track", .accent, on: .raised, .neutralTint),
+            nonText("switch thumb on enabled track", .ground, on: .ink),
+            nonText("selection tick on fill", .onAccent, on: .accentStrong),
             nonText("done step badge on raised sheet", .accentStrong, on: .raised),
             nonText("checkmark on done step badge", .onAccent, on: .accentStrong),
             text("ink on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
             text("muted No on compact speaker suggestion (neutral tint)", .muted, on: .paper, .neutralTint),
-            nonText("Yes pill fill on compact speaker suggestion (neutral tint)", .accentStrong, on: .paper, .neutralTint),
+            text("Yes on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
         ]
-        // The rows of the grouped lists (Settings, the sheets) keep the system's row background.
+        // Cover both system rows and the field fill inside dark sheets.
         for (name, color) in [("ink", Color.ink), ("muted", .muted), ("accent", .accentInk), ("error", .toneError)] {
             pairs.append(text("\(name) on a grouped list row", color, on: Self.groupedRow))
+            pairs.append(text("\(name) on a sheet row", color, on: .field))
         }
         for (name, tone) in tones {
             for (surface, color) in surfaces {

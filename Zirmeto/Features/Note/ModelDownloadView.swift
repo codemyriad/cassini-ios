@@ -182,6 +182,7 @@ private struct ModelDownloadActions: View {
         VStack(spacing: 10) {
             if let bytes = model.noSpaceBytes {
                 Banner(spec: Notices.download(.notEnoughStorage, requiredFreeBytes: bytes, announce: true),
+                       primaryAction: false,
                        onAction: { _ in Task { await model.download() } })
                     .padding(.bottom, 6)
             }

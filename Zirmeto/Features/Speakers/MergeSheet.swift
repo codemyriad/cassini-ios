@@ -21,8 +21,10 @@ struct MergeSheet: View {
                     }
                 }.frame(minHeight: HitTarget.minimum)
             }
+            .sheetRows()
             .accessibilityIdentifier("mergeTarget-\(target.speakerID)")
         }
+        .sheetListBackground(systemInLight: true)
         .navigationTitle(SpeakersCopy.mergeTitle(source))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)

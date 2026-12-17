@@ -76,16 +76,17 @@ struct ProgressBannerCard: View {
                 }
                 if let fraction = banner.fraction {
                     GeometryReader { proxy in
-                        Capsule().fill(Tone.info.color.opacity(0.18))
+                        Capsule().fill(Color.line)
                             .overlay(alignment: .leading) {
-                                Capsule().fill(Tone.info.color).frame(width: proxy.size.width * min(1, max(0, fraction)))
+                                Capsule().fill(Color.progress).frame(width: proxy.size.width * min(1, max(0, fraction)))
                             }
                     }.frame(height: 4)
                 }
                 Text(line).font(.caption).foregroundStyle(Color.muted)
             }
             .foregroundStyle(Color.ink).padding(.horizontal, 16).padding(.vertical, 14)
-            .background(Tone.info.background, in: RoundedRectangle(cornerRadius: Radius.control))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: Radius.control))
+            .overlay { RoundedRectangle(cornerRadius: Radius.control).strokeBorder(Color.line) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel([title, step.map(ProgressText.percent), line].compactMap { $0 }.joined(separator: ", "))

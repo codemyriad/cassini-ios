@@ -22,6 +22,7 @@ struct NoteBannersView: View {
         #endif
         BannerList(specs: NoteBanners.banners(note, job: job, mode: mode, facts: facts,
                                               failureText: \.transcriptionMessage, unplayableText: \.bannerText),
+                   fillsFirstAction: !(mode.hasPlayer && note.audio.isPlayable),
                    onAction: act, onDismiss: dismiss)
         if NoteBanners.noSpeakers(note, job: job) {
             NoticeCard(title: JobFailure.empty.speakerAnalysisMessage, symbol: "person.2.slash")

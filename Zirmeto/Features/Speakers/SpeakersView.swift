@@ -24,7 +24,7 @@ struct SpeakersView: View {
             List {
                 if let note = model.note {
                     let readOnly = model.readOnly
-                    if let failure = note.speakerAnalysisFailure { Section { Text(failure.speakerAnalysisMessage).font(.callout) } }
+                    if let failure = note.speakerAnalysisFailure { Section { Text(failure.speakerAnalysisMessage).font(.callout) }.sheetRows() }
                     Section {
                         let stats = SpeakerStats.of(note.transcript)
                         let speaking = stats.filter { $0.wordCount > 0 }
@@ -44,6 +44,7 @@ struct SpeakersView: View {
                         Button(SpeakersCopy.addSpeaker, systemImage: "person.badge.plus") { newName = ""; adding = true }
                             .accessibilityIdentifier("addSpeaker")
                     } header: { Text(SpeakersCopy.peopleInRecording) } footer: { Text(SpeakersCopy.speakersFooter) }
+                    .sheetRows()
                     .disabled(readOnly != nil)
                     Section {
                         Button(SpeakersCopy.identifySpeakers, systemImage: "waveform.badge.magnifyingglass") {
@@ -56,10 +57,11 @@ struct SpeakersView: View {
                             Button(SpeakersCopy.cancelAnalysis, role: .cancel) { model.stopJob() }
                         }
                     } footer: { Text(SpeakersCopy.analysisFooter) }
-                    NavigationLink(SpeakersCopy.voices) { SavedVoicesView() }
+                    .sheetRows()
+                    NavigationLink(SpeakersCopy.voices) { SavedVoicesView(inSheet: true) }.sheetRows()
                 }
             }
-            .paperListBackground()
+            .sheetListBackground()
             .navigationTitle(SpeakersCopy.speakersTitle).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(SpeakersCopy.done) { dismiss() } } }
             .sheet(item: $naming) {
@@ -78,6 +80,7 @@ struct SpeakersView: View {
                 Button(SpeakersCopy.analyzeAgain) { Task { await model.identifySpeakers() } }
             } message: { Text(SpeakersCopy.analyzeAgainBody) }
         }
+        .sheetEdge()
         .tint(.accent)
     }
 }

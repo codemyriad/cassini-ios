@@ -8,24 +8,18 @@ struct SearchField: View {
     @Binding var query: String
     @Binding var isPresented: Bool
     @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicType
     /// The width the field's text has, for the placeholder that fits it on one line.
     @State private var textWidth: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 6) {
-            ZStack {
-                OrbitMark(size: 22).opacity(query.isEmpty ? 1 : 0)
-                Image(systemName: "magnifyingglass").font(.system(size: 20)).foregroundStyle(Color.ink2)
-                    .opacity(query.isEmpty ? 0 : 1)
-            }
-            .frame(width: 22, height: 22)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(isPresented ? LibraryPhase1Copy.searchResultsAccessibilityLabel : MeetingPhase1Copy.allMeetings)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("libraryHeading")
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: query.isEmpty)
+            Image(systemName: "magnifyingglass").font(.system(size: 20)).foregroundStyle(Color.ink2)
+                .frame(width: 22, height: 22)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(isPresented ? LibraryPhase1Copy.searchResultsAccessibilityLabel : MeetingPhase1Copy.allMeetings)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("libraryHeading")
             TextField(LibraryPhase1Copy.searchAccessibilityLabel, text: $query,
                       prompt: Text(placeholder).foregroundStyle(Color.ink3), axis: .vertical)
                 .lineLimit(1...3)

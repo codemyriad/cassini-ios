@@ -50,7 +50,7 @@ struct NameSpeakerSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(Color.paper.ignoresSafeArea())
+            .background(Color.sheetGround.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(SpeakersCopy.dialogLabel)
@@ -62,6 +62,7 @@ struct NameSpeakerSheet: View {
             }
         }
         .compactDragIndicator()
+        .sheetEdge()
         .tint(.accent)
         .task { await model.open(draft: draft, sheet: handle) }
         .onDisappear { playback.stopSample() }
@@ -180,7 +181,7 @@ struct NameSpeakerSheet: View {
                             .padding(.vertical, 8)
                             .frame(minHeight: HitTarget.minimum)
                             .background(
-                                Capsule().fill(selected ? Color.card : Color.sunken.opacity(0.6))
+                                Capsule().fill(selected ? Color.field : Color.sheetChip)
                             )
                             .overlay(
                                 Capsule().strokeBorder(selected ? Color.accent : Color.lineSoft, lineWidth: selected ? 1.5 : 1)
@@ -222,14 +223,15 @@ struct NameSpeakerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch)
-        .tint(.accent)
-        .accessibilityIdentifier("backgroundVoiceToggle")
+        .toggleStyle(InkSwitchStyle(
+            switchLabel: "\(SpeakersCopy.backgroundVoice), \(SpeakersCopy.backgroundVoiceDescription)",
+            switchIdentifier: "backgroundVoiceToggle"
+        ))
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(cardShape.fill(Color.card))
-        .overlay(cardShape.strokeBorder(Color.lineSoft, lineWidth: 1))
+        .background(cardShape.fill(Color.field))
+        .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
     }
 
     private func header(_ ui: NameSheetUI) -> some View {
@@ -252,7 +254,7 @@ struct NameSpeakerSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.ink)
                     .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                    .background(Circle().fill(Color.card))
+                    .background(Circle().fill(Color.field))
                     .overlay(Circle().strokeBorder(Color.line, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -323,8 +325,8 @@ struct NameSpeakerSheet: View {
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(fieldShape.fill(ui.isBackground ? Color.sunken : Color.card))
-            .overlay(fieldShape.strokeBorder(!ui.isBackground && nameFocused ? Color.accent : Color.line,
+            .background(fieldShape.fill(ui.isBackground ? Color.sheetWell : Color.field))
+            .overlay(fieldShape.strokeBorder(!ui.isBackground && nameFocused ? Color.ink.opacity(0.4) : Color.line,
                                              lineWidth: !ui.isBackground && nameFocused ? 2 : 1))
             .opacity(ui.isBackground ? 0.7 : 1)
             .contentShape(Rectangle())
@@ -361,9 +363,9 @@ struct NameSpeakerSheet: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 6)
-        .background(cardShape.fill(Color.sunken))
+        .background(cardShape.fill(Color.sheetWell))
         .overlay {
-            if pulse { cardShape.strokeBorder(Color.speaker0, lineWidth: 2) }
+            cardShape.strokeBorder(pulse ? Color.speaker0 : Color.line, lineWidth: pulse ? 2 : 1)
         }
     }
 
@@ -435,9 +437,9 @@ struct NameSpeakerSheet: View {
                     .buttonStyle(.plain)
                 }
             }
-            .background(cardShape.fill(Color.card))
+            .background(cardShape.fill(Color.field))
             .clipShape(cardShape)
-            .overlay(cardShape.strokeBorder(Color.lineSoft, lineWidth: 1))
+            .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
         }
     }
 
@@ -460,15 +462,16 @@ struct NameSpeakerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch)
-        .tint(.accent)
+        .toggleStyle(InkSwitchStyle(
+            switchLabel: "\(SpeakersCopy.remember), \(subtitle)",
+            switchIdentifier: "rememberVoice"
+        ))
         .disabled(!ui.rememberEnabled)
-        .accessibilityIdentifier("rememberVoice")
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(cardShape.fill(Color.card))
-        .overlay(cardShape.strokeBorder(Color.lineSoft, lineWidth: 1))
+        .background(cardShape.fill(Color.field))
+        .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
     }
 
     private func footer(_ ui: NameSheetUI) -> some View {
@@ -501,7 +504,7 @@ struct NameSpeakerSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
         }
-        .background(Color.paper)
+        .background(Color.sheetGround)
         .disabled(saving)
     }
 
@@ -595,11 +598,15 @@ private struct SheetPillButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .fixedSize(horizontal: true, vertical: true)
-            .foregroundStyle(primary ? Color.onAccent : Color.ink)
+            .foregroundStyle(primary && !compact ? Color.onAccent : Color.ink)
             .padding(.horizontal, compact ? 14 : 18)
             .padding(.vertical, compact ? 7 : 10)
             .background {
-                Capsule().fill(primary ? Color.accentStrong : Color.ink.opacity(0.1))
+                if primary && compact {
+                    Capsule().strokeBorder(Color.ink, lineWidth: 1)
+                } else {
+                    Capsule().fill(primary ? Color.accentStrong : Color.ink.opacity(0.1))
+                }
             }
             .opacity(configuration.isPressed ? 0.72 : 1)
             .frame(minHeight: HitTarget.minimum)
