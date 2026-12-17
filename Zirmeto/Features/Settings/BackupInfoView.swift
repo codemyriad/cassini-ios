@@ -17,13 +17,13 @@ struct BackupSection: View {
             Toggle(isOn: Binding(get: { settings.cloudBackup }, set: { change(cloud: $0) })) {
                 backupLabel(SettingsPhase2Copy.backupMeetings, subtitle: SettingsPhase2Copy.backupMeetingsSubtitle)
             }
-            .toggleStyle(InkSwitchStyle(topAligned: true))
+            .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.backupMeetings, topAligned: true))
             .accessibilityIdentifier("cloudBackupToggle")
             Toggle(isOn: Binding(get: { settings.includeSavedVoicesInBackups }, set: { change(voices: $0) })) {
                 backupLabel(SettingsPhase2Copy.backupVoices,
                             subtitle: pad ? SettingsPhase2Copy.backupVoicesDescriptionIpad : SettingsPhase2Copy.backupVoicesDescriptionIphone)
             }
-            .toggleStyle(InkSwitchStyle(topAligned: true))
+            .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.backupVoices, topAligned: true))
             .accessibilityIdentifier("includeSavedVoicesToggle")
         }
         .disabled(backup.updating || !backup.ready)

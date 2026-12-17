@@ -223,8 +223,10 @@ struct NameSpeakerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(InkSwitchStyle())
-        .accessibilityIdentifier("backgroundVoiceToggle")
+        .toggleStyle(InkSwitchStyle(
+            switchLabel: "\(SpeakersCopy.backgroundVoice), \(SpeakersCopy.backgroundVoiceDescription)",
+            switchIdentifier: "backgroundVoiceToggle"
+        ))
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
@@ -460,9 +462,11 @@ struct NameSpeakerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(InkSwitchStyle())
+        .toggleStyle(InkSwitchStyle(
+            switchLabel: "\(SpeakersCopy.remember), \(subtitle)",
+            switchIdentifier: "rememberVoice"
+        ))
         .disabled(!ui.rememberEnabled)
-        .accessibilityIdentifier("rememberVoice")
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
