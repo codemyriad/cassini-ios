@@ -1,0 +1,92 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import ZirmetoEngine
+import ZirmetoEngineTesting
+
+struct LocalLLMModelInstallTests {
+    @Test func titleRefinementCatalogPinMatchesContract() {
+        let model = ModelCatalog.titleRefinement
+        #expect(model.id == "qwen3.5-0.8b-q4_k_m")
+        #expect(model.sourceSha256 == "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517")
+        #expect(model.artifactBytes == 532_517_120)
+        #expect(model.downloadBytes == 519_806_807)
+        #expect(model.artifacts.count == 1)
+        #expect(model.artifacts[0].name == "qwen3.5-0.8b-q4_k_m.gguf")
+        #expect(model.artifacts[0].download?.sha256 == "9f4064917fca2efcf8741db875a9c0ff0920264200dbd8dbd27e3ff63df79a28")
+        #expect(model.artifacts[0].download?.url == "https://dist.gocassini.com/models/files/9f4064917fca2efcf8741db875a9c0ff0920264200dbd8dbd27e3ff63df79a28/qwen3.5-0.8b-q4_k_m.gguf.zst")
+        // Opt-in only: excluded from bulk consented installs.
+        #expect(!ModelCatalog.consented.contains(model))
+    }
+
+    @Test func offlineAndLowSpaceAreClassifiedWithoutStartingDownload() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-install-\(UUID().uuidString)", isDirectory: true)
+        let called = Mutex(false)
+
+        let offlineInstall = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: 10_000_000_000),
+            online: { false },
+            installAction: { _, _ in called.withLock { $0 = true } }
+        )
+        await offlineInstall.start().value
+        #expect(offlineInstall.state == .failed(.offline))
+        #expect(!called.withLock { $0 })
+
+        let lowSpaceInstall = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: 100_000_000),
+            online: { true },
+            installAction: { _, _ in called.withLock { $0 = true } }
+        )
+        await lowSpaceInstall.start().value
+        #expect(lowSpaceInstall.state == .failed(.noSpace))
+        #expect(!called.withLock { $0 })
+    }
+
+    @Test func userCancelResetsToIdleNotFailed() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-cancel-\(UUID().uuidString)", isDirectory: true)
+        let started = AsyncStream<Void>.makeStream()
+        let install = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: 10_000_000_000),
+            online: { true },
+            installAction: { _, progress in
+                progress(100_000_000, false)
+                started.continuation.yield()
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                throw CancellationError()
+            }
+        )
+
+        let task = install.start()
+        for await _ in started.stream { break }
+        install.cancel()
+        await task.value
+        #expect(install.state == .idle)
+    }
+
+    @Test func progressesThroughDownloadingVerifyingAndIdle() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-ok-\(UUID().uuidString)", isDirectory: true)
+        let observed = Mutex<[LocalLLMModelInstall.State]>([])
+        let install = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: 10_000_000_000),
+            online: { true },
+            onChange: { state in observed.withLock { $0.append(state) } },
+            installAction: { model, progress in
+                progress((model.downloadBytes + 1) / 2, false)
+                progress(model.downloadBytes, true)
+            }
+        )
+
+        await install.start().value
+        #expect(install.state == .idle)
+        let states = observed.withLock { $0 }
+        #expect(states.contains(.downloading(percent: 50)))
+        #expect(states.contains(.verifying))
+        #expect(states.last == .idle)
+    }
+}

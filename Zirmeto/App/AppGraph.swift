@@ -26,6 +26,8 @@ import ZirmetoWhistle
     let semanticSearch: SemanticSearchService?
     /// Refines drafted titles when an optional local model is installed (`AppEnvironment.titleModels`).
     let titles: TitleRefinementService?
+    let summaryService: MeetingSummaryService?
+    let summaryStore: MeetingSummaryStore
     private let appActiveFlag = AppActiveFlag()
     private let memoryWarningFlag = MemoryWarningFlag()
     let imports: ImportStore
@@ -97,14 +99,42 @@ import ZirmetoWhistle
             })
         }
         self.titles = titles
+        @MainActor final class SummaryStoreRef { weak var value: MeetingSummaryStore? }
+        let summaryStoreRef = SummaryStoreRef()
+        let hardwareProbe = IOSLocalLLMHardwareProbe(storage: environment.storage, storageURL: environment.models)
+        let summaryLoader = environment.summaryBackendLoader ?? { _ in
+            throw SummaryBackendProviderError.runtimeUnavailable
+        }
+        let summaryService: MeetingSummaryService? = library.noteStore.map { notes in
+            MeetingSummaryService(
+                notes: notes,
+                hardware: { await hardwareProbe.probe() },
+                loadBackend: summaryLoader,
+                isSuspended: {
+                    recordingFlag.isActive || pressure.suspendReason(preempted: false) != nil
+                },
+                clock: environment.clock,
+                onStateChange: { noteID, state in
+                    Task { @MainActor in
+                        summaryStoreRef.value?.updateState(state, for: noteID)
+                    }
+                }
+            )
+        }
+        self.summaryService = summaryService
+        let summaryStore = MeetingSummaryStore(service: summaryService)
+        summaryStoreRef.value = summaryStore
+        self.summaryStore = summaryStore
         // Audio work waits until every optional model is out of memory.
         let beginAudioWork: @Sendable () async -> Void = {
             await semanticSearch?.beginPreemption()
             await titles?.beginPreemption()
+            await summaryService?.beginPreemption()
         }
         let endAudioWork: @Sendable () async -> Void = {
             await semanticSearch?.endPreemption()
             await titles?.endPreemption()
+            await summaryService?.endPreemption()
         }
         let precomputer: (any RecordingPrecomputing)? = library.noteStore.map { notes in
             let checkpoints = CheckpointFiles(notes: notes)
@@ -167,7 +197,10 @@ import ZirmetoWhistle
         recording.controller.observe { state in
             guard recordingFlag.isActive != state.inProgress else { return }
             recordingFlag.set(state.inProgress)
-            Task { await titles?.conditionsChanged() }
+            Task {
+                await titles?.conditionsChanged()
+                await summaryService?.conditionsChanged()
+            }
         }
         voiceEnrollment = VoiceEnrollmentAdapter(makeCapture: { AVCaptureAdapter() }, analyzer: environment.analyzer,
             settings: settings, playback: playback, recording: recording,
@@ -205,7 +238,10 @@ import ZirmetoWhistle
                                                name: ProcessInfo.thermalStateDidChangeNotification) { [precomputer, semanticSearch] in
             precomputer?.wake()
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
-            Task { await titles?.conditionsChanged() }
+            Task {
+                await titles?.conditionsChanged()
+                await summaryService?.conditionsChanged()
+            }
         }
         powerStateObserver = NotificationObserver(center: .default,
                                                   name: Notification.Name.NSProcessInfoPowerStateDidChange) { [precomputer] in
@@ -215,7 +251,10 @@ import ZirmetoWhistle
                                                      name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch] in
             warningFlag.set(true)
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
-            Task { await titles?.conditionsChanged() }
+            Task {
+                await titles?.conditionsChanged()
+                await summaryService?.conditionsChanged()
+            }
         }
         noteScreens = Self.noteScreens(library: library, voices: voices, processing: processing, playback: playback,
                                        recording: recording, exports: exports, trash: trash, router: router, errors: errors,
@@ -239,6 +278,20 @@ import ZirmetoWhistle
                 await semanticSearch.endPreemption()
             }
         }
+        if let localLLMModels = environment.localLLMModels {
+            localLLMModels.onModelReady = { [titles] in
+                await titles?.conditionsChanged()
+            }
+            localLLMModels.onBeforeRemove = { [titles, summaryService] in
+                await titles?.beginPreemption()
+                await summaryService?.beginPreemption()
+            }
+            localLLMModels.onAfterRemove = { [titles, summaryService] _ in
+                await titles?.endPreemption()
+                await summaryService?.endPreemption()
+            }
+        }
+        processing.summaries = summaryStore
         if let speechModels = environment.speechModels {
             if speechModels.parakeetCapable {
                 processing.parakeetDownload = ModelDownloadAdapter(settings: settings, processing: processing,
@@ -342,6 +395,7 @@ import ZirmetoWhistle
                                          analyzer: environment.analyzer, notices: notices, drafts: drafts)
         processing.speechModels = environment.speechModels
         processing.semanticSearchModels = environment.semanticSearchModels
+        processing.localLLMModels = environment.localLLMModels
         return processing
     }
 
@@ -433,7 +487,10 @@ import ZirmetoWhistle
                 }
             }
         }
-        Task { [titles] in await titles?.conditionsChanged() }
+        Task { [titles, summaryService] in
+            await titles?.conditionsChanged()
+            await summaryService?.conditionsChanged()
+        }
         libraryScreen.clockChanged()
         return Task { [noticeCenter, processing, platform = environment.platform] in
             await noticeCenter.refresh()
@@ -445,7 +502,10 @@ import ZirmetoWhistle
     func enterBackground() {
         appActiveFlag.set(false)
         if let precomputer { Task { await precomputer.preempt() } }
-        Task { [titles] in await titles?.conditionsChanged() }
+        Task { [titles, summaryService] in
+            await titles?.conditionsChanged()
+            await summaryService?.conditionsChanged()
+        }
         if let semanticSearch {
             let activeFlag = appActiveFlag
             Task {
@@ -473,6 +533,26 @@ import ZirmetoWhistle
                 await semanticModels.settleVerification()
             }
         }
+        if let localLLMModels = environment.localLLMModels {
+            startup.register(.load) {
+                localLLMModels.refresh()
+                await localLLMModels.settleVerification()
+            }
+        }
+        if let localLLMModels = environment.localLLMModels {
+            localLLMModels.onModelReady = { [titles] in
+                await titles?.conditionsChanged()
+            }
+            localLLMModels.onBeforeRemove = { [titles, summaryService] in
+                await titles?.beginPreemption()
+                await summaryService?.beginPreemption()
+            }
+            localLLMModels.onAfterRemove = { [titles, summaryService] _ in
+                await titles?.endPreemption()
+                await summaryService?.endPreemption()
+            }
+        }
+        processing.summaries = summaryStore
         if let speechModels = environment.speechModels {
             startup.register(.load) {
                 await speechModels.verifyBundledSpeech()

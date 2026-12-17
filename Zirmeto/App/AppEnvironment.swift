@@ -2,6 +2,7 @@ import SwiftUI
 import ZirmetoCohere
 import ZirmetoEngine
 import ZirmetoInference
+import ZirmetoLlama
 import ZirmetoWhistle
 import ZirmetoSherpa
 import ZirmetoNotebook
@@ -49,8 +50,10 @@ import ZirmetoEngineTesting
     var models = ModelCatalog.defaultRoot
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
-    /// The local models that may refine titles. None yet: no title or summary model has a published pin (cassini-ux
-    /// `contract/MODELS.md`) and the app links no runtime for one, so every title stays the draft made without a model.
+    var localLLMModels: LocalLLMModelStore?
+    /// Backend loader for on-device meeting summarization (live uses `LlamaLocalLLMBackend`; tests may inject a fake).
+    var summaryBackendLoader: MeetingSummaryService.BackendLoader?
+    /// The local models that may refine titles (`qwen3.5-0.8b-q4_k_m` via `ZirmetoLlama` when installed and eligible).
     var titleModels: @Sendable () async -> [TitleRefinementModel] = { [] }
     var downloadTranscriber: (any Transcribing)?
     /// Apple's on-device model for titles: only the live app has it, so no test's titles depend on the machine it runs on.
@@ -191,6 +194,30 @@ import ZirmetoEngineTesting
         )
         let semanticSearchModels = SemanticSearchModelStore(root: modelRoot, installer: semanticInstall)
         semanticStoreRef.value = semanticSearchModels
+        @MainActor final class LocalLLMStoreRef { weak var value: LocalLLMModelStore? }
+        let localLLMStoreRef = LocalLLMStoreRef()
+        let directFetcher = DirectPinnedModelFetcher(
+            fetcher: ArtifactFetcher(transport: URLSessionTransport(userAgent: PinnedModels.userAgent), storage: storage),
+            decoder: ZstdDecompressor()
+        )
+        let localLLMInstall = LocalLLMModelInstall(
+            model: ModelCatalog.titleRefinement,
+            root: modelRoot,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline },
+            onChange: { state in
+                Task { @MainActor in
+                    localLLMStoreRef.value?.updateInstallState(state)
+                }
+            }
+        )
+        let localLLMModels = LocalLLMModelStore(
+            model: ModelCatalog.titleRefinement,
+            root: modelRoot,
+            installer: localLLMInstall
+        )
+        localLLMStoreRef.value = localLLMModels
         let first = speechTranscriber(models: models, defaults: defaults, platform: platform)
         let apple = appleSpeechCandidate(platform: platform)
         let legacy = legacySpeechTranscriber(first: first, apple: apple)
@@ -215,6 +242,59 @@ import ZirmetoEngineTesting
             background: UIKitBackgroundRunner(platform: platform), notifier: UNNotifier(), platform: platform)
         value.speechModels = speechModels
         value.semanticSearchModels = semanticSearchModels
+        value.localLLMModels = localLLMModels
+        value.titleModels = {
+            guard LlamaRuntime.isAvailable else { return [] }
+            let descriptor = ModelCatalog.titleRefinement
+            guard descriptor.ready(in: modelRoot),
+                  ModelVerifier.shared.isChecked(descriptor, in: modelRoot) else { return [] }
+            let availableMemory = TranscriptionJob.availableMemory()
+            // Require at least ~1.2 GiB headroom for qwen3.5-0.8b-q4_k_m weights + q8_0 KV cache + runtime.
+            let fits = availableMemory == nil || (availableMemory ?? 0) >= 1_200_000_000
+            let modelPath = descriptor.path(in: modelRoot, ModelCatalog.titleRefinementFilename)
+            let modelName = descriptor.pin
+            return [
+                TitleRefinementModel(
+                    id: descriptor.id,
+                    path: .titleOnly,
+                    additionalBytes: descriptor.artifactBytes,
+                    consented: true,
+                    installed: true,
+                    pinned: true,
+                    fits: fits,
+                    contextSize: 4096,
+                    load: {
+                        try LlamaLocalLLMBackend(config: LlamaConfig(
+                            modelPath: modelPath,
+                            modelName: modelName,
+                            ctxSize: 4096,
+                            kvCache: "q8_0",
+                            flashAttn: true
+                        ))
+                    }
+                )
+            ]
+        }
+        value.summaryBackendLoader = { selection in
+            guard LlamaRuntime.isAvailable else {
+                throw SummaryBackendProviderError.runtimeUnavailable
+            }
+            guard let modelId = selection.recommendedModelId,
+                  let runtimeConfig = selection.runtimeConfig else {
+                throw SummaryBackendProviderError.insufficientRam
+            }
+            let filename = "\(modelId).gguf"
+            let candidate = modelRoot.appendingPathComponent(filename)
+            guard FileManager.default.fileExists(atPath: candidate.path) else {
+                throw SummaryBackendProviderError.modelNotInstalled
+            }
+            let backend = try LlamaLocalLLMBackend(config: LlamaConfig(
+                modelPath: candidate.path,
+                modelName: modelId,
+                runtimeConfig: runtimeConfig
+            ))
+            return ResolvedSummaryBackend(backend: backend, modelId: modelId)
+        }
         value.downloadTranscriber = first.recognizer == .parakeet ? first : speech
         value.appleTitleModel = .system
         if laboratory {

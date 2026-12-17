@@ -71,14 +71,19 @@ Elena will share the Monday soak-test metrics in the release channel before gree
 
         #expect(pin["repository"] == "https://github.com/codemyriad/cassini-ux")
         #expect(pin["path"] == "contract/local-llm-tiers.json")
-        #expect(pin["commit"] == "60778129f138a148c622dc8569ca57b2a0ff8f00")
+        #expect(pin["commit"] == "0580ba50c494d456fe08fef958b29d1804621017")
         #expect(pin["commit"]?.count == 40)
         let digest = SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
         #expect(pin["sha256"] == digest)
 
         let catalog = LocalLLMTierCatalog.bundled
         #expect(catalog.schemaVersion == "cassini-local-llm-tiers-v1")
-        #expect(catalog.tiers.map(\.id) == ["near-luna", "balanced", "low-ram"])
+        #expect(catalog.tiers.map(\.id) == ["quality", "balanced", "low-ram"])
+        #expect(catalog.titleOnlyModel?.id == "qwen3.5-0.8b-q4_k_m")
+        #expect(catalog.titleOnlyModel?.compressedBytes == 519_806_807)
+        #expect(catalog.titleOnlyModel?.decodedBytes == 532_517_120)
+        #expect(catalog.titleOnlyModel?.compressedSha256 == "9f4064917fca2efcf8741db875a9c0ff0920264200dbd8dbd27e3ff63df79a28")
+        #expect(catalog.titleOnlyModel?.sourceSha256 == "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517")
     }
 
     // MARK: - 3-Tier Hardware-Adaptive Selector (Desktop & Mobile)
@@ -92,14 +97,14 @@ Elena will share the Monday soak-test metrics in the release channel before gree
             freeDiskGiB: 25.0
         )
         let sel = LocalLLMTierSelector.select(hardware: hw)
-        #expect(sel.tierId == "near-luna")
+        #expect(sel.tierId == "quality")
         #expect(sel.rank == 3)
-        #expect(sel.recommendedModelId == "gemma-4-26b-a4b-it-thinking")
+        #expect(sel.recommendedModelId == "gemma-4-26b-a4b-it-thinking-ud-iq2_m")
         #expect(sel.runtimeConfig?.kvCache == "q8_0")
         #expect(sel.runtimeConfig?.flashAttn == true)
-        #expect(sel.runtimeConfig?.thinkingBudget == 1024)
+        #expect(sel.runtimeConfig?.thinkingBudget == 1536)
         #expect(sel.runtimeConfig?.temperature == 0.0)
-        #expect(sel.runtimeConfig?.effectiveMaxTokens(baseMaxTokens: 1600) == 2624)
+        #expect(sel.runtimeConfig?.effectiveMaxTokens(baseMaxTokens: 1600) == 3136)
         #expect(sel.runtimeConfig?.chatTemplateKwargs == ["enable_thinking": true])
 
         let flags = sel.runtimeConfig?.llamaFlags ?? []
@@ -110,7 +115,7 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         #expect(flags.contains("on"))
         #expect(flags.contains("--reasoning"))
         #expect(flags.contains("--reasoning-budget"))
-        #expect(flags.contains("1024"))
+        #expect(flags.contains("1536"))
         #expect(flags.contains("--reasoning-format"))
         #expect(flags.contains("deepseek"))
     }
@@ -124,16 +129,16 @@ Elena will share the Monday soak-test metrics in the release channel before gree
             vramGiB: nil,
             freeDiskGiB: 10.0
         )
-        let selQ8 = LocalLLMTierSelector.select(hardware: midLaptop)
-        #expect(selQ8.tierId == "balanced")
-        #expect(selQ8.recommendedModelId == "gemma-4-e4b-it-q4_k_m-q8_0")
-        #expect(selQ8.runtimeConfig?.kvCache == "q8_0")
-        #expect(selQ8.runtimeConfig?.thinkingBudget == 0)
-        #expect(selQ8.runtimeConfig?.chatTemplateKwargs == ["enable_thinking": false])
-        #expect(selQ8.runtimeConfig?.llamaFlags.contains("--reasoning") == true)
-        #expect(selQ8.runtimeConfig?.llamaFlags.contains("off") == true)
+        let selQ4 = LocalLLMTierSelector.select(hardware: midLaptop)
+        #expect(selQ4.tierId == "balanced")
+        #expect(selQ4.recommendedModelId == "gemma-4-e4b-it-q4_k_m")
+        #expect(selQ4.runtimeConfig?.kvCache == "q4_0")
+        #expect(selQ4.runtimeConfig?.thinkingBudget == 1024)
+        #expect(selQ4.runtimeConfig?.chatTemplateKwargs == ["enable_thinking": true])
+        #expect(selQ4.runtimeConfig?.llamaFlags.contains("--reasoning") == true)
+        #expect(selQ4.runtimeConfig?.llamaFlags.contains("on") == true)
 
-        // Laptop with 11.0 GiB free RAM -> Tier 2 promoted to f16 KV
+        // Laptop with 11.0 GiB free RAM -> Tier 2 keeps q4_0 KV (no current model promotes)
         let highLaptop = LocalLLMHardwareProfile(
             platform: .desktop,
             totalRamGiB: 16.0,
@@ -141,14 +146,13 @@ Elena will share the Monday soak-test metrics in the release channel before gree
             vramGiB: nil,
             freeDiskGiB: 10.0
         )
-        let selF16 = LocalLLMTierSelector.select(hardware: highLaptop)
-        #expect(selF16.tierId == "balanced")
-        #expect(selF16.recommendedModelId == "gemma-4-e4b-it-q4_k_m-f16")
-        #expect(selF16.runtimeConfig?.kvCache == "f16")
-        #expect(selF16.runtimeConfig?.llamaFlags.contains("-ctk") == false)
-        #expect(selF16.runtimeConfig?.llamaFlags.contains("-fa") == true)
+        let selHigh = LocalLLMTierSelector.select(hardware: highLaptop)
+        #expect(selHigh.tierId == "balanced")
+        #expect(selHigh.recommendedModelId == "gemma-4-e4b-it-q4_k_m")
+        #expect(selHigh.runtimeConfig?.kvCache == "q4_0")
+        #expect(selHigh.runtimeConfig?.llamaFlags.contains("-fa") == true)
 
-        // 8 GB GPU (7.5 GiB free VRAM) with plentiful host RAM (12 GiB) -> GPU-backed stays q8_0!
+        // 8 GB GPU (7.5 GiB free VRAM) with plentiful host RAM (12 GiB) -> GPU-backed stays q4_0!
         let gpu8GB = LocalLLMHardwareProfile(
             platform: .desktop,
             totalRamGiB: 32.0,
@@ -158,8 +162,8 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         )
         let selGPU = LocalLLMTierSelector.select(hardware: gpu8GB)
         #expect(selGPU.tierId == "balanced")
-        #expect(selGPU.recommendedModelId == "gemma-4-e4b-it-q4_k_m-q8_0")
-        #expect(selGPU.runtimeConfig?.kvCache == "q8_0")
+        #expect(selGPU.recommendedModelId == "gemma-4-e4b-it-q4_k_m")
+        #expect(selGPU.runtimeConfig?.kvCache == "q4_0")
     }
 
     @Test func lowRamAndLowDiskSafelyDowngradeOrDisable() {
@@ -173,7 +177,7 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         )
         let sel1 = LocalLLMTierSelector.select(hardware: lowRam)
         #expect(sel1.tierId == "low-ram")
-        #expect(sel1.recommendedModelId == "gemma-4-e2b-it-iq4_xs-q8_0")
+        #expect(sel1.recommendedModelId == "gemma-4-e2b-it-iq4_xs")
         #expect(sel1.runtimeConfig?.kvCache == "q8_0")
 
         // Workstation RAM (16 GiB) but low disk (8 GiB < 12 GiB) -> downgrades to Tier 2
@@ -225,7 +229,7 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         )
         let selPhone = LocalLLMTierSelector.select(hardware: iphone)
         #expect(selPhone.tierId == "low-ram")
-        #expect(selPhone.recommendedModelId == "gemma-4-e2b-it-iq4_xs-q8_0")
+        #expect(selPhone.recommendedModelId == "gemma-4-e2b-it-iq4_xs")
         #expect(selPhone.runtimeConfig?.kvCache == "q8_0")
 
         // Even a hypothetical 16 GB iPhone stays capped at Tier 1 with q8_0 KV
@@ -272,10 +276,10 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         )
         let selIPad = LocalLLMTierSelector.select(hardware: ipad16GB)
         #expect(selIPad.tierId == "balanced")
-        #expect(selIPad.recommendedModelId == "gemma-4-e4b-it-q4_k_m-q8_0")
-        #expect(selIPad.runtimeConfig?.kvCache == "q8_0")
+        #expect(selIPad.recommendedModelId == "gemma-4-e4b-it-q4_k_m")
+        #expect(selIPad.runtimeConfig?.kvCache == "q4_0")
 
-        // iPad Pro with 16 GB RAM and 15 GiB Jetsam headroom -> capped below Tier 3 (stays Tier 2, f16 KV)
+        // iPad Pro with 16 GB RAM and 15 GiB Jetsam headroom -> capped below Tier 3 (stays Tier 2, q4_0 KV)
         let ipadMax = LocalLLMHardwareProfile(
             platform: .iPad,
             totalRamGiB: 16.0,
@@ -285,8 +289,8 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         )
         let selIPadMax = LocalLLMTierSelector.select(hardware: ipadMax)
         #expect(selIPadMax.tierId == "balanced")
-        #expect(selIPadMax.recommendedModelId == "gemma-4-e4b-it-q4_k_m-f16")
-        #expect(selIPadMax.runtimeConfig?.kvCache == "f16")
+        #expect(selIPadMax.recommendedModelId == "gemma-4-e4b-it-q4_k_m")
+        #expect(selIPadMax.runtimeConfig?.kvCache == "q4_0")
 
         // iPad Pro with 16 GB RAM but low Jetsam headroom (5.0 GiB < 7.3 GiB peak RSS) -> downgrades to Tier 1
         let ipadTight = LocalLLMHardwareProfile(

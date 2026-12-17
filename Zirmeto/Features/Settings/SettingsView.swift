@@ -93,6 +93,7 @@ private struct SettingsForm: View {
     @State private var pendingCohereRemoval = false
     @State private var isRemovingCohere = false
     @State private var pendingSemanticRemoval = false
+    @State private var pendingLocalLLMRemoval = false
     let model: SettingsModel
     let page: SettingsPage?
     @Environment(SettingsStore.self) private var settings
@@ -169,6 +170,20 @@ private struct SettingsForm: View {
         } message: {
             Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
                 of: "{size}", with: SizeCopy.text(ModelCatalog.semanticSearchInstalledBytes, locale: locale)))
+        }
+        .alert(
+            SettingsPhase2Copy.confirmRemoveModelTitle.replacingOccurrences(of: "{model}", with: SummaryCopy.modelName),
+            isPresented: $pendingLocalLLMRemoval
+        ) {
+            Button(SettingsPhase2Copy.cancel, role: .cancel) { pendingLocalLLMRemoval = false }
+            Button(SettingsPhase2Copy.confirmRemoveModelPrimary, role: .destructive) {
+                pendingLocalLLMRemoval = false
+                guard let localLLM = ports.localLLMModels else { return }
+                Task { _ = await localLLM.remove() }
+            }
+        } message: {
+            Text(SettingsPhase2Copy.confirmRemoveModelBody.replacingOccurrences(
+                of: "{size}", with: SizeCopy.text(ModelCatalog.titleRefinementInstalledBytes, locale: locale)))
         }
         // Pushing a detail page also disappears this form. Only leaving the Backup route cancels its work.
         .onDisappear { cancelExportIfClosed() }
@@ -365,6 +380,11 @@ private struct SettingsForm: View {
                 if let semantic = ports.semanticSearchModels {
                     SemanticSearchModelRowView(store: semantic) {
                         pendingSemanticRemoval = true
+                    }
+                }
+                if let localLLM = ports.localLLMModels {
+                    LocalLLMModelRowView(store: localLLM) {
+                        pendingLocalLLMRemoval = true
                     }
                 }
             }

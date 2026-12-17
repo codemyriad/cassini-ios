@@ -19,6 +19,7 @@ struct NoteReadingScroll: View {
     var headerTitleVisible = true
     var titleVisibilityChanged: ((Bool) -> Void)? = nil
     @Environment(PlaybackStore.self) private var playback
+    @Environment(ProcessingStore.self) private var processing
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var geometry = FollowGeometry()
     @State private var scrollPosition = ScrollPosition()
@@ -51,6 +52,15 @@ struct NoteReadingScroll: View {
                     }
                     if mode.hasPlayer, !note.bookmarks.isEmpty {
                         BookmarksSection(note: note, transcript: headerTranscript, isExpanded: $model.showBookmarks, model: model)
+                    }
+                    if mode == .reading, !transcript.isEmpty, let summaries = processing.summaries {
+                        MeetingSummarySection(
+                            note: note,
+                            state: summaries.state(for: note.id),
+                            isDownloadingModel: processing.localLLMModels?.isDownloading == true,
+                            summarize: { summaries.summarize(noteID: note.id) },
+                            cancel: { summaries.cancel(noteID: note.id) }
+                        )
                     }
                     if mode.showsDraft, let draft = model.shownDraft, !draft.words.isEmpty {
                         DraftSection(draft: draft, transcript: cache.draft(draft), model: model)

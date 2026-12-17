@@ -283,10 +283,28 @@ public enum ModelCatalog {
         semanticSearchArtifacts
     )
 
+    /// Optional text-only Stage 2 title refinement GGUF (`qwen3.5-0.8b-q4_k_m`, D-1530 / `contract/MODELS.md`).
+    /// Standalone opt-in download; excluded from bulk `consented` installs. Never requires a manifest version or
+    /// Cloudflare Worker deployment ID — pinned strictly by immutable URL, byte lengths and compressed/decoded SHA-256.
+    public static let titleRefinementDistID = "qwen3.5-0.8b-q4_k_m"
+    public static let titleRefinementFilename = "qwen3.5-0.8b-q4_k_m.gguf"
+    public static let titleRefinementSourceSha256 = "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517"
+    public static let titleRefinementCompressedSha256 = "9f4064917fca2efcf8741db875a9c0ff0920264200dbd8dbd27e3ff63df79a28"
+    public static let titleRefinementModel = dist(
+        titleRefinementFilename, 532_517_120,
+        titleRefinementSourceSha256,
+        519_806_807, titleRefinementCompressedSha256
+    )
+    public static let titleRefinement = ModelDescriptor(
+        titleRefinementDistID,
+        titleRefinementSourceSha256,
+        [titleRefinementModel]
+    )
+
     /// The models one consented download installs, in install order. The detector is fetched separately.
     public static let consented: [ModelDescriptor] = [parakeet, diarization, voiceprint]
 
-    /// Every model of the catalog.
+    /// Every manifest-backed model of the catalog (`titleRefinement` is installed directly by immutable URL pin).
     public static let all: [ModelDescriptor] = [parakeet, cohereNano, vad, diarization, voiceprint, semanticSearch]
 
     /// The hosts a model download may reach (`RedirectPolicy`): the model host alone. An entry `*.example.com` would
@@ -324,6 +342,8 @@ public enum ModelCatalog {
     public static let voiceprintBytes = voiceprint.downloadBytes
     public static let semanticSearchBytes = semanticSearch.downloadBytes
     public static let semanticSearchInstalledBytes = semanticSearch.artifactBytes
+    public static let titleRefinementBytes = titleRefinement.downloadBytes
+    public static let titleRefinementInstalledBytes = titleRefinement.artifactBytes
     public static let totalBytes = parakeetBytes + speakerBytes + voiceprintBytes
 
     /// Whole MiB, rounded to tens from 100 MiB up, as Android writes `models_size`.
