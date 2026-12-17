@@ -91,7 +91,7 @@ public final class RecordingController {
     @ObservationIgnored public var isAppActive = true {
         didSet {
             if !isAppActive {
-                if let precompute = parts.precompute { Task { await precompute.preempt() } }
+                parts.precompute?.suspend()
             } else if let active = state.activeRecording, active.pause == nil, let url = captureURL,
                       parts.settings.transcriptionMode.allowsPrecomputeDuringRecording {
                 parts.precompute?.start(noteID: active.noteID, captureURL: url)
@@ -168,7 +168,7 @@ public final class RecordingController {
     public func pause() {
         guard var active = state.activeRecording else { return }
         parts.capture.pause()
-        if let precompute = parts.precompute { Task { await precompute.preempt() } }
+        parts.precompute?.suspend()
         active.pause = .user
         active.elapsed = parts.capture.elapsed
         setState(.active(active))

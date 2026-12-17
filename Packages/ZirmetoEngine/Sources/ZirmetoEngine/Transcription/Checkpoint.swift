@@ -13,10 +13,13 @@ public protocol CheckpointStoring: Sendable {
     /// Where a streaming job keeps the note's voice clips (`work/clips.pcm`), beside the checkpoint that counts them;
     /// nil keeps them in memory.
     func clipsURL(for noteID: UUID) -> URL?
+    /// Optional raw closed-span results alongside the note's checkpoint.
+    func cohereCacheURL(for noteID: UUID) -> URL?
 }
 
 extension CheckpointStoring {
     public func clipsURL(for noteID: UUID) -> URL? { nil }
+    public func cohereCacheURL(for noteID: UUID) -> URL? { nil }
 }
 
 /// A checkpoint could not be written because the volume is (nearly) full: the job fails with `SPACE`, not `SAVE`.
@@ -71,6 +74,10 @@ public struct CheckpointFiles: CheckpointStoring {
     }
 
     public func clipsURL(for noteID: UUID) -> URL? { directory(for: noteID).appendingPathComponent(Self.clipsFilename) }
+
+    public func cohereCacheURL(for noteID: UUID) -> URL? {
+        directory(for: noteID).appendingPathComponent(CohereDiskRawCache.filename)
+    }
 
     public func load(_ noteID: UUID) throws -> CheckpointState? {
         let folder = directory(for: noteID)

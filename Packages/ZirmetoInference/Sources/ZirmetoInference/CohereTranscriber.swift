@@ -159,19 +159,15 @@ public enum CohereFinalPipeline {
             let upper = max(lower, min(span.endSample, track.pcmCount))
             guard upper > lower else { return [] }
             let pcm = try track.readSlice(lower..<upper)
-            let key = CohereRawCacheKey(
-                modelIdentity: modelIdentity,
-                pcmSha256: CohereFinal.pcmSHA256(pcm),
-                sampleCount: pcm.count
-            )
+            let key = CohereRawCacheKey(modelIdentity: modelIdentity, pcm: pcm)
             let raw: CohereRecognizedWords
-            if let cached = rawCache?.get(key) {
+            if let cached = rawCache?.get(key), CohereRawCache.isValid(cached, key: key) {
                 raw = cached
                 cacheHits += 1
             } else {
                 raw = try decode(pcm)
                 decoderCalls += 1
-                rawCache?.set(raw, for: key)
+                if !raw.partial { rawCache?.set(raw, for: key) }
             }
             let placed = CohereFinal.placeWords(
                 raw: raw,
@@ -301,8 +297,8 @@ public struct CohereTranscriber: Transcribing {
     /// Default persistent raw cache inside the note's `work/` directory (cleaned up automatically when
     /// `TranscriptionJob` finishes or discards `work/`).
     public static func defaultRawCache(forAudioURL audioURL: URL) -> any CohereRawCaching {
-        let workDir = audioURL.deletingLastPathComponent().appendingPathComponent("work", isDirectory: true)
-        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.jsonl"))
+        let workDir = audioURL.deletingLastPathComponent().appendingPathComponent(CheckpointFiles.directoryName, isDirectory: true)
+        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent(CohereDiskRawCache.filename))
     }
 
     /// Model + runtime identity pinned by weight SHA-256 and alignment patch revision (never just display name)
@@ -369,6 +365,26 @@ public struct CohereTranscriber: Transcribing {
     }
 
     public var recognizer: SpeechRecognizer { .cohereNano }
+
+    // Recording never installs or verifies a new weight. A selection that is still being checked can wait for Stop.
+    var recordingAssetsReady: Bool {
+        models.speechReady && models.detectorReady && models.verifier.isChecked(ModelCatalog.cohereNano, in: models.root)
+    }
+
+    func recordingSession(url: URL, rate: Int, cancel: CancelFlag) throws -> CohereRecordingSession {
+        guard recordingAssetsReady, let vad = try models.checked(cancel: cancel) else { throw JobFailure.model }
+        try cancel.check()
+        return try CohereRecordingSession(
+            rate: rate, probability: vadFactory(vad), cache: rawCacheFactory(url),
+            modelIdentity: Self.modelIdentity,
+            makeDecoder: {
+                guard recordingAssetsReady else { throw JobFailure.model }
+                let files = CohereFiles(root: models.root)
+                guard files.present() else { throw JobFailure.model }
+                return try runtime.makeDecoder(CohereConfig(files, physicalCores: physicalCores(), language: nil, preferMetal: preferMetal))
+            }
+        )
+    }
 
     public func segmentation() async -> String? {
         "cohere-final:\(CohereFinalProfile.default.rawValue);fir97-hpf100-silero6.3-gate"

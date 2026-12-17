@@ -137,13 +137,19 @@ import ZirmetoWhistle
                     case .whistle:
                         guard let speechModels else { return .none }
                         return .whistle(.init(acceptance: { speechModels.whistleCapability }))
-                    case .cohereNano, .appleSpeech:
+                    case .cohereNano:
+                        guard speechModels?.cohereCapable == true,
+                              let selected = try? transcriber.forJob(recognizer: SpeechRecognizer.cohereNano.rawValue),
+                              let cohere = selected as? CohereTranscriber else { return .none }
+                        return .cohere(cohere)
+                    case .appleSpeech:
                         return .none
                     }
                 },
-                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive }),
+                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive }, isMemoryWarningActive: { warningFlag.isActive }),
                 onLiveWords: { noteID, words in
                     Task { @MainActor in
+                        guard liveTranscript.noteID == noteID else { return }
                         liveTranscript.update(noteID: noteID, words: words)
                     }
                 },
@@ -212,8 +218,9 @@ import ZirmetoWhistle
             precomputer?.wake()
         }
         memoryWarningObserver = NotificationObserver(center: .default,
-                                                     name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch] in
+                                                     name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch, precomputer] in
             warningFlag.set(true)
+            precomputer?.wake()
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
             Task { await titles?.conditionsChanged() }
         }

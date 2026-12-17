@@ -61,14 +61,20 @@ public protocol RecordingPrecomputing: Sendable {
     func start(noteID: UUID, captureURL: URL)
     /// Stops and drains the follower for `noteID`, releasing `NativeBudget` before returning.
     func stop(noteID: UUID) async
+    /// Cancel this generation synchronously before a rapid resume can start another one. Capture never waits.
+    func suspend()
     /// Immediately preempts any active follower (pause, interruption, backgrounding, manual transcribe, trash).
     func preempt() async
     /// True when a precompute checkpoint exists on disk for `noteID` (so Stop preserves `capture.caf` for resume).
     func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool
+    /// Drop any raw results when Stop won't hand the original audio to a job.
+    func discardPrecomputedSpans(for noteID: UUID)
     /// Signals a paused follower to re-evaluate resource/thermal pressure immediately.
     func wake()
 }
 
 public extension RecordingPrecomputing {
+    func suspend() { Task { await preempt() } }
     func wake() {}
+    func discardPrecomputedSpans(for noteID: UUID) {}
 }

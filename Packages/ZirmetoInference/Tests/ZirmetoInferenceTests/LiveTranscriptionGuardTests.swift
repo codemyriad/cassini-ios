@@ -94,6 +94,162 @@ import Testing
         withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
     }
 
+    @Test func cohereGrowingCAFPausesForMemoryWarningAndResumesWithoutRepeatingWords() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let checkpoint = CheckpointFiles(noteDirectory: { _ in root })
+        let budget = NativeBudget()
+        let warning = Mutex(false), calls = Mutex(0), acquired = Mutex(0), released = Mutex(0)
+        let first = EventGate(), paused = EventGate(), complete = EventGate()
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
+            calls.withLock { $0 += 1 }
+        })
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: checkpoint, budget: budget, mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false },
+                            isMemoryWarningActive: { warning.withLock { $0 } }),
+            pollInterval: .seconds(60),
+            onLiveWords: { note, words in
+                #expect(note == id)
+                if words.count == 5 { first.signal() }
+                if words.count == 20 { complete.signal() }
+            },
+            onPressureStateChanged: { _, reason in if reason == .lowMemoryHeadroom { paused.signal() } },
+            onBeginAudioWork: { acquired.withLock { $0 += 1 } },
+            onEndAudioWork: { released.withLock { $0 += 1 } }
+        )
+        pre.start(noteID: id, captureURL: url)
+        await first.wait()
+        warning.withLock { $0 = true }
+        pre.wake()
+        await paused.wait()
+        #expect(!budget.isHeld)
+        #expect(calls.withLock { $0 } == 1)
+        try Self.appendCAF(to: url, extraPCM: Self.make48kPCM16LE(seconds: 3, startSecond: 3))
+        warning.withLock { $0 = false }
+        pre.wake()
+        await complete.wait()
+        await pre.preempt()
+        pre.wake()
+        #expect(!budget.isHeld)
+        #expect(calls.withLock { $0 } == 4)
+        #expect(acquired.withLock { $0 } == 2)
+        #expect(released.withLock { $0 } == 2)
+        #expect(pre.hasPrecomputeCheckpoint(for: id))
+        pre.discardPrecomputedSpans(for: id)
+        #expect(!pre.hasPrecomputeCheckpoint(for: id))
+    }
+
+    @Test func cohereLiveImmediateResumeDuringDecodeRejectsOldGeneration() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let budget = NativeBudget(), entered = EventGate(), finish = DispatchSemaphore(value: 0)
+        let resumed = EventGate(), published = Mutex(0), calls = Mutex(0)
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
+            if calls.withLock({ $0 += 1; return $0 }) == 1 {
+                entered.signal()
+                finish.wait()
+            }
+        })
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
+            onLiveWords: { _, _ in published.withLock { $0 += 1 }; resumed.signal() }
+        )
+        pre.start(noteID: id, captureURL: url)
+        await entered.wait()
+        pre.suspend()
+        pre.start(noteID: id, captureURL: url)
+        finish.signal()
+        await resumed.wait()
+        await pre.stop(noteID: id)
+        #expect(calls.withLock { $0 } == 2)
+        #expect(published.withLock { $0 } == 1)
+        #expect(!budget.isHeld)
+    }
+
+    @Test func cohereCancelDuringNativeCallLeavesWriterFreeAndRejectsLateWords() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let budget = NativeBudget(), entered = EventGate(), finish = DispatchSemaphore(value: 0)
+        let published = Mutex(0)
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
+            entered.signal()
+            finish.wait()
+        })
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
+            onLiveWords: { _, _ in published.withLock { $0 += 1 } }
+        )
+        let running = Task { await pre.runOnce(noteID: id, captureURL: url) }
+        await entered.wait()
+        do {
+            defer { running.cancel(); finish.signal() }
+            try Self.appendCAF(to: url, extraPCM: Self.make48kPCM16LE(seconds: 2, startSecond: 3))
+            #expect(try LiveCAFReader.inspect(url: url).totalFrames == 5 * 48_000)
+        }
+        await running.value
+        #expect(!budget.isHeld)
+        #expect(published.withLock { $0 } == 0)
+        #expect(!pre.hasPrecomputeCheckpoint(for: id))
+    }
+
+    @Test func cohereGuardsBeforeLoadingAndAgainBeforeEachDecode() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let loads = Mutex(0), calls = Mutex(0), available = Mutex(CohereMemory.beforeLoadBytes)
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onLoad: {
+            loads.withLock { $0 += 1 }
+            available.withLock { $0 = CohereMemory.beforeWindowBytes - 1 }
+        }, onDecode: { _ in calls.withLock { $0 += 1 } })
+        let unverified = try HeadStartPrecomputeTests.recordingCohere(root: root.appendingPathComponent("unverified"),
+            verified: false, onLoad: { loads.withLock { $0 += 1 } })
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        let normal = PrecomputePressure(thermalState: { .nominal }, availableMemory: { available.withLock { $0 } },
+                                        isLowPowerModeEnabled: { false }, physicalMemory: { 4 << 30 })
+        let budget = NativeBudget()
+        func run(_ mode: TranscriptionMode = .transcribeWhileRecording, _ pressure: PrecomputePressure,
+                 adapter: CohereTranscriber? = nil) async {
+            let pre = CAFPrefixPrecomputer(checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+                                            mode: { mode }, engine: { .cohere(adapter ?? transcriber) }, pressure: pressure)
+            await pre.runOnce(noteID: id, captureURL: url)
+        }
+        await run(.afterStop, normal)
+        await run(.recordOnly, normal)
+        await run(.transcribeWhileRecording, normal, adapter: unverified)
+        for change in 0..<7 {
+            var pressure = normal
+            switch change {
+            case 0: pressure.isAppActive = { false }
+            case 1: pressure.isLowPowerModeEnabled = { true }
+            case 2: pressure.thermalState = { .serious }
+            case 3: pressure.physicalMemory = { SpeechCapability.cohereMinimumPhysicalMemory - 1 }
+            case 4: pressure.availableMemory = { CohereMemory.beforeLoadBytes - 1 }
+            case 5: pressure.hasForegroundSavedJob = { true }
+            default: pressure.isMemoryWarningActive = { true }
+            }
+            await run(.transcribeWhileRecording, pressure)
+        }
+        try #require(budget.tryAcquire())
+        await run(.transcribeWhileRecording, normal)
+        budget.release()
+        #expect(loads.withLock { $0 } == 0)
+        await run(.transcribeWhileRecording, normal)
+        #expect(loads.withLock { $0 } == 1)
+        #expect(calls.withLock { $0 } == 0)
+        #expect(!budget.isHeld)
+    }
+
     private static func deterministicWhistleBackend(
         onPrepare: (@Sendable () -> Void)? = nil,
         onTranscribe: (@Sendable () -> Void)? = nil

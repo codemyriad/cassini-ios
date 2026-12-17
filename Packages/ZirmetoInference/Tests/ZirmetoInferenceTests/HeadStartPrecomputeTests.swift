@@ -67,7 +67,7 @@ import Testing
         withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
     }
 
-    private static func installSparseModel(_ model: ModelDescriptor, in root: URL) throws {
+    static func installSparseModel(_ model: ModelDescriptor, in root: URL) throws {
         let dir = model.directory(in: root)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for artifact in model.artifacts {
@@ -78,6 +78,116 @@ import Testing
             try handle.close()
         }
         try Data("notices".utf8).write(to: dir.appendingPathComponent(ModelDescriptor.noticeFile))
+    }
+
+    // MARK: - Cohere on a growing CAF
+
+    static func recordingCohere(root: URL, verified: Bool = true,
+                                onLoad: @escaping @Sendable () -> Void = {},
+                                onDecode: @escaping @Sendable ([Float]) throws -> Void = { _ in }) throws -> CohereTranscriber {
+        let verifier = ModelVerifier { _, _, _ in String(repeating: "0", count: 64) }
+        for model in [ModelCatalog.cohereNano, ModelCatalog.vad] {
+            try installSparseModel(model, in: root)
+            if verified { verifier.markVerified(model, in: root) }
+        }
+        let runtime = CohereSpeechRuntime(makeDecoder: { config in
+            onLoad()
+            return CohereTranscriberTests.FakeCohereDecoder(config: config) { slice in
+                try onDecode(slice)
+                let greeting = slice.contains { $0 > 0.038 } ? "Buonasera" : "Buongiorno"
+                let words = [greeting, "a", "tutti", "oggi", "parliamo."]
+                return CohereRecognizedWords(text: words.joined(separator: " "), words: words.enumerated().map {
+                    let start = Int64($0.offset) * 100 + 50
+                    return CohereRawWord(text: $0.element, startMs: start, endMs: start + 80)
+                })
+            }
+        }, makeDetector: { _ in CohereTranscriberTests.FakeDetector() })
+        return CohereTranscriber(models: .init(root: root, verifier: verifier), runtime: runtime,
+                                 vadFactory: { _ in { $0.contains(where: { abs($0) > 0.01 }) ? 0.95 : 0.01 } },
+                                 availableMemory: { 2 << 30 }, physicalCores: { 4 })
+    }
+
+    private func cohereLane(prefix: Data?, final: Data) async throws -> (note: Note, live: [DraftWord], calls: [String]) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try NoteStore(root: root.appendingPathComponent("notes"))
+        var note = Note(title: "Cohere", audioFilename: "capture.caf")
+        note.duration = Double(final.count) / 96_000
+        try await store.save(note)
+        let url = store.audioURL(for: note)
+        let files = CheckpointFiles(notes: store)
+        let budget = NativeBudget()
+        let calls = Mutex<[String]>([])
+        let live = Mutex<[DraftWord]>([])
+        let transcriber = try Self.recordingCohere(root: root, onDecode: { pcm in
+            calls.withLock { $0.append(CohereFinal.pcmSHA256(pcm)) }
+        })
+        if let prefix {
+            try Self.writeCAF(to: url, pcm: prefix, finalized: false)
+            let follower = CAFPrefixPrecomputer(
+                checkpoints: files, budget: budget, mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+                pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
+                onLiveWords: { _, words in live.withLock { $0 = words } }
+            )
+            await follower.runOnce(noteID: note.id, captureURL: url)
+            #expect(follower.hasPrecomputeCheckpoint(for: note.id))
+            #expect(try files.load(note.id) == nil)
+            #expect(!budget.isHeld)
+            #expect(calls.withLock { $0.count } == 4)
+            // A pause/resume on the same writer cannot flush or re-decode the last open phrase.
+            await follower.runOnce(noteID: note.id, captureURL: url)
+            #expect(calls.withLock { $0.count } == 4)
+        }
+        calls.withLock { $0.removeAll() }
+        try Self.writeCAF(to: url, pcm: final, finalized: true)
+        let analyzer = DeterministicSpeakerAnalyzer(engines: DeterministicSpeakerEngines(), turns: [
+            SpeakerTurn(speakerID: "one", start: 0, end: 1.5),
+            SpeakerTurn(speakerID: "two", start: 1.5, end: 6)
+        ])
+        let runner = TranscriptionJob(
+            notes: store, transcriber: transcriber, analyzer: analyzer, checkpoints: files,
+            provenance: ProvenanceFiles(notes: store), host: TestJobHost(store: store, identifySpeakers: true) { _ in },
+            clock: SystemClock(), budget: budget, availableMemory: { 2 << 30 }
+        )
+        let job = Job(noteID: note.id, seq: 1, kind: .transcribe, state: .running, language: "", enqueuedAt: Date(),
+                      recognizer: SpeechRecognizer.cohereNano.rawValue)
+        let outcome = await runner.run(job, stop: StopSignal()) { _ in }
+        #expect(outcome == .done)
+        #expect(!FileManager.default.fileExists(atPath: files.directory(for: note.id).path))
+        return (try #require(await store.note(note.id)), live.withLock { $0 }, calls.withLock { $0 })
+    }
+
+    @Test func cohereReplaysClosedSpansOnStopAndChecksRepairedAudioByContent() async throws {
+        let original = Self.make48kPCM16LE(seconds: 6)
+        let changedFirst = Self.make48kPCM16LE(seconds: 7).suffix(96_000)
+        let repaired = Data(changedFirst) + original[96_000..<(3 * 96_000)]
+        for final in [original, repaired] {
+            let cold = try await cohereLane(prefix: nil, final: final)
+            let warm = try await cohereLane(prefix: original, final: final)
+            #expect(warm.live.count == 20)
+            #expect(warm.live.allSatisfy { $0.speaker.isEmpty })
+            #expect(warm.calls.count < cold.calls.count)
+            if final == original {
+                #expect(cold.calls.count == 6)
+                #expect(warm.calls == Array(cold.calls.suffix(2)))
+            } else {
+                #expect(warm.calls.first == cold.calls.first)
+                #expect(warm.note.transcript.flatMap(\.draftWords).first?.text == "Buonasera")
+            }
+            func normalized(_ note: Note) -> [DraftWord] {
+                note.transcript.flatMap(\.draftWords).map {
+                    var word = $0
+                    word.speaker = String($0.speaker.split(separator: "_").last ?? "")
+                    return word
+                }
+            }
+            #expect(normalized(warm.note) == normalized(cold.note))
+            #expect(Set(normalized(warm.note).map(\.speaker)) == ["one", "two"])
+            #expect(warm.note.language == cold.note.language)
+            #expect(warm.note.language == "it")
+            #expect(warm.note.recordingDetails?.writingDown?.recognitionProfile == CohereFinalProfile.default.rawValue)
+            #expect(warm.note.recordingDetails?.writingDown?.recognitionProfile == cold.note.recordingDetails?.writingDown?.recognitionProfile)
+        }
     }
 
     // MARK: - 1. LiveCAFReader + AVAudioConverter matches FileReader bit-for-bit
@@ -1041,6 +1151,7 @@ private struct DeterministicSpeakerEngines: SpeakerEngines {
 
 private struct DeterministicSpeakerAnalyzer: SpeakerAnalyzing {
     let engines: any SpeakerEngines
+    var turns: [SpeakerTurn] = []
     var modelInstallBytes: Int64 { 0 }
     func modelStatus() async -> ModelPartStatus { .ready }
     func refreshModelStatus() async -> ModelPartStatus { .ready }
@@ -1048,7 +1159,7 @@ private struct DeterministicSpeakerAnalyzer: SpeakerAnalyzing {
     func installModels(progress: @escaping @Sendable (InstallProgress) -> Void) async throws {}
     func analyze(url: URL, words: [Word], allowDownload: Bool,
                  progress: @escaping @Sendable (SpeakerAnalysisEvent) -> Void) async throws -> SpeakerAnalysis {
-        SpeakerAnalysis(turns: [], prints: [])
+        SpeakerAnalysis(turns: turns, prints: [])
     }
     func streamingEngines() async -> (any SpeakerEngines)? { engines }
 }
@@ -1079,6 +1190,9 @@ private struct TestJobHost: TranscriptionJobHost {
         _ = try await store.mutate(noteID) { note in
             if let transcript = analysis.transcript {
                 note.transcript = transcript
+            } else if !analysis.turns.isEmpty {
+                let assigned = SpeakerAttribution.assign(note.transcript, turns: analysis.turns)
+                note.transcript = analysis.normalizeQuotes ? CohereFinal.normalizeQuotes(assigned) : assigned
             }
         }
     }

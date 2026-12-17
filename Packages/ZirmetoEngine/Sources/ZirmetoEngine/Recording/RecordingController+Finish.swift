@@ -45,6 +45,9 @@ extension RecordingController {
             if tooLong { note.failure = .long }
         }
         let sealed = (try? await parts.notes.update(id, seal)) ?? nil
+        if sealed == nil || after != .transcribe {
+            parts.precompute?.discardPrecomputedSpans(for: id)
+        }
         if sealed == nil {
             // Stays live on disk until the next launch's recovery; on screen it is a plain note now.
             await parts.notes.showUnsaved(id) { seal(&$0); $0.status = .audioOnly }
@@ -87,9 +90,14 @@ extension RecordingController {
             setFinalizing(id, false)
             parts.handoff.audioReady(id)
             // Cancelled while compressing ("Waiting to transcribe" shows Cancel): the user's choice stands.
-            guard transcribe, await parts.notes.note(id)?.status == .queued else { return }
+            guard transcribe else { return }
+            guard await parts.notes.note(id)?.status == .queued else {
+                parts.precompute?.discardPrecomputedSpans(for: id)
+                return
+            }
             let queued = readable ? await parts.handoff.handOff(id) : false
             if !queued {
+                parts.precompute?.discardPrecomputedSpans(for: id)
                 _ = try? await parts.notes.update(id) { if $0.status == .queued { $0.status = .audioOnly } }
             }
         }
