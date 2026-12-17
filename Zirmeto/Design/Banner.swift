@@ -7,6 +7,8 @@ import ZirmetoNotebook
 /// appears.
 struct Banner: View {
     let spec: BannerSpec
+    var infoSurface: Color = .surface
+    var primaryAction = true
     var onAction: (BannerAction) -> Void = { _ in }
     var onDismiss: (() -> Void)?
 
@@ -41,7 +43,7 @@ struct Banner: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: Radius.control)
             ZStack {
-                shape.fill(tone == .info ? Color.surface : tone.background)
+                shape.fill(tone == .info ? infoSurface : tone.background)
                 if tone == .plain || tone == .info { shape.strokeBorder(Color.line) }
             }
         }
@@ -63,7 +65,7 @@ struct Banner: View {
     @ViewBuilder private var actionButtons: some View {
         ForEach(Array(spec.actions.enumerated()), id: \.element) { index, action in
             Button(BannerCopy.action(action)) { onAction(action) }
-                .buttonStyle(BannerButtonStyle(filled: index == 0))
+                .buttonStyle(BannerButtonStyle(filled: primaryAction && index == 0))
                 .disabled(spec.disabledActions.contains(action))
                 .accessibilityIdentifier("bannerAction.\(action.rawValue)")
         }
@@ -96,9 +98,11 @@ struct BannerList: View {
 
     var body: some View {
         if !specs.isEmpty {
+            let primary = specs.first { !$0.actions.isEmpty }?.id
             VStack(spacing: Spacing.row) {
                 ForEach(specs) { spec in
-                    Banner(spec: spec, onAction: { onAction(spec, $0) }, onDismiss: { onDismiss(spec) })
+                    Banner(spec: spec, primaryAction: spec.id == primary,
+                           onAction: { onAction(spec, $0) }, onDismiss: { onDismiss(spec) })
                 }
             }
         }

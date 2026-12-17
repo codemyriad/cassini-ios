@@ -305,7 +305,7 @@ private struct DownloadRow: View {
     let cancel: () -> Void
 
     var body: some View {
-        Banner(spec: Notices.downloading(download)) { action in
+        Banner(spec: Notices.downloading(download), infoSurface: .field) { action in
             if action == .cancel { cancel() }
         }
     }
