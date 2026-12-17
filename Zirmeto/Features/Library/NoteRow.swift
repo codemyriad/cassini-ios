@@ -73,7 +73,8 @@ struct NoteRow: View {
             if selecting, !row.isRecording {
                 Image(systemName: isTicked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
-                    .foregroundStyle(isTicked ? Color.accentInk : Color.muted)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(isTicked ? Color.onAccent : Color.muted, Color.accentStrong)
                     .padding(.top, 1)
                     .passive()
             }
@@ -249,7 +250,7 @@ struct PhoneStatusBadgeView: View {
 
 }
 
-/// Highlighted text as SwiftUI draws it: each match in weight 600 on an accent tint, so it does not rely on colour.
+/// Highlighted text as SwiftUI draws it: each match in weight 600 on the highlight wash, so it does not rely on colour.
 enum HighlightedText {
     /// `font` is the text's own, so a match keeps its size.
     static func attributed(_ highlighted: Highlighted, font: Font) -> AttributedString {

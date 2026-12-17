@@ -29,6 +29,7 @@ struct DocumentInfoSheet: View {
                         row(Self.duration, TimeText.clock(facts.duration))
                         row(Self.contents, "\(Self.versions(facts.versions)) · \(NoteCopy.speakerCount(facts.speakers))")
                     }
+                    .sheetRows()
                     Section(Self.selectedVersion) {
                         if let language = facts.language {
                             row(Self.language, locale.localizedString(forIdentifier: language) ?? language)
@@ -47,12 +48,14 @@ struct DocumentInfoSheet: View {
                         if let vendor = facts.vendor { row(Self.madeBy, vendor) }
                         if let error = facts.readError { row(Self.readError, error) }
                     }
+                    .sheetRows()
                 }
             }
-            .paperListBackground()
+            .sheetListBackground()
             .navigationTitle(NoteCopy.documentInfo).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(NoteCopy.close) { dismiss() } } }
         }
+        .sheetEdge()
         .task {
             guard let note = library.note(noteID) else { return }
             facts = await Self.read(note, provenance: library.noteStore.map { ProvenanceFiles(notes: $0) },

@@ -88,7 +88,7 @@ struct PlaybackBar: View {
             }
             .accessibilityLabel(Text("Back 10 seconds", tableName: "Playback"))
             Button { playback.togglePlayback() } label: {
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 20)).foregroundStyle(Color.paper)
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.system(size: 20)).foregroundStyle(Color.onAccent)
                     .frame(width: 52, height: 52).background(Color.ink, in: Circle())
             }
             .accessibilityLabel(isPlaying ? Text("Pause", tableName: "Playback") : Text("Play", tableName: "Playback"))

@@ -38,14 +38,29 @@ class BrandGenerationTests(unittest.TestCase):
             self.assertEqual((ROOT / path).read_bytes(), generated, path)
         brand.check_literals(ROOT)
 
-    def test_all_53_roles_and_decided_card_rest_are_generated(self):
+    def test_all_54_roles_and_decided_card_rest_are_generated(self):
         output = brand.render(self.root)[brand.OUTPUT].decode()
         sheet = json.loads((self.root / brand.TOKEN).read_text())
-        self.assertEqual(len(sheet['tokens']), 53)
+        self.assertEqual(len(sheet['tokens']), 54)
         for name in ('sidebar', 'sidebar-mac', 'field', 'field-line'):
             self.assertIn('case ' + brand.role_name(name) + ' = "' + name + '"', output)
-        self.assertIn('static let cardRest = Color(light: rgba(0xFAFAFBFF)', output)
+        self.assertIn('static let cardRest = Color(light: rgba(0xFBFAF8FF)', output)
         self.assertIn('static let recordingButtonWash = ZirmetoTokens.color(.ink, forcedDark: true).opacity(0.1)', output)
+
+    def test_neutral_roles_and_status_fixture_follow_the_brand_pin(self):
+        fixture = ROOT / "Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges"
+        pin = json.loads((fixture / "UPSTREAM.json").read_text())
+        self.assertEqual(pin["brandCommit"], json.loads((ROOT / brand.PIN).read_text())["commit"])
+        raw = (fixture / "brand/tokens.json").read_bytes()
+        self.assertEqual(raw, (ROOT / brand.TOKEN).read_bytes())
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), pin["sha256"]["brand/tokens.json"])
+        tokens = json.loads(raw)["tokens"]
+        for mode in ("light", "dark"):
+            for name in ("accent", "accent-strong", "accent-ink"):
+                self.assertEqual(tokens[name][mode], tokens["ink"][mode])
+            self.assertEqual(tokens["on-accent"][mode], tokens["ground"][mode])
+            self.assertEqual(tokens["highlight"][mode], tokens["line"][mode])
+            self.assertEqual([k for k, v in tokens.items() if v[mode] in ("#093351", "#83CDDF")], ["progress"])
 
     def test_derived_drift_and_provisional_marks_fail_closed(self):
         original = json.loads((ROOT / brand.TOKEN).read_text())

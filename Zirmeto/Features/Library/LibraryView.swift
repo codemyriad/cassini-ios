@@ -86,7 +86,7 @@ struct LibraryView: View {
             }
         }
         .trashUndoSnackbar()
-        .background(router.isSplit && !showsHero ? Color.canvasClear : Color.paper)
+        .background(router.isSplit && !showsHero ? Color.sidebar.opacity(0.35) : Color.paper)
         .overlay(alignment: .bottom) {
             if showsBackupNotice {
                 GeometryReader { geometry in
@@ -352,7 +352,7 @@ struct LibraryView: View {
     private func chipLabel(_ title: String, selected: Bool) -> some View {
         Text(title).font(.subheadline.weight(.medium)).fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 14).frame(minHeight: HitTarget.minimum)
-            .foregroundStyle(selected ? Color.paper : Color.muted)
+            .foregroundStyle(selected ? Color.onAccent : Color.muted)
             .background(selected ? Color.ink : Color.ink.opacity(0.1), in: Capsule())
     }
 
@@ -371,7 +371,7 @@ struct LibraryView: View {
             HStack(spacing: 5) { if let symbol { Image(systemName: symbol) }; Text(title) }
                 .font(.subheadline.weight(.medium)).fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 14).frame(minHeight: HitTarget.minimum)
-                .foregroundStyle(selected ? Color.paper : Color.muted)
+                .foregroundStyle(selected ? Color.onAccent : Color.muted)
                 .background(selected ? Color.ink : Color.ink.opacity(0.1), in: Capsule())
                 .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])

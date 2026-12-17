@@ -5,6 +5,8 @@ import ZirmetoNotebook
 /// Saved voices: stale notice, the people list (by notes, then speech, then name) with their options,
 /// Forget everyone, and the bottom privacy footnote. The open dialog is kept with the scene (`SavedVoicesScreen`).
 struct SavedVoicesView: View {
+    var inSheet = false
+    private var ground: Color { inSheet ? .sheetGround : .paper }
     @Environment(VoicesStore.self) private var voices
     @Environment(ErrorPresenter.self) private var errors
     @SceneStorage("savedVoices.dialog") private var dialogKey: String?
@@ -114,7 +116,7 @@ struct SavedVoicesView: View {
                         .font(.footnote)
                         .foregroundStyle(Color.muted)
                 }
-                .listRowBackground(Color.card)
+                .listRowBackground(inSheet ? Color.field : Color.card)
                 .listRowSeparatorTint(Color.line)
                 Section {
                     Button(SettingsPhase2Copy.forgetEveryone, role: .destructive) { send(.forgetEveryone) }
@@ -122,14 +124,14 @@ struct SavedVoicesView: View {
                         .disabled(readOnly)
                         .accessibilityIdentifier("forgetEveryone")
                 }
-                .listRowBackground(Color.card)
+                .listRowBackground(inSheet ? Color.field : Color.card)
                 .listRowSeparatorTint(Color.line)
             } else if voices.offersForgetAllData {
                 Section {
                     Button(SpeakersCopy.forgetAllData, role: .destructive) { forgettingAllData = true }
                         .foregroundStyle(Color.toneError)
                 } footer: { Text(SpeakersCopy.forgetAllDataBody).foregroundStyle(Color.muted) }
-                .listRowBackground(Color.card)
+                .listRowBackground(inSheet ? Color.field : Color.card)
                 .listRowSeparatorTint(Color.line)
             }
             Section {
@@ -139,7 +141,7 @@ struct SavedVoicesView: View {
             }
         }
         .accessibilityIdentifier("savedVoicesList")
-        .paperListBackground()
+        .scrollContentBackground(.hidden).background(ground)
         .readableListWidth()
     }
 
@@ -158,7 +160,7 @@ struct SavedVoicesView: View {
                     Button(Wave6Copy.voicesEnrollAddAction) {
                         startEnrollment()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
                     .controlSize(.large)
                     .buttonBorderShape(.capsule)
                     .tint(Color.accentStrong)
@@ -183,7 +185,7 @@ struct SavedVoicesView: View {
                 .padding(.bottom, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.paper.ignoresSafeArea())
+        .background(ground.ignoresSafeArea())
     }
 
     private var privacyFootnote: some View {

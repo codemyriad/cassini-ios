@@ -35,10 +35,10 @@ import ZirmetoNotebook
             let wash = ZirmetoTokens.color(.ink, forcedDark: true).opacity(0.1)
             #expect(ContrastTests.resolved(Color.recordingButtonWash, scheme) == ContrastTests.resolved(wash, scheme))
             #expect(ContrastTests.resolved(RecordingActivityColors.button, scheme) == ContrastTests.resolved(wash, scheme))
-            // L-08: the night ground is the canonical dark ground #0D1015 in both appearances.
+            // L-08: the night ground is the canonical dark ground #110C08 in both appearances.
             let ground = ContrastTests.resolved(Color.recordingBackground, scheme)
-            #expect(Int((ground.red * 255).rounded()) == 0x0D && Int((ground.green * 255).rounded()) == 0x10
-                && Int((ground.blue * 255).rounded()) == 0x15)
+            #expect(Int((ground.red * 255).rounded()) == 0x11 && Int((ground.green * 255).rounded()) == 0x0C
+                && Int((ground.blue * 255).rounded()) == 0x08)
             for (color, role) in pairs {
                 let actual = ContrastTests.resolved(color, scheme)
                 let expected = ContrastTests.resolved(ZirmetoTokens.color(role), .dark)
@@ -98,19 +98,20 @@ import ZirmetoNotebook
         let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: pinURL))
         #expect(pin.repository == "https://github.com/codemyriad/cassini-ux")
         #expect(pin.path == "brand/tokens.json")
-        #expect(pin.commit == "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7")
+        #expect(pin.commit == "ccae1d24579680fada07497f77f8017c1a8d01f0")
         #expect(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == pin.sha256)
         let markURL = try #require(bundle.url(forResource: "saturn-nav", withExtension: "svg"))
         let mark = try Data(contentsOf: markURL)
         #expect(SHA256.hash(data: mark).map { String(format: "%02x", $0) }.joined() == pin.files["brand/mark/saturn-nav.svg"])
         #expect(UIImage(named: "SaturnNav", in: bundle, compatibleWith: nil) != nil)
+        #expect(UIImage(named: "Pinecone", in: bundle, compatibleWith: nil)?.renderingMode == .alwaysTemplate)
         let sheet = try JSONDecoder().decode(Sheet.self, from: data)
         let active = sheet.tokens.filter { $0.value.status == "decided" }
-        #expect(active.count == 53 && active.count == sheet.tokens.count, "All 53 pinned roles are decided")
+        #expect(active.count == 54 && active.count == sheet.tokens.count, "All 54 pinned roles are decided")
         #expect(Set(ZirmetoTokens.Role.allCases.map(\.rawValue)) == Set(active.keys), "No missing or extra decided roles")
-        // These four desktop roles are generated/tested but unused by iOS/iPadOS, by name, never a wildcard.
-        let desktopUnused: Set<ZirmetoTokens.Role> = [.sidebar, .sidebarMac, .field, .fieldLine]
-        #expect(desktopUnused.count == 4 && desktopUnused.allSatisfy { active[$0.rawValue] != nil })
+        // These two desktop roles are generated/tested but unused by iOS/iPadOS, by name, never a wildcard.
+        let desktopUnused: Set<ZirmetoTokens.Role> = [.sidebarMac, .fieldLine]
+        #expect(desktopUnused.count == 2 && desktopUnused.allSatisfy { active[$0.rawValue] != nil })
         for role in ZirmetoTokens.Role.allCases {
             let value = try #require(active[role.rawValue])
             for (scheme, hex) in [(ColorScheme.light, value.light), (.dark, value.dark)] {

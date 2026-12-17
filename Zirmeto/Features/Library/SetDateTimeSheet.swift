@@ -46,8 +46,9 @@ struct SetDateTimeSheet: View {
                                     .accessibilityIdentifier("setDateTimeSavedHint")
                             }
                         }
+                        .sheetRows()
                     }
-                    .paperListBackground()
+                    .sheetListBackground()
                 }
             }
             .navigationTitle(dynamicTypeSize.isAccessibilitySize ? "" : Wave6Copy.meetingSetDateTimeTitle)
@@ -77,6 +78,7 @@ struct SetDateTimeSheet: View {
         .accessibilityIdentifier("setDateTimeSheet")
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .compactDragIndicator()
+        .sheetEdge()
         .onAppear {
             guard !initialized else { return }
             initialized = true
@@ -119,13 +121,13 @@ struct SetDateTimeSheet: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardShape.fill(Color.card))
-                .overlay(cardShape.strokeBorder(Color.lineSoft, lineWidth: 1))
+                .background(cardShape.fill(Color.field))
+                .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
-        .background(Color.paper.ignoresSafeArea())
+        .background(Color.sheetGround.ignoresSafeArea())
     }
 
     private func accessibilityPickerRow(_ label: String,

@@ -271,12 +271,13 @@ struct TranscribingDetailsSheet: View {
         }
         .accessibilityIdentifier("transcribingDetailsSheet")
         .compactDragIndicator()
+        .sheetEdge()
         .presentationDetents([.medium, .large])
         .presentationBackground(Color.raised)
     }
 }
 
-/// Thin or thick determinate progress track on `neutralTint` with `accent` fill.
+/// Thin or thick determinate progress track on `line` with `progress` fill.
 private struct TranscribingLinearTrack: View {
     let fraction: Double
     let height: CGFloat
@@ -285,9 +286,9 @@ private struct TranscribingLinearTrack: View {
         let clamped = min(max(fraction, 0), 1)
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.neutralTint)
+                Capsule().fill(Color.line)
                 if clamped > 0 {
-                    Capsule().fill(Color.accent)
+                    Capsule().fill(Color.progress)
                         .frame(width: max(height, proxy.size.width * clamped))
                 }
             }

@@ -41,8 +41,8 @@ struct Banner: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: Radius.control)
             ZStack {
-                shape.fill(tone.background)
-                if spec.kind.tone == .plain { shape.strokeBorder(Color.line) }
+                shape.fill(tone == .info ? Color.surface : tone.background)
+                if tone == .plain || tone == .info { shape.strokeBorder(Color.line) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -77,7 +77,7 @@ private struct BannerButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(filled ? Color.paper : Color.ink)
+            .foregroundStyle(filled ? Color.onAccent : Color.ink)
             .padding(.horizontal, 14).padding(.vertical, 7)
             .background {
                 if filled { Capsule().fill(Color.ink) } else { Capsule().fill(Color.ink.opacity(0.1)).overlay(Capsule().strokeBorder(Color.ink.opacity(0.35))) }

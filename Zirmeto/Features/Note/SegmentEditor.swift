@@ -32,11 +32,13 @@ struct SegmentEditor: View {
                         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Color.toneError)
                             .accessibilityIdentifier("passageProblem")
                     }
+                    .sheetRows()
                 }
                 Section(NoteCopy.editPassage(at: segment.start)) {
-                    TextEditor(text: $text).frame(minHeight: 180).accessibilityLabel(NoteCopy.passageText)
+                    TextEditor(text: $text).scrollContentBackground(.hidden).frame(minHeight: 180).accessibilityLabel(NoteCopy.passageText)
                         .accessibilityIdentifier("passageText")
                 }
+                .sheetRows()
                 Section {
                     Picker(NoteCopy.speaker, selection: $speaker) {
                         Text(NoteCopy.unassigned).tag("")
@@ -45,8 +47,9 @@ struct SegmentEditor: View {
                         }
                     }
                 } header: { Text(NoteCopy.speaker) } footer: { Text(NoteCopy.speakerFooter) }
+                .sheetRows()
             }
-            .paperListBackground()
+            .sheetListBackground()
             .disabled(locked)
             .navigationTitle(NoteCopy.editPassage).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -58,6 +61,7 @@ struct SegmentEditor: View {
                 }
             }
         }
+        .sheetEdge()
         .tint(.accent)
         .interactiveDismissDisabled(text != segment.text)
     }

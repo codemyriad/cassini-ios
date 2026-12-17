@@ -45,8 +45,9 @@ struct RenameSheet: View {
                         Text(blankMessage).foregroundStyle(Tone.error.color)
                     }
                 }
+                .sheetRows()
             }
-            .paperListBackground()
+            .sheetListBackground()
             .navigationTitle(navigationTitle).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(cancelLabel) { dismiss() } }
@@ -54,6 +55,7 @@ struct RenameSheet: View {
             }
         }
         .presentationDetents([.medium]).compactDragIndicator()
+        .sheetEdge()
         .onAppear {
             text = draft ?? original
             focused = true
