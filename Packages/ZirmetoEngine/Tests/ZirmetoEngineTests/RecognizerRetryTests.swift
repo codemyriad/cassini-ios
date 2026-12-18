@@ -5,6 +5,69 @@ import ZirmetoEngineTesting
 import ZirmetoNotebook
 
 @MainActor @Suite(.serialized) struct RecognizerRetryTests {
+    @Test func aFailedResetOfARunningJobKeepsItsProgressAndItsFrozenStyle() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue,
+                                 work: { _ in UndeletableDraft() })
+        defer { h.tearDown() }
+        try await h.start()
+        h.settings.chooseTranscriptStyle(.verbatim)
+        let id = try await h.note("Document")
+        #expect(await h.coordinator.transcribe(id) == .queued(changed: true))
+        let first = try await h.run(0)
+        h.settings.chooseTranscriptStyle(.clean)
+        #expect(await h.coordinator.startOver(id) == .refused(.queueUnavailable))
+        #expect(first.stopRequest == .cancel)
+        await h.coordinator.awaitIdle()
+        let prior = try #require(await h.job(id))
+        #expect(prior.state == .paused && prior.pauseReason == .user)
+        #expect(prior.doneMs == 200 && prior.effectiveTranscriptStyle == .verbatim)
+        #expect(try JobRepository(root: h.root).load() == [prior])
+        #expect(h.runner.runs.count == 1)
+    }
+
+    @Test func startOverKeepsTheKindButUsesFreshConsentAndStyle() async throws {
+        let cohere = SpeechRecognizer.cohereNano.rawValue
+        let h = try QueueHarness(recognizer: cohere)
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.queueHold = .system
+        h.settings.chooseTranscriptStyle(.clean)
+        h.settings.speechLanguage = "it-IT"
+        h.consented = false
+        for kind in [JobKind.transcribe, .transcribeAgain, .speakersOnly] {
+            let id = try await h.note("Document")
+            try await h.jobs.enqueue(id, kind: kind, language: "en-US", now: h.clock.now,
+                                     recognizer: "whistle", transcriptStyle: .verbatim)
+            try await h.jobs.transition(id, now: h.clock.now) { $0.state = .failed; $0.failure = .checkpointMismatch }
+            h.checkpoints.save(id, .saved(doneMs: 200, totalMs: 1000, words: 1), language: "en-US", recognizer: "whistle")
+            #expect(await h.coordinator.startOver(id) == .needsConsent)
+            let reset = try #require(await h.job(id))
+            #expect(reset.state == .needsConsent && reset.kind == kind)
+            #expect(reset.recognizer == cohere && reset.effectiveTranscriptStyle == .clean)
+            #expect(reset.language == (kind == .speakersOnly ? "" : "it-IT"))
+            #expect(reset.doneMs == 0 && reset.failure == nil && reset.needsWorkReset == nil)
+            #expect(!h.checkpoints.hasWork(id))
+        }
+    }
+
+    @Test func startOverCannotQueueAnUndeletableCheckpoint() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue,
+                                 work: { _ in UndeletableDraft() })
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.queueHold = .system
+        h.settings.chooseTranscriptStyle(.clean)
+        let id = try await h.note("Document")
+        try await h.jobs.enqueue(id, kind: .transcribeAgain, language: "en-US", now: h.clock.now,
+                                 recognizer: "whistle", transcriptStyle: .verbatim)
+        try await h.jobs.transition(id, now: h.clock.now) { $0.state = .paused; $0.pauseReason = .user }
+        let prior = try #require(await h.job(id))
+        #expect(await h.coordinator.startOver(id) == .refused(.queueUnavailable))
+        #expect(await h.job(id) == prior)
+        #expect(try JobRepository(root: h.root).load() == [prior])
+        #expect(try await h.jobs.claimNext(now: h.clock.now) == nil)
+    }
+
     @Test func aNewVersionCannotResumeACompletedCheckpointLeftAfterTheJobWasRemoved() async throws {
         let cohere = SpeechRecognizer.cohereNano
         let h = try QueueHarness(recognizer: cohere.rawValue, work: { NoteWorkFolders(notes: $0) })

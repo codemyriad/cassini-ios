@@ -56,9 +56,9 @@ public actor JobStore {
 
     /// Reserve a non-runnable replacement before removing an old draft. The previous job may
     /// already have been removed if cleanup failed after a successful transcription.
-    func stageNewVersion(_ noteID: UUID, language: String, now: Date, recognizer: String?,
-                         transcriptStyle: TranscriptStyle) throws -> Job {
-        var job = Job(noteID: noteID, seq: jobs[noteID]?.seq ?? nextSeq, kind: .transcribeAgain,
+    func stageReplacement(_ noteID: UUID, kind: JobKind, language: String, now: Date, recognizer: String?,
+                          transcriptStyle: TranscriptStyle) throws -> Job {
+        var job = Job(noteID: noteID, seq: jobs[noteID]?.seq ?? nextSeq, kind: kind,
                       state: .failed, failure: .save, language: language, enqueuedAt: now,
                       recognizer: recognizer, transcriptStyle: transcriptStyle)
         job.needsWorkReset = true

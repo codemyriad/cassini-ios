@@ -65,20 +65,16 @@ extension TranscriptionCoordinator {
         return spoken
     }
 
-    /// A user asking for another version makes a new request. An older failed job, pending download or
-    /// speakers-only request must never supply its model, consent, language, style or checkpoint to this one.
-    func requestNewVersion(_ noteID: UUID, selected: String?, style: TranscriptStyle, origin: StartOrigin) async -> TranscribeOutcome {
-        let language = settings.speechLanguage
+    /// Both Start over and a new version discard prior work. Check consent for the new request
+    /// and persist its identity before removing the old draft, including a paused job's checkpoint.
+    func requestReplacement(_ noteID: UUID, replacing previous: Job?, kind: JobKind, selected: String?,
+                            style: TranscriptStyle, origin: StartOrigin) async -> TranscribeOutcome {
+        let language = EnqueueRules.language(for: kind, speechLanguage: settings.speechLanguage) ?? ""
         let consent = parts.consentForRecognizer?(selected) ?? parts.consent
-        let previous = await parts.jobs.job(noteID)
-        switch previous?.state {
-        case .running, .queued, .paused: return .queued(changed: false)
-        case .failed, .needsConsent, nil: break
-        }
-        if let failure = await consent.unavailability(.transcribeAgain, language) {
+        if let failure = await consent.unavailability(kind, language) {
             return .refused(.speechUnavailable(failure))
         }
-        let allowed = await consent.allows(.transcribeAgain, language)
+        let allowed = await consent.allows(kind, language)
         let result: TranscribeOutcome = await lock.run {
             // The download check can yield while another request wins or the note moves to Trash.
             if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
@@ -94,7 +90,7 @@ extension TranscriptionCoordinator {
                 // Persist the replacement *before* removing a saved draft. A failed initial write
                 // leaves the old job, words and draft intact. If killed between these two writes,
                 // the new job is visibly failed, never runnable with the previous job's checkpoint.
-                guard let staged = await write({ try await $0.stageNewVersion(noteID, language: language,
+                guard let staged = await write({ try await $0.stageReplacement(noteID, kind: kind, language: language,
                     now: self.parts.clock.now, recognizer: selected, transcriptStyle: style) }) else {
                     return .refused(.queueUnavailable)
                 }
@@ -109,7 +105,7 @@ extension TranscriptionCoordinator {
                     return .refused(.queueUnavailable)
                 }
             }
-            guard await write({ try await $0.enqueue(noteID, kind: .transcribeAgain, language: language,
+            guard await write({ try await $0.enqueue(noteID, kind: kind, language: language,
                 now: self.parts.clock.now, waitingForConsent: !allowed, recognizer: selected, replacingRequest: true,
                 transcriptStyle: style) }) != nil else {
                 await mirror(noteID)
@@ -118,7 +114,7 @@ extension TranscriptionCoordinator {
             }
             if allowed, EnqueueRules.clears(settings.queueHold, origin: origin, resume: false) { setHold(nil) }
             trashed.remove(noteID)
-            await setFallbackFailure(noteID, nil)
+            if kind != .speakersOnly { await setFallbackFailure(noteID, nil) }
             await mirror(noteID, clearingFailure: true)
             await refresh()
             return allowed ? .queued(changed: true) : .needsConsent

@@ -191,10 +191,15 @@ public final class TranscriptionCoordinator {
         // found it without a job. Its first continuation still belongs to that capture.
         let capture = kind == .transcribe && (note.status == .queued || note.failure == .interrupted)
         let style = (capture ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
-        if intent == .newVersion {
-            return await requestNewVersion(noteID, selected: selectedRecognizer, style: style, origin: origin)
-        }
         let observed = await parts.jobs.job(noteID)
+        if intent == .newVersion {
+            switch observed?.state {
+            case .running, .queued, .paused: return .queued(changed: false)
+            case .failed, .needsConsent, nil: break
+            }
+            return await requestReplacement(noteID, replacing: observed, kind: kind,
+                                            selected: selectedRecognizer, style: style, origin: origin)
+        }
         let language = await language(for: noteID, kind: kind)
         let consent = await consent(for: noteID, selected: selectedRecognizer)
         if let failure = await consent.unavailability(kind, language ?? "") {
@@ -280,14 +285,32 @@ public final class TranscriptionCoordinator {
         }
     }
 
-    /// Start over: stops the job if it runs, discards its saved progress, then queues the note again with the kind it
-    /// had.
+    /// Stop the worker without deleting its checkpoint. The replacement transaction
+    /// owns deletion, so a failed reset cannot leave the new job using the old words.
     @discardableResult
     public func startOver(_ noteID: UUID, origin: StartOrigin = .screen) async -> TranscribeOutcome {
         await readiness.wait()
-        let kind = await parts.jobs.job(noteID)?.kind ?? .transcribe
-        await cancel(noteID, discard: true)
-        return await transcribe(noteID, kind: kind, origin: origin)
+        if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
+        guard await parts.jobs.isWritable else { return .refused(.queueUnavailable) }
+        let selected = parts.selectedRecognizer
+        let style = settings.newJobTranscriptStyle
+        let (initial, running): (Job?, Active?) = await lock.run {
+            let job = await parts.jobs.job(noteID)
+            guard let current = active, current.noteID == noteID, job?.state == .running else { return (job, nil) }
+            if current.cancel == nil { current.cancel = .keep }
+            return (job, current)
+        }
+        var previous = initial
+        if let running {
+            running.stop.stop(.cancel)
+            await running.finished.wait()
+            previous = await parts.jobs.job(noteID)
+            // A successful delivery or a later request won the race with Stop.
+            guard previous?.seq == initial?.seq else { return .queued(changed: false) }
+        }
+        guard previous?.state != .running else { return .queued(changed: false) }
+        return await requestReplacement(noteID, replacing: previous, kind: previous?.kind ?? .transcribe,
+                                        selected: selected, style: style, origin: origin)
     }
 
     /// Interrupts the job of the note and waits until its outcome is written. With `discard` its `work/` goes and the
