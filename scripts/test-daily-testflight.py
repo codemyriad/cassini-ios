@@ -135,6 +135,7 @@ class ReleaseTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.source = self.root/'control'
         self.source.mkdir()
+        self.project = "MARKETING_VERSION: '0.1.0'\n" * 2
         self.state = self.root/'state.json'
         self.config = dict(initial_release_head=PREVIOUS, output_root=str(self.root/'outputs'))
         self.apple = FakeApple()
@@ -183,7 +184,7 @@ class ReleaseTests(unittest.TestCase):
             checkout.mkdir()
             if (self.source/'release-notes.d').exists():
                 shutil.copytree(self.source/'release-notes.d', checkout/'release-notes.d')
-            (checkout/'project.yml').write_text("MARKETING_VERSION: '0.1.0'\nMARKETING_VERSION: '0.1.0'\n")
+            (checkout/'project.yml').write_text(self.project)
         return ''
 
     def fake_run(self, args, **kwargs):
@@ -191,7 +192,7 @@ class ReleaseTests(unittest.TestCase):
         if args[0].endswith('python3') or 'run-in-gui.py' in str(args):
             context = json.loads(Path(args[-1]).read_text())
             self.assertEqual(context['head'], HEAD)
-            self.assertEqual(json.loads(self.state.read_text())['reserved']['0.1.0'], int(context['build']))
+            self.assertEqual(json.loads(self.state.read_text())['reserved'][context['version']], int(context['build']))
             self.assertIn('lockf', args)
             self.assertIn('ZIRMETO_HEAVY_LOCK_HELD=1', args)
             if self.worker_failure:
@@ -203,7 +204,7 @@ class ReleaseTests(unittest.TestCase):
                                  plistlib.dumps(dict(CFBundleIdentifier='io.codemyriad.zirmeto')))
                 archive.writestr('Payload/Zirmeto.app/PlugIns/ZirmetoActivity.appex/Info.plist',
                                  plistlib.dumps(dict(CFBundleIdentifier='io.codemyriad.zirmeto.activity')))
-            daily.save(output/'artifact.json', dict(head=HEAD, version='0.1.0', build=context['build'],
+            daily.save(output/'artifact.json', dict(head=HEAD, version=context['version'], build=context['build'],
                 ipa=str(ipa), bytes=ipa.stat().st_size, sha256=hashlib.sha256(ipa.read_bytes()).hexdigest()))
         if '--validate-app' in args and self.red_after_validation:
             self.ci[0]['conclusion'] = 'failure'
@@ -215,7 +216,7 @@ class ReleaseTests(unittest.TestCase):
             self.apple.uploads.append(pending['build'])
             if self.upload_failure:
                 raise RuntimeError('connection ended after upload started')
-            self.apple.remote.append(build(pending['build']))
+            self.apple.remote.append(build(pending['build'], pending['version']))
             return subprocess.CompletedProcess(args, 0, self.upload_stdout, self.upload_stderr)
         if '--build-status' in args:
             self.assertIn('--wait', args)
@@ -258,6 +259,24 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.apple.finished), 1)
         self.publish()
         self.assertEqual(self.apple.uploads, ['12'])
+
+    def test_two_part_version_continues_the_existing_apple_build_sequence(self):
+        self.project = "        MARKETING_VERSION: '1.0'\n" * 2
+        self.apple.remote.extend([build(1, '1.0'), build(74, '0.1.0'), build(3, '1.0.0')])
+        self.publish()
+        state = json.loads(self.state.read_text())
+        self.assertEqual((state['version'], state['build'], state['reserved']), ('1.0', '2', {'1.0': 2}))
+        self.publish()
+        self.assertEqual(self.apple.uploads, ['2'])
+
+    def test_missing_invalid_or_different_extension_version_fails_before_reservation(self):
+        for extension in ['', "MARKETING_VERSION: '1.0'", "MARKETING_VERSION: '1.0.x'",
+                          "MARKETING_VERSION: '1.0.0.0'", "MARKETING_VERSION: '1.1.0'"]:
+            with self.subTest(extension=extension), self.assertRaisesRegex(RuntimeError, 'marketing version'):
+                self.project = "MARKETING_VERSION: '1.0.0'\n" + extension
+                self.publish()
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.apple.uploads, [])
 
     def test_publish_ignores_pr_ci_but_cannot_upload_when_real_main_is_red(self):
         self.ci = [main_run(event='pull_request'), main_run(conclusion='failure')]
