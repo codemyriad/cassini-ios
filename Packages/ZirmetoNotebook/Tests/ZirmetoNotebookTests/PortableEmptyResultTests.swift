@@ -67,15 +67,26 @@ struct PortableEmptyResultTests {
         return source
     }
 
-    @Test func aNewEmptyResultCompletesOnlyItsOwnVersion() throws {
+    @Test(arguments: ["failed", "queued", "running"])
+    func aNewEmptyResultCompletesOnlyItsOwnVersion(previousStatus: String) throws {
         let dir = try PortableFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let library = try JSON.parseObject("""
+        var library = try JSON.parseObject("""
             {"schema":1,"sessionId":"461cd52d-abe7-4e16-b90d-523992da283e","origin":"Recording",
              "revision":7,"namePrefix":"2026-11-23--14.36-","meeting":{"version":1,"title":"Earlier",
              "titleSource":"user","speakers":[],"transcript":{"status":"failed","reference":null,"extra":42},
              "etaMinutes":null,"error":null,"quoteOverride":null,"received":null}}
             """)
+        var previous = try library.object("meeting")
+        var state = try previous.object("transcript")
+        state["status"] = .string(previousStatus)
+        previous["transcript"] = .object(state)
+        if previousStatus == "failed" {
+            previous["error"] = .object(try JSON.parseObject(#"{"id":"transcribe-failed","action":"Try again"}"#))
+        } else {
+            previous["etaMinutes"] = .number("3")
+        }
+        library["meeting"] = .object(previous)
         let source = try original(.object(library), in: dir)
         let before = try Data(contentsOf: source)
         let resultURL = dir.appendingPathComponent("result.opus")
@@ -89,6 +100,8 @@ struct PortableEmptyResultTests {
         var transcript = try meeting.object("transcript")
         transcript["status"] = .string("done")
         meeting["transcript"] = .object(transcript)
+        meeting["error"] = .null
+        meeting["etaMinutes"] = .null
         expected["meeting"] = .object(meeting)
         #expect(x["codemyriad.io"] == .object(expected))
         #expect(try Data(contentsOf: source) == before)

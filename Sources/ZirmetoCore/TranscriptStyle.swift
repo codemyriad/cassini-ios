@@ -121,6 +121,8 @@ package enum TranscriptStyleIndex {
            let status = transcript["status"]?.string, ["none", "queued", "running", "failed", "damaged"].contains(status) {
             transcript["status"] = .string("done")
             meeting["transcript"] = .object(transcript)
+            meeting["error"] = .null
+            meeting["etaMinutes"] = .null
             domain["meeting"] = .object(meeting)
             x[library] = .object(domain)
         }
