@@ -72,6 +72,17 @@ import Testing
         }
     }
 
+    @Test func quotingKeepsPlainUTF8AndEscapesEachSpecialByte() throws {
+        let plain = "e\u{301}/東京😀\u{7f}\u{80}\u{2028}\u{2029}"
+        #expect(JSON.string(plain).serialized().utf8.elementsEqual("\"\(plain)\"".utf8))
+        for byte in Array(0...31) + [0x22, 0x5c] {
+            let value = plain + String(Unicode.Scalar(byte)!)
+            let encoded = JSON.string(value).serialized()
+            let decoded = try JSON.parseObject(#"{"v":\#(encoded)}"#).string("v")
+            #expect(decoded.utf8.elementsEqual(value.utf8))
+        }
+    }
+
     /** "é" precomposed and decomposed are canonically equivalent but different bytes: different keys to the format. */
     @Test func keysAndStringsCompareByTheirBytes() throws {
         let object = try JSON.parseObject("{\"\u{E9}\":1,\"e\u{301}\":2}")
