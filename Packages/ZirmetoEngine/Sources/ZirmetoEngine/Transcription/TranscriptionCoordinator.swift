@@ -190,7 +190,7 @@ public final class TranscriptionCoordinator {
         // Stop may have persisted the recording just before launch reconciliation
         // found it without a job. Its first continuation still belongs to that capture.
         let capture = kind == .transcribe && (note.status == .queued || note.failure == .interrupted)
-        let style = (capture ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
+        let style = (capture ? note.captureTranscriptStyle : nil) ?? settings.transcriptStyle
         let observed = await parts.jobs.job(noteID)
         if intent == .newVersion {
             switch observed?.state {
@@ -293,7 +293,7 @@ public final class TranscriptionCoordinator {
         if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
         guard await parts.jobs.isWritable else { return .refused(.queueUnavailable) }
         let selected = parts.selectedRecognizer
-        let style = settings.newJobTranscriptStyle
+        let style = settings.transcriptStyle
         let (initial, running): (Job?, Active?) = await lock.run {
             let job = await parts.jobs.job(noteID)
             guard let current = active, current.noteID == noteID, job?.state == .running else { return (job, nil) }

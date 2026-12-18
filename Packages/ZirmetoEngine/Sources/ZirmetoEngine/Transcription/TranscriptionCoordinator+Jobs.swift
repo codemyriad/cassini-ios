@@ -135,7 +135,7 @@ extension TranscriptionCoordinator {
 
     func enqueue(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
         await enqueue(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
-                      style: settings.newJobTranscriptStyle)
+                      style: settings.transcriptStyle)
     }
     func enqueue(_ noteID: UUID, kind: JobKind, language: String?, selected: String?,
                  style: TranscriptStyle) async -> TranscribeOutcome {
@@ -156,7 +156,7 @@ extension TranscriptionCoordinator {
 
     func needConsent(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
         await needConsent(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
-                          style: settings.newJobTranscriptStyle)
+                          style: settings.transcriptStyle)
     }
     func needConsent(_ noteID: UUID, kind: JobKind, language: String?, selected: String?,
                      style: TranscriptStyle) async -> TranscribeOutcome {

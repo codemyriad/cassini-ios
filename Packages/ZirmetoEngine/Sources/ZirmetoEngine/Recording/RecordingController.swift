@@ -237,7 +237,7 @@ public final class RecordingController {
             note.titleSource = .meetingWindow
             note.meetingTime = .unknown
             note.status = .recording; note.audio = .live; note.origin = .recorded
-            captureStyle = parts.settings.newJobTranscriptStyle
+            captureStyle = parts.settings.transcriptStyle
             note.captureTranscriptStyle = captureStyle
             try await parts.notes.create(note)
             created = note.id

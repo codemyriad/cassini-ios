@@ -16,11 +16,11 @@ import ZirmetoNotebook
         defer { cleanUp() }
         let settings = store()
         settings.prepareTranscriptStyleUpgrade(hadCohere: false)
-        #expect(settings.newJobTranscriptStyle == .clean)
+        #expect(settings.transcriptStyle == .clean)
         let next = store()
         next.prepareTranscriptStyleUpgrade(hadCohere: true)
         #expect(!next.transcriptStyleUpgradePending)
-        #expect(next.newJobTranscriptStyle == .clean)
+        #expect(next.transcriptStyle == .clean)
     }
 
     @Test func upgradeSurvivesInterruptionsAndHonoursEitherExplicitChoice() {
@@ -28,19 +28,35 @@ import ZirmetoNotebook
         let previous = store()
         previous.prepareTranscriptStyleUpgrade(hadCohere: true)
         #expect(previous.transcriptStyleUpgradePending)
-        #expect(previous.newJobTranscriptStyle == .verbatim)
+        #expect(previous.transcriptStyle == .verbatim)
         let relaunched = store()
+        #expect(relaunched.transcriptStyle == .verbatim)
         relaunched.prepareTranscriptStyleUpgrade(hadCohere: false)
         #expect(relaunched.transcriptStyleUpgradePending)
         relaunched.chooseTranscriptStyle(.verbatim)
         let changed = store()
         #expect(!changed.transcriptStyleUpgradePending)
-        #expect(changed.newJobTranscriptStyle == .verbatim)
+        #expect(changed.transcriptStyle == .verbatim)
         changed.chooseTranscriptStyle(.clean)
         let next = store()
         next.prepareTranscriptStyleUpgrade(hadCohere: true)
         #expect(!next.transcriptStyleUpgradePending)
-        #expect(next.newJobTranscriptStyle == .clean)
+        #expect(next.transcriptStyle == .clean)
+    }
+
+    @Test func openingSettingsDoesNotChooseCleanForAnUpgrade() {
+        defer { cleanUp() }
+        let upgraded = store()
+        upgraded.prepareTranscriptStyleUpgrade(hadCohere: true)
+        // The picker and VoiceOver can read this before the upgrade prompt is presented.
+        #expect(upgraded.transcriptStyle == .verbatim)
+        #expect(upgraded.transcriptStyleUpgradePending)
+        upgraded.chooseTranscriptStyle(.clean)
+        #expect(upgraded.transcriptStyle == .clean)
+        #expect(!upgraded.transcriptStyleUpgradePending)
+        let reopened = store()
+        #expect(reopened.transcriptStyle == .clean)
+        #expect(!reopened.transcriptStyleUpgradePending)
     }
 
     @Test func recognitionDefaultsOnAndPersistsIndependentlyFromAutoNaming() async {

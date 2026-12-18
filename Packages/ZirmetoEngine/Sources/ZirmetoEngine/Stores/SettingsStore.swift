@@ -81,26 +81,25 @@ public final class SettingsStore {
     /// BCP-47.
     public var speechLanguage: String { didSet { defaults.set(speechLanguage, forKey: SettingsKeys.speechLanguage) } }
     public var autoTranscribe: Bool { didSet { defaults.set(autoTranscribe, forKey: SettingsKeys.autoTranscribe) } }
-    public private(set) var transcriptStyle: TranscriptStyle
+    private var chosenTranscriptStyle: TranscriptStyle?
     public private(set) var transcriptStyleUpgradePending: Bool
 
     /// Remember the installation's pre-upgrade state before a new download
     /// could make an ordinary first use look like a migration on next launch.
     public func prepareTranscriptStyleUpgrade(hadCohere: @autoclosure () -> Bool) {
         guard defaults.object(forKey: SettingsKeys.transcriptStyleUpgrade) == nil else { return }
-        let explicit = defaults.string(forKey: SettingsKeys.transcriptStyle).flatMap(TranscriptStyle.init(rawValue:))
-        transcriptStyleUpgradePending = explicit == nil && hadCohere()
+        transcriptStyleUpgradePending = chosenTranscriptStyle == nil && hadCohere()
         defaults.set(transcriptStyleUpgradePending, forKey: SettingsKeys.transcriptStyleUpgrade)
     }
 
-    /// A shortcut can start recording before the first window (or model verification).
-    /// Such a recording keeps the old behaviour until we can present the choice.
-    public var newJobTranscriptStyle: TranscriptStyle {
-        transcriptStyleUpgradePending ? .verbatim : transcriptStyle
+    /// The picker, VoiceOver and new recordings use the same style, even
+    /// when a shortcut runs before the first window can present the choice.
+    public var transcriptStyle: TranscriptStyle {
+        chosenTranscriptStyle ?? (transcriptStyleUpgradePending ? .verbatim : .clean)
     }
 
     public func chooseTranscriptStyle(_ style: TranscriptStyle) {
-        transcriptStyle = style
+        chosenTranscriptStyle = style
         defaults.set(style.rawValue, forKey: SettingsKeys.transcriptStyle)
         transcriptStyleUpgradePending = false
         defaults.set(false, forKey: SettingsKeys.transcriptStyleUpgrade)
@@ -176,7 +175,7 @@ public final class SettingsStore {
         voicesGeneration = defaults.integer(forKey: SettingsKeys.voicesGeneration)
         transcriptionMode = TranscriptionMode.resolve(defaults.object(forKey: SettingsKeys.transcriptionMode)).mode
         let explicit = defaults.string(forKey: SettingsKeys.transcriptStyle).flatMap(TranscriptStyle.init(rawValue:))
-        transcriptStyle = explicit ?? .clean
+        chosenTranscriptStyle = explicit
         transcriptStyleUpgradePending = explicit == nil && defaults.bool(forKey: SettingsKeys.transcriptStyleUpgrade)
         recognition.withLock { $0 = recogniseSavedVoices }
         modeLock.withLock { $0 = transcriptionMode }

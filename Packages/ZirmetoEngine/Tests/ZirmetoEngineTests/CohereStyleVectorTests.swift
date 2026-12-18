@@ -79,7 +79,7 @@ import ZirmetoNotebook
 
             let jobs = JobRepository(root: queue.root)
             let first = Job(noteID: UUID(), seq: 1, kind: .transcribe, enqueuedAt: Date(),
-                            recognizer: SpeechRecognizer.cohereNano.rawValue, transcriptStyle: settings.newJobTranscriptStyle)
+                            recognizer: SpeechRecognizer.cohereNano.rawValue, transcriptStyle: settings.transcriptStyle)
             try jobs.save([first])
             let cacheURL = queue.root.appendingPathComponent(CohereDiskRawCache.filename)
             var result: CohereRecognizedWords?
@@ -123,7 +123,7 @@ import ZirmetoNotebook
             #expect(saved.recordingDetails?.writingDown == row.expected.writingDown)
             #expect(saved.versions?.last?.writingDown == row.expected.writingDown)
             if row.events.contains("choose-clean") {
-                #expect(try queue.reopened().settings.newJobTranscriptStyle == .clean)
+                #expect(try queue.reopened().settings.transcriptStyle == .clean)
             }
         }
     }
