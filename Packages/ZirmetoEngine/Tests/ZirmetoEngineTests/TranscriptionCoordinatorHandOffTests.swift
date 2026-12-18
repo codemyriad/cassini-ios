@@ -7,6 +7,31 @@ import ZirmetoNotebook
 extension TranscriptionCoordinatorTests {
     /// Consent, the hand-off of a saved recording, and the language a job is queued with.
     @MainActor @Suite struct HandOff {
+        @Test func interruptionBetweenStopAndQueueKeepsTheRecordingStyleForOneContinuation() async throws {
+            let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
+            defer { h.tearDown() }
+            try await h.start(visible: false)
+            let id = try await h.note("Interrupted recording")
+            try await h.notes.mutate(id) {
+                $0.status = .queued
+                $0.captureTranscriptStyle = .verbatim
+            }
+            // Stop saved the capture, but never reached the automatic hand-off.
+            let reopened = try h.reopened()
+            try await reopened.start(visible: false)
+            #expect(await reopened.job(id) == nil)
+            #expect(await reopened.notes.note(id)?.failure == .interrupted)
+            #expect(await reopened.notes.note(id)?.captureTranscriptStyle == .verbatim)
+            reopened.settings.chooseTranscriptStyle(.clean)
+            reopened.settings.queueHold = .system
+            #expect(await reopened.coordinator.transcribe(id) == .queued(changed: true))
+            #expect(await reopened.job(id)?.effectiveTranscriptStyle == .verbatim)
+            #expect(await reopened.notes.note(id)?.captureTranscriptStyle == nil)
+            #expect(await reopened.coordinator.dequeue(id) == .removed)
+            #expect(await reopened.coordinator.transcribe(id) == .queued(changed: true))
+            #expect(await reopened.job(id)?.effectiveTranscriptStyle == .clean)
+        }
+
         @Test func captureChoiceReachesTheQueueOnceAndSurvivesProcessDeath() async throws {
             let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
             defer { h.tearDown() }

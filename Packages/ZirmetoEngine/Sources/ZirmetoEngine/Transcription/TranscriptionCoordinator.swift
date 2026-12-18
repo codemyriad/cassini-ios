@@ -187,8 +187,10 @@ public final class TranscriptionCoordinator {
         // Freeze one default before any asynchronous eligibility/consent checks. Verification or a preference
         // change during those checks applies to the next request, never to the job whose consent we just checked.
         let selectedRecognizer = parts.selectedRecognizer
-        let style = (origin == .automatic && kind == .transcribe && note.status == .queued
-                     ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
+        // Stop may have persisted the recording just before launch reconciliation
+        // found it without a job. Its first continuation still belongs to that capture.
+        let capture = kind == .transcribe && (note.status == .queued || note.failure == .interrupted)
+        let style = (capture ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
         if intent == .newVersion {
             return await requestNewVersion(noteID, selected: selectedRecognizer, style: style, origin: origin)
         }

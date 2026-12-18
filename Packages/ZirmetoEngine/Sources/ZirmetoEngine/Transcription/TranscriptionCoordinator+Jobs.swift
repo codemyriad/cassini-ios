@@ -227,7 +227,12 @@ extension TranscriptionCoordinator {
         do {
             try await parts.notes.mutate(noteID) { note in
                 let wasWorking = note.status == .queued || note.status == .transcribing
-                if job != nil || wasWorking { note.captureTranscriptStyle = nil }
+                // A kill between Stop and the automatic enqueue leaves the only
+                // snapshot on the recording. Keep it until admission or cancellation.
+                let interruptedCapture = closedDuringJob && job == nil && note.status == .queued
+                if !interruptedCapture && (job != nil || wasWorking || note.failure == .interrupted) {
+                    note.captureTranscriptStyle = nil
+                }
                 // A finished Clean transcript may have no words after disfluencies were omitted.
                 // Only a matching selected version can attest to an empty styled result.
                 let hasTranscript = !note.transcript.isEmpty || note.showsStyledNoSpeechResult

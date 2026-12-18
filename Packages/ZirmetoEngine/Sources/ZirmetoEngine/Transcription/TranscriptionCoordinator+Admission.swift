@@ -23,7 +23,9 @@ extension TranscriptionCoordinator {
     /// recorder showed goes back to audio only.
     func leaveQueuedWhileFinalizing(_ noteID: UUID) async {
         guard finalizing.contains(noteID) else { return }
-        _ = try? await parts.notes.mutate(noteID) { if $0.status == .queued { $0.status = .audioOnly } }
+        _ = try? await parts.notes.mutate(noteID) {
+            if $0.status == .queued { $0.status = .audioOnly; $0.captureTranscriptStyle = nil }
+        }
     }
 
     /// Moving to Recently Deleted: a running job stops and keeps its progress and a queued one leaves the queue (its

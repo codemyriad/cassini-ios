@@ -18,9 +18,10 @@ extension TranscriptionCoordinatorTests {
             #expect(await h.job(note) == nil)
 
             // The recorder showed the note as queued; Remove from queue sets it back.
-            _ = try await h.notes.mutate(note) { $0.status = .queued }
+            _ = try await h.notes.mutate(note) { $0.status = .queued; $0.captureTranscriptStyle = .verbatim }
             await h.coordinator.dequeue(note)
             #expect(await h.notes.note(note)?.status == .audioOnly)
+            #expect(await h.notes.note(note)?.captureTranscriptStyle == nil)
 
             h.coordinator.endFinalizing(note)
             #expect(await h.coordinator.transcribe(note) == .queued(changed: true))
