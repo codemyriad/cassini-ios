@@ -16,14 +16,16 @@ from types import SimpleNamespace
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github/workflows"
 CM_MAC_M4 = ["self-hosted", "macOS", "ARM64", "cm-mac-m4"]
+CM_IOS_BUILD = ["self-hosted", "macOS", "ARM64", "cm-ios-build"]
 EVENT_ALLOWLIST = (
     r"\(github\.event_name == 'push' \|\| github\.event_name == 'schedule' \|\| "
     r"github\.event_name == 'workflow_dispatch' \|\| "
     r"\(github\.event_name == 'pull_request' && "
     r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\)"
 )
+TRUSTED_PREFIX = rf"^\$\{{\{{ {EVENT_ALLOWLIST} && vars\.CM_MAC_RUNNER == 'cm-mac-m4' && "
 RUNNER_SELECTOR = re.compile(
-    rf"^\$\{{\{{ {EVENT_ALLOWLIST} && vars\.CM_MAC_RUNNER == 'cm-mac-m4' && "
+    TRUSTED_PREFIX +
     r"fromJSON\('(?P<labels>\[\"self-hosted\",\"macOS\",\"ARM64\",\"cm-mac-m4\"\])'\) \|\| "
     r"'(?P<default>xcode-27)' \}\}$"
 )
@@ -71,7 +73,8 @@ def job_runs_on_values():
                         if not following.startswith("      "):
                             break
                         value.append(following.strip())
-                    yield workflow.name, job_match.group(1), "\n".join(v for v in value if v)
+                    scalar = " ".join(value[1:]) if value[0] == ">-" else "\n".join(v for v in value if v)
+                    yield workflow.name, job_match.group(1), scalar
 
 
 def select_runner(
@@ -79,22 +82,12 @@ def select_runner(
     variables: dict[str, str],
     *,
     event_name: str = "push",
-    head_repo: str | None = "codemyriad/cassini-ios",
-    repository: str = "codemyriad/cassini-ios",
+    **context,
 ):
     if not (runs_on.startswith("${{") and runs_on.endswith("}}")):
         return runs_on
     expr = runs_on.removeprefix("${{").removesuffix("}}").strip()
-    expr = expr.replace("&&", " and ").replace("||", " or ")
-    repo_obj = _NULL if head_repo is None else SimpleNamespace(full_name=_CIString(head_repo))
-    event = SimpleNamespace(pull_request=SimpleNamespace(head=SimpleNamespace(repo=repo_obj)))
-    github = SimpleNamespace(
-        event_name=_CIString(event_name),
-        repository=_CIString(repository),
-        event=event if event_name in ("pull_request", "pull_request_target") else _NULL,
-    )
-    vars_ns = SimpleNamespace(CM_MAC_RUNNER=_CIString(variables.get("CM_MAC_RUNNER") or ""))
-    return eval(expr, {"__builtins__": {}}, {"github": github, "vars": vars_ns, "fromJSON": json.loads})
+    return eval_gha_expr(expr, event_name=event_name, variables=variables, **context)
 
 
 def extract_pull_request_paths(text: str) -> list[str]:
@@ -123,11 +116,19 @@ def eval_gha_expr(
     pr_number: int = 123,
     run_id: int = 999,
     needs_results: dict[str, str] | None = None,
+    head_repo: str | None = "codemyriad/cassini-ios",
+    repository: str = "codemyriad/cassini-ios",
+    ref: str = "refs/heads/main",
+    variables: dict[str, str] | None = None,
+    runner_environment: str = "",
+    perf_gate: str = "",
 ):
     py_expr = expr.replace("&&", " and ").replace("||", " or ")
     py_expr = re.sub(r"!(?!=)", "not ", py_expr)
     py_expr = py_expr.replace("github.event.pull_request.labels.*.name", "pr_label_names")
-    pr = SimpleNamespace(number=pr_number) if event_name == "pull_request" else _NULL
+    has_pr = event_name in ("pull_request", "pull_request_target")
+    repo_obj = _NULL if head_repo is None else SimpleNamespace(full_name=_CIString(head_repo))
+    pr = SimpleNamespace(number=pr_number, head=SimpleNamespace(repo=repo_obj)) if has_pr else _NULL
     label_obj = SimpleNamespace(name=_CIString(added_label)) if added_label else _NULL
     event = SimpleNamespace(
         action=_CIString(action) if action else _NULL,
@@ -137,7 +138,9 @@ def eval_gha_expr(
     github = SimpleNamespace(
         event_name=_CIString(event_name),
         run_id=run_id,
-        event=event if event_name == "pull_request" else _NULL,
+        repository=_CIString(repository),
+        ref=_CIString(ref),
+        event=event if has_pr else _NULL,
     )
     needs_ns = SimpleNamespace(
         **{k.replace("-", "_"): SimpleNamespace(result=_CIString(v)) for k, v in (needs_results or {}).items()}
@@ -155,8 +158,13 @@ def eval_gha_expr(
 
     env = {
         "github": github,
+        "vars": SimpleNamespace(**{key: _CIString((variables or {}).get(key, ""))
+                                   for key in ("CM_MAC_RUNNER", "CM_IOS_BUILD_RUNNER")}),
+        "runner": SimpleNamespace(environment=_CIString(runner_environment)),
+        "env": SimpleNamespace(ZIRMETO_PERF_GATE=_CIString(perf_gate)),
+        "fromJSON": json.loads,
         "needs": needs_ns,
-        "pr_label_names": tuple(_CIString(lbl) for lbl in labels) if event_name == "pull_request" else _NULL,
+        "pr_label_names": tuple(_CIString(lbl) for lbl in labels) if has_pr else _NULL,
         "contains": contains,
         "format": lambda fmt, *args: fmt.format(*args),
         "always": lambda: True,
@@ -289,6 +297,10 @@ class CiRunnerSelectionTests(unittest.TestCase):
                     self.assertEqual(value, "[self-hosted, macOS, ARM64, cm-mac-m4]")
                 elif (wf, job) == ("screenshot-refresh.yml", "refresh"):
                     self.assertEqual(value, "${{ fromJSON(needs.gate.outputs.runs_on) }}")
+                elif (wf, job) == ("ci.yml", "fast-and-build"):
+                    self.assertRegex(value, TRUSTED_PREFIX + r"\(github\.repository == 'codemyriad/cassini-ios' && ")
+                    self.assertEqual([json.loads(v) for v in re.findall(r"fromJSON\('([^']+)'\)", value)],
+                                     [CM_IOS_BUILD, CM_MAC_M4])
                 else:
                     self.assertTrue(HOSTED_IMAGE.match(value) or RUNNER_SELECTOR.match(value), value)
                 self.assertNotIn("fromJSON(vars", value)
@@ -461,6 +473,87 @@ class CiRunnerSelectionTests(unittest.TestCase):
                         ),
                         "xcode-27",
                     )
+
+    def test_only_opted_in_headless_builds_move_and_lock_package_tests(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        selectors = {job: value for wf, job, value in job_runs_on_values() if wf == "ci.yml"}
+        perf = re.search(r"(?m)^  ZIRMETO_PERF_GATE: \$\{\{ (.+) \}\}$", ci).group(1)
+        fast = ci.split("- name: String catalogs and package tests\n")[1].split("\n      - ", 1)[0]
+        self.assertIn("run: exec scripts/test.sh fast", fast)
+        build = ci.split("- name: Build for testing (", 1)[1].split("\n      - ", 1)[0]
+        self.assertRegex(build, r"(?m)^ +else\n +exec scripts/test.sh build\n +fi$")
+        lock = re.search(r"ZIRMETO_LOCK_FAST: >-\s+\$\{\{ (.*?) \}\}", fast, re.S).group(1)
+        lock = " ".join(lock.split())
+        enabled = {"CM_MAC_RUNNER": "cm-mac-m4", "CM_IOS_BUILD_RUNNER": "cm-ios-build"}
+
+        def check(expected, event_name="pull_request", action="synchronize", settings=enabled, **kwargs):
+            context = dict(event_name=event_name, action=action, **kwargs)
+            with self.subTest(settings=settings, context=context):
+                actual = select_runner(selectors["fast-and-build"], settings, **context)
+                self.assertEqual(actual, expected)
+                self.assertEqual(select_runner(selectors["harness"], settings, **context),
+                                 CM_MAC_M4 if expected == CM_IOS_BUILD else expected)
+                gate = eval_gha_expr(perf, **context)
+                if gate == "1":
+                    self.assertNotEqual(actual, CM_IOS_BUILD)
+                runner = "github-hosted" if actual == "xcode-27" else "self-hosted"
+                self.assertEqual(eval_gha_expr(lock, **context, variables=settings, runner_environment=runner,
+                                               perf_gate=gate), "1" if expected == CM_IOS_BUILD else "0")
+
+        for action in ("opened", "synchronize", "reopened"):
+            check(CM_IOS_BUILD, action=action, labels=("ordinary",))
+            check(CM_MAC_M4, action=action, labels=("ordinary", "FULL-CI"))
+        check(CM_IOS_BUILD, event_name="push")
+        check(CM_IOS_BUILD, settings={key: value.upper() for key, value in enabled.items()})
+        for setting in (None, "", " ", "cm-ios-build-typo", "cm-mac-m4", json.dumps(CM_IOS_BUILD)):
+            settings = {"CM_MAC_RUNNER": "cm-mac-m4"}
+            if setting is not None:
+                settings["CM_IOS_BUILD_RUNNER"] = setting
+            check(CM_MAC_M4, settings=settings)
+            check(CM_MAC_M4, event_name="push", settings=settings)
+        check("xcode-27", settings={"CM_IOS_BUILD_RUNNER": "cm-ios-build"})
+        check("xcode-27", settings={**enabled, "CM_MAC_RUNNER": "cm-ios-build"})
+        for head in ("fork/cassini-ios", "codemyriad/other", "", None):
+            check("xcode-27", head_repo=head)
+        for event in ("pull_request_target", "workflow_run", "issue_comment", "merge_group"):
+            check("xcode-27", event_name=event)
+        for event in ("schedule", "workflow_dispatch"):
+            check(CM_MAC_M4, event_name=event)
+        check(CM_MAC_M4, action="labeled", labels=("full-ci",), added_label="full-ci")
+        check(CM_MAC_M4, action="labeled", labels=("other",))
+        check(CM_MAC_M4, action="edited")
+        check(CM_MAC_M4, event_name="push", ref="refs/heads/other")
+        check(CM_MAC_M4, event_name="push", repository="other/cassini-ios")
+        check(CM_MAC_M4, repository="other/cassini-ios", head_repo="other/cassini-ios")
+
+    def test_build_verifies_job_local_xcode_without_changing_shared_host(self):
+        ci = (WORKFLOWS / "ci.yml").read_text()
+        build = ci.split("\n  fast-and-build:\n", 1)[1]
+        job_env, steps = build.split("    steps:", 1)
+        self.assertIn("\n      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer\n", job_env)
+        self.assertIn("\n      ZIRMETO_IOS_LOCK_HELD: ''\n", job_env)
+        self.assertIn("\n      ZIRMETO_HEAVY_LOCK: ''\n", job_env)
+        self.assertNotRegex(build, r"\b(?:sudo|xcode-select)\b")
+        self.assertNotIn("cassini-ux", build)
+        self.assertNotIn("secrets.", build)
+        verify = steps.split("- name: Verify Xcode 27.0\n        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        stubs = """xcodebuild() { printf 'Xcode %s\\nBuild version 27A266a\\n' "$VERSION"; return "$STATUS"; }
+swift() { echo 'swift called'; }
+"""
+        with tempfile.TemporaryDirectory() as developer:
+            for path, version, status, ok in (
+                (developer, "27.0", "0", True),
+                (developer, "27.0.1", "0", False),
+                (developer, "27.1", "0", False),
+                (developer, "27.0", "1", False),
+                (developer + "/missing", "27.0", "0", False),
+            ):
+                with self.subTest(path=path, version=version, status=status):
+                    result = subprocess.run(["/bin/bash", "-e", "-c", stubs + textwrap.dedent(verify)],
+                        env=dict(os.environ, DEVELOPER_DIR=path, VERSION=version, STATUS=status),
+                        text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+                    self.assertEqual("swift called" in result.stdout, ok)
 
     def test_perf_gate_schedule_and_labeled_isolation_contract(self):
         ci_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")

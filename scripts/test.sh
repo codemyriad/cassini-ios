@@ -59,6 +59,7 @@
 #                        installed iOS 26 runtime, with the iOS 18 facts given to every UI test's launch). Set, the run
 #                        posts no commit status
 #   ZIRMETO_SIM_PREFIX   clone name prefix (default ts-<worktree directory name>)
+#   ZIRMETO_LOCK_FAST    1 takes the host lock for the standalone fast tier on a shared build host (default off)
 #   ZIRMETO_HEAVY_LOCK   the host-wide lock file (default ~/.zirmeto-heavy.lock); ZIRMETO_LOCK_MINUTES how long to
 #                        wait for it (default 60); ZIRMETO_ADMIT_MINUTES how long to wait for the host to calm down
 #                        before booting the UI clones (default 10, 0 not at all)
@@ -70,8 +71,8 @@
 #                        leg's and its mode when it ran: "passed in 24 min: iPhone 72/72, iPad 8/8; iOS 18.2 smoke:
 #                        hosted 76/76 (6 skipped), iPhone 16/16".
 #
-# One heavy run at a time per host: every tier but fast and clean takes the host-wide lock before it boots or builds
-# anything, and waits while another run (of any worktree) holds it; the lock file names the holder. Before the UI
+# One heavy run at a time per host. By default fast and clean skip the lock. Other tiers wait for the host-wide
+# lock before booting or building, across all worktrees. The lock file names the holder. Before the UI
 # clones boot, the run also waits until the CPU and free memory leave room for them, failing closed at its deadline.
 #
 # Builds go to <worktree>/DerivedData.noindex (DerivedData links to it; Spotlight skips a .noindex directory), which
@@ -191,15 +192,23 @@ step_end() {
     local secs=$(( $(date +%s) - step_t0 ))
     timings="${timings}$(printf '%-34s %5ss' "$step_name" "$secs")"$'\n'
 }
+# Under Bash 3.2 an EXIT trap after a signal can see $? = 0. Exit explicitly so a cancelled gate never passes.
+exit_on_signal() {
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+}
 summary() {
     local rc=$?
     # EXIT traps also run in explicit subshells; $$ still names their outer Bash on macOS 3.2.
     # Only the owning shell may end workers, post a status or release its host slot.
     [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return "$rc"
+    # Actions can follow INT with TERM. Finish reaping workers before releasing the lock, keeping the first status.
+    trap '' HUP INT TERM
     # A swift test beside the build that has not been waited for (a failure stopped the run) ends here.
     if [ -n "${fast_pid:-}" ]; then pkill -P "$fast_pid" 2>/dev/null || true; kill "$fast_pid" 2>/dev/null || true; fi
-    # A run stopped by a signal ends its own xcodebuild and shards before it lets go of the host lock.
-    [ "$heavy_started" != 1 ] || end_own_processes
+    # End our workers before unlocking, including a standalone locked fast tier with no simulator ownership.
+    if [ "$heavy_started" = 1 ] || [ -n "${lock_pid:-}" ]; then end_own_processes; fi
+    # Do not let simulator shutdown or status helpers inherit ignored signals.
+    exit_on_signal
     printf '\n%-34s %6s\n' "step" "time"
     printf '%s' "$timings"
     printf '%-34s %5ss\n' "total" "$(( $(date +%s) - started_all ))"
@@ -317,16 +326,30 @@ PYTREE
 signal_all() { local sig="$1"; shift; for pid in "$@"; do kill -"$sig" "$pid" 2>/dev/null || true; done; }
 
 # Ends process $1 and everything it started: TERM, then KILL for what is still there five seconds later.
+pending_kill=""
 end_tree() {
     local pid="$1" pids
     pids=$(process_tree "$pid")
     [ -n "$pids" ] || return 0
     # shellcheck disable=SC2086
     signal_all TERM $pids
+    pending_kill="$pids"
     /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" /dev/null 5 5 || true
     # shellcheck disable=SC2086
     signal_all KILL $pids
+    pending_kill=""
     wait "$pid" 2>/dev/null || true
+}
+
+# Bash defers signal traps during a foreground command. The package and build steps need an interruptible
+# wait both while queued for the shared lock and while watching their workers.
+wait_for_test_event() {
+    if [ "${tier:-}" = build ] || { [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; }; then
+        "$@" &
+        wait "$!"
+    else
+        "$@"
+    fi
 }
 
 # Runs the command after $2 with its output in $1, ending it once it has run $2 seconds: a step that hangs fails the
@@ -336,7 +359,7 @@ run_limited() {
     local log="$1" limit="$2" pid rc; shift 2
     : > "$log"
     "$@" >> "$log" 2>&1 & pid=$!
-    if /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" "$log" "$limit" "$limit"; then
+    if wait_for_test_event /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" "$log" "$limit" "$limit"; then
         wait "$pid"
     else
         rc=$?
@@ -379,7 +402,7 @@ take_heavy_lock() {
     note="$(basename "$root") (test.sh $tier, pid $$, since $(date '+%Y-%m-%d %H:%M:%S'))"
     /usr/bin/python3 -I "$root/scripts/test-events.py" hold "$heavy_lock" "$$" "$lock_held_file" "$note" \
         < /dev/null & lock_pid=$!
-    if /usr/bin/python3 -I "$root/scripts/test-events.py" lock-ready \
+    if wait_for_test_event /usr/bin/python3 -I "$root/scripts/test-events.py" lock-ready \
         "$lock_pid" "$heavy_lock" "$lock_held_file" "$(( lock_minutes * 60 ))" --note "$note"; then
         return 0
     else
@@ -416,6 +439,13 @@ yield_heavy_lock_if_idle() {
 # is not handed on while they go on.
 end_own_processes() {
     local children child
+    # Cancellation can interrupt end_tree after its grace wait. Finish that snapshot before rescanning:
+    # the parent may have exited, or waiting another five seconds could exhaust Actions' cancellation window.
+    if [ -n "${pending_kill:-}" ]; then
+        # shellcheck disable=SC2086
+        signal_all KILL $pending_kill
+        pending_kill=""
+    fi
     children=$(pgrep -P $$ || true)
     for child in $children; do [ "$child" = "${lock_pid:-}" ] || end_tree "$child"; done
 }
@@ -844,7 +874,18 @@ swift_test() {
     conformance_env
     if [ -z "${ZIRMETO_SCHEMA_PYTHON:-}" ] && [ -f "${ZIRMETO_CONFORMANCE:-}/index.json" ]; then
         local schema_python
-        schema_python=$("$root/scripts/prepare-schema-tests.sh" "$cache") || return $?
+        if [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then
+            # First setup can wait for another install or pip. A command substitution defers cancellation.
+            # Capture only the interpreter path, leaving setup diagnostics on stderr.
+            local reply="$logs/.schema-python" setup_status=0
+            "$root/scripts/prepare-schema-tests.sh" "$cache" > "$reply" &
+            wait "$!" || setup_status=$?
+            if [ "$setup_status" = 0 ]; then schema_python=$(<"$reply"); fi
+            rm -f "$reply"
+            [ "$setup_status" = 0 ] || return "$setup_status"
+        else
+            schema_python=$("$root/scripts/prepare-schema-tests.sh" "$cache") || return $?
+        fi
         export ZIRMETO_SCHEMA_PYTHON="$schema_python"
     fi
     seed_swiftpm
@@ -898,12 +939,17 @@ xcode_flags() {
         -skipMacroValidation -skipPackagePluginValidation
 }
 
+# Change directory only in run_limited's background worker. A foreground subshell would defer the owner's traps.
+generate_project() {
+    cd "$root" && exec xcodegen generate --quiet
+}
+
 build_for_testing() {
     local flags=() line
     while IFS= read -r line; do flags+=("$line"); done < <(xcode_flags)
 
     step_start "xcodegen"
-    (cd "$root" && run_logged "$logs/xcodegen.log" 300 xcodegen generate --quiet)
+    run_logged "$logs/xcodegen.log" 300 generate_project
     step_end
 
     step_start "resolve packages"
@@ -1512,16 +1558,15 @@ esac
 
 extra_xcodebuild_from_extra
 trap summary EXIT
-# A run ended by a signal must not pass: under bash 3.2 the EXIT trap of a shell killed by a signal sees $? = 0, so
-# summary printed PASSED and posted a green commit status for a run that never finished. Exiting from the signal's
-# own trap hands summary the real status.
-trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+exit_on_signal
 start_status
 # Inside the trap: a missing runtime fails the run (and the status of a run that posts one), never skips it.
 case "$tier" in fast|build|ios18) ;; *) select_runtime ;; esac
 ios18_preflight
 case "$tier" in
-    fast) tier_fast ;;
+    fast)
+        if [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then take_heavy_lock; fi
+        tier_fast ;;
     app)  start_heavy; start_first_boot; build_for_testing; tier_app ;;
     ui)   start_heavy; start_first_boot; build_for_testing; tier_ui ;;
     all)  start_heavy; start_first_boot; check_strings; start_fast_beside; build_for_testing; tier_app; tier_ui
