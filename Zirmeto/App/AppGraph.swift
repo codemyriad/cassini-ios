@@ -90,7 +90,7 @@ import ZirmetoWhistle
             )
         }
         self.semanticSearch = semanticSearch
-        let recordingFlag = RecordingFlag()
+        let recordingFlag = ActivityFlag(), savedWork = ActivityFlag()
         let titles = library.noteStore.map { notes in
             TitleRefinementService(notes: notes, models: environment.titleModels, isSuspended: {
                 recordingFlag.isActive || pressure.suspendReason(preempted: false) != nil
@@ -137,14 +137,22 @@ import ZirmetoWhistle
                     case .whistle:
                         guard let speechModels else { return .none }
                         return .whistle(.init(acceptance: { speechModels.whistleCapability }))
-                    case .cohereNano, .appleSpeech:
+                    case .cohereNano:
+                        guard speechModels?.cohereCapable == true,
+                              let selected = try? transcriber.forJob(recognizer: SpeechRecognizer.cohereNano.rawValue),
+                              let cohere = selected as? CohereTranscriber else { return .none }
+                        return .cohere(cohere)
+                    case .appleSpeech:
                         return .none
                     }
                 },
-                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive }),
-                onLiveWords: { noteID, words in
+                pressure: PrecomputePressure(isAppActive: { activeFlag.isActive },
+                                             hasForegroundSavedJob: { savedWork.isActive },
+                                             isMemoryWarningActive: { warningFlag.isActive }),
+                onLiveWords: { noteID, words, recognizer in
                     Task { @MainActor in
-                        liveTranscript.update(noteID: noteID, words: words)
+                        guard liveTranscript.noteID == noteID else { return }
+                        liveTranscript.update(noteID: noteID, words: words, recognizer: recognizer)
                     }
                 },
                 onPressureStateChanged: { noteID, reason in
@@ -164,6 +172,11 @@ import ZirmetoWhistle
                                          playback: playback, settings: settings, notices: noticeCenter, router: router,
                                          ready: { [startup] in _ = await startup.ready() }, precompute: precomputer,
                                          liveTranscript: liveTranscript))
+        processing.coordinator?.onRecordingWorkBlocked = { [weak recording, precomputer] blocked in
+            savedWork.set(blocked)
+            precomputer?.wake()
+            if !blocked { recording?.controller.resumeRecordingWorkIfActive() }
+        }
         recording.controller.observe { state in
             guard recordingFlag.isActive != state.inProgress else { return }
             recordingFlag.set(state.inProgress)
@@ -212,8 +225,9 @@ import ZirmetoWhistle
             precomputer?.wake()
         }
         memoryWarningObserver = NotificationObserver(center: .default,
-                                                     name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch] in
+                                                     name: UIApplication.didReceiveMemoryWarningNotification) { [warningFlag, semanticSearch, precomputer] in
             warningFlag.set(true)
+            precomputer?.wake()
             if let semanticSearch { Task { await semanticSearch.pressureChanged() } }
             Task { await titles?.conditionsChanged() }
         }
@@ -247,11 +261,13 @@ import ZirmetoWhistle
                     downloadTranscriber: environment.downloadTranscriber, speechOnly: true)
             }
             speechModels.onDownload = { [weak router] in router?.push(.parakeetDownload) }
-            speechModels.onChange = { [weak processing, precomputer] in
-                Task {
-                    await precomputer?.preempt()
-                    await processing?.models.refresh()
-                }
+            speechModels.onChange = { [weak processing, weak recording, weak speechModels, precomputer] in
+                // Stop this generation synchronously. A later model change
+                // cannot cancel the replacement in a delayed preemption task.
+                precomputer?.suspend()
+                if let speechModels { liveTranscript.selectRecognizer(speechModels.selectedRecognizer()) }
+                recording?.controller.resumeRecordingWorkIfActive()
+                Task { await processing?.models.refresh() }
             }
         }
         settingsPorts = SettingsAdapter(settings: settings, library: library, voices: voices, processing: processing,
@@ -444,7 +460,7 @@ import ZirmetoWhistle
     /// Saves the playback position and keeps the app awake until every pending write has landed.
     func enterBackground() {
         appActiveFlag.set(false)
-        if let precomputer { Task { await precomputer.preempt() } }
+        precomputer?.suspend()
         Task { [titles] in await titles?.conditionsChanged() }
         if let semanticSearch {
             let activeFlag = appActiveFlag
@@ -519,8 +535,8 @@ private final class AppActiveFlag: Sendable {
     func set(_ value: Bool) { flag.withLock { $0 = value } }
 }
 
-/// Whether a recording is under way, shared with `TitleRefinementService` off the main actor.
-private final class RecordingFlag: Sendable {
+/// Shares a main-actor activity state with background model workers.
+private final class ActivityFlag: Sendable {
     private let flag = Mutex(false)
     var isActive: Bool { flag.withLock { $0 } }
     func set(_ value: Bool) { flag.withLock { $0 = value } }

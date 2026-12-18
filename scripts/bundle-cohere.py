@@ -28,6 +28,7 @@ PATCHES = PINS.get("patches", [])
 EXPORTS = [
     "transcribe_model_load_params_init",
     "transcribe_model_load_file",
+    "transcribe_model_backend",
     "transcribe_model_free",
     "transcribe_session_params_init",
     "transcribe_session_init",

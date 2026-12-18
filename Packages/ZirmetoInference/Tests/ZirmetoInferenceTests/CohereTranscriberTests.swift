@@ -11,7 +11,8 @@ import ZirmetoNotebook
 import ZirmetoWhistle
 
 @Suite struct CohereTranscriberTests {
-    private final class FakeCohereDecoder: CohereDecoding, @unchecked Sendable {
+    final class FakeCohereDecoder: CohereDecoding, @unchecked Sendable {
+        let selectedBackend: String
         let receivedThreads: Int32
         let receivedLanguage: String?
         let decodeLanguages = Mutex<[String?]>([])
@@ -19,12 +20,14 @@ import ZirmetoWhistle
         private let handler: @Sendable ([Float]) throws -> CohereRecognizedWords
 
         init(config: CohereConfig, result: CohereRecognizedWords) {
+            self.selectedBackend = "cpu"
             self.receivedThreads = config.numThreads
             self.receivedLanguage = config.language
             self.handler = { _ in result }
         }
 
-        init(config: CohereConfig, handler: @escaping @Sendable ([Float]) throws -> CohereRecognizedWords) {
+        init(config: CohereConfig, backend: String = "cpu", handler: @escaping @Sendable ([Float]) throws -> CohereRecognizedWords) {
+            self.selectedBackend = backend
             self.receivedThreads = config.numThreads
             self.receivedLanguage = config.language
             self.handler = handler
@@ -37,7 +40,7 @@ import ZirmetoWhistle
         }
     }
 
-    private final class FakeDetector: SpeechDetecting, @unchecked Sendable {
+    final class FakeDetector: SpeechDetecting, @unchecked Sendable {
         func reset() {}
         func acceptWaveform(_ window: [Float]) {}
         func empty() -> Bool { true }
@@ -538,6 +541,41 @@ import ZirmetoWhistle
         #expect(saved.recordingDetails?.writingDown?.recognitionProfile == CohereFinalProfile.vadFinalV1.rawValue)
         // work/ directory (including cohere-raw-cache.json) is cleaned up on job completion.
         #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
+    }
+
+    @Test func recordingRejectsPartialResultsAndMismatchedModelAndSampleCount() throws {
+        let pcm = [Float](repeating: 0.25, count: 32_000) + [Float](repeating: 0, count: 16_000)
+        let cache = CohereRawCache()
+        let calls = Mutex(0)
+        func run(_ model: String, partial: Bool) throws -> [DraftWord] {
+            let session = try CohereRecordingSession(
+                rate: 16_000,
+                probability: { $0.contains(0.25) ? 1 : 0 }, cache: cache, modelIdentity: model,
+                makeDecoder: {
+                    FakeCohereDecoder(config: CohereConfig(CohereFiles(root: FileManager.default.temporaryDirectory),
+                                                          physicalCores: 4, language: nil, preferMetal: false)) { _ in
+                        calls.withLock { $0 += 1 }
+                        return CohereRecognizedWords(text: model, words: [.init(text: model, startMs: 100, endMs: 500)],
+                                                     partial: partial)
+                    }
+                }
+            )
+            var words: [DraftWord] = []
+            for start in stride(from: 0, to: pcm.count, by: 16_000) {
+                words += try session.consume(Array(pcm[start..<(start + 16_000)]), check: { _ in })
+            }
+            return words
+        }
+        #expect(try run("one", partial: true).isEmpty)
+        #expect(try run("one", partial: false).map(\.text) == ["one"])
+        #expect(try run("one", partial: false).map(\.text) == ["one"])
+        #expect(try run("two", partial: false).map(\.text) == ["two"])
+        #expect(calls.withLock { $0 } == 3)
+        var key = CohereRawCacheKey(modelIdentity: "two", pcm: pcm)
+        cache.set(CohereRecognizedWords(text: "", words: []), for: key)
+        #expect(cache.get(key) != nil)
+        key.sampleCount -= 1
+        #expect(cache.get(key) == nil)
     }
 
     @Test func modelIdentityInvalidatesUnpatchedRawCacheEntries() throws {

@@ -7,6 +7,18 @@ import ZirmetoNotebook
 /// `systemStops` and `unresolvedSystemStops` (main actor); `active` and
 /// the outcome writes inside `lock`'s section; the running job only through `setRunning`, the hold through `setHold`.
 extension TranscriptionCoordinator {
+    private func blockRecordingWork(_ reason: RecordingBlocker) {
+        if recordingBlockers.insert(reason).inserted, recordingBlockers.count == 1 {
+            onRecordingWorkBlocked?(true)
+        }
+    }
+
+    private func allowRecordingWork(_ reason: RecordingBlocker) {
+        if recordingBlockers.remove(reason) != nil, recordingBlockers.isEmpty {
+            onRecordingWorkBlocked?(false)
+        }
+    }
+
     /// Starts the drain loop, or makes the running one look at the queue again before it ends.
     public func drain() {
         guard isReady else { return }
@@ -26,6 +38,9 @@ extension TranscriptionCoordinator {
         guard active == nil else { return nil }
         let result: T? = try await lock.run {
             guard active == nil else { return nil }
+            blockRecordingWork(.modelRemoval)
+            defer { allowRecordingWork(.modelRemoval) }
+            await parts.onPreemptPrecompute?()
             return try await work()
         }
         if result != nil, !state.queue.isEmpty, settings.queueHold == nil {
@@ -48,6 +63,7 @@ extension TranscriptionCoordinator {
         if let background { parts.background.end(background) }
         background = nil
         drainTask = nil
+        allowRecordingWork(.queue)
     }
 
     func holdBackgroundTime(for current: Active) {
@@ -92,6 +108,7 @@ extension TranscriptionCoordinator {
     }
 
     func start(_ current: Active) {
+        blockRecordingWork(.queue)
         active = current
         setRunning(RunningJob(noteID: current.noteID, title: current.title))
         parts.progress?.begin(current.noteID, finalizationMs: settings.finalizationMs)
@@ -102,7 +119,11 @@ extension TranscriptionCoordinator {
         }
         let runner = parts.runner, job = current.job, stop = current.stop, eventUptimeMs = parts.eventUptimeMs
         let beginAudioWork = parts.onBeginAudioWork, endAudioWork = parts.onEndAudioWork
+        let preempt = parts.onPreemptPrecompute
         current.run = Task.detached {
+            // Claim is common to Continue, activation, enqueue and recovery.
+            // Drain the previous generation before opening any native models.
+            await preempt?()
             await beginAudioWork?()
             let outcome = await runner.run(job, stop: stop) { sink.yield(($0, eventUptimeMs?())) }
             await endAudioWork?()

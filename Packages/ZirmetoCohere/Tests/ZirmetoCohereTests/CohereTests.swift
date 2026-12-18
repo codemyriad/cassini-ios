@@ -161,6 +161,19 @@ import ZirmetoNotebook
         }
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ZIRMETO_COHERE_TEST_ASSETS"] != nil))
+    func nativeModelReportsItsSelectedBackendBeforeLookingUpWords() throws {
+        let path = try #require(ProcessInfo.processInfo.environment["ZIRMETO_COHERE_TEST_ASSETS"])
+        let root = URL(fileURLWithPath: path, isDirectory: true)
+        let files = CohereFiles(model: root.appendingPathComponent(ModelCatalog.cohereNanoModel.name))
+        let library = root.appendingPathComponent("runtime/libtranscribe.dylib")
+        for preferMetal in [false, true] {
+            let decoder = try CohereDecoder(config: CohereConfig(files, preferMetal: preferMetal), libraryURL: library)
+            #expect(!decoder.selectedBackend.isEmpty)
+            if !preferMetal { #expect(decoder.selectedBackend == "cpu") }
+        }
+    }
+
     @Test func cohereWordsPreserveOrderedMixedScriptMandarinUnitsAndPunctuation() throws {
         let raw = CohereRecognizedWords(
             text: "lunch. 越南一碗面。鸡肉 co-working",
