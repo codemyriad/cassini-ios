@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
   "commit": "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7",
-  "brandCommit": "ccae1d24579680fada07497f77f8017c1a8d01f0",
+  "brandCommit": "05e4681ce97847acadee9af256edca8b8d791a09",
   "sha256": {
     "contract/LIBRARY-RULES.md": "1525db1ac89d2bf4cbe6ca8c1d2bf8d912bed4011b827ab2bda832c4a18465ea",
     "contract/STATUS-BADGES.md": "983ddff821902b8741d85e8f9fa3edfe870247d18ce19bb9b71b073436736de2",
@@ -36,6 +36,6 @@
     "vectors/states/states-vectors.json": "2b946da58459452cb9fd17cacef58a3f10585a69142796cdd693e2f90fd9f497",
     "vectors/states/test_contract.py": "09ecd48b1b220c9b0630c112f6c52bfc532997f6550d26161f06a376048d5628",
     "vectors/states/verify.py": "bf55ef8a05793d638e6a25f195b4e0167ced73bbb330636811008650e44b481a",
-    "brand/tokens.json": "c8feb7fb930be765a7faad8f105d6008e40508356382d12458441a4aee674bb7"
+    "brand/tokens.json": "4f54a3a4b71756e74dad471bcbd110f10a8e5e8b4c3e132337ced91ae538176c"
   }
 }

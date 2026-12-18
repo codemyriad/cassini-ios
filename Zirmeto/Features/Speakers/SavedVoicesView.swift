@@ -116,7 +116,7 @@ struct SavedVoicesView: View {
                         .font(.footnote)
                         .foregroundStyle(Color.muted)
                 }
-                .listRowBackground(inSheet ? Color.field : Color.card)
+                .listRowBackground(inSheet ? Color.raised : Color.card)
                 .listRowSeparatorTint(Color.line)
                 Section {
                     Button(SettingsPhase2Copy.forgetEveryone, role: .destructive) { send(.forgetEveryone) }
@@ -124,14 +124,14 @@ struct SavedVoicesView: View {
                         .disabled(readOnly)
                         .accessibilityIdentifier("forgetEveryone")
                 }
-                .listRowBackground(inSheet ? Color.field : Color.card)
+                .listRowBackground(inSheet ? Color.raised : Color.card)
                 .listRowSeparatorTint(Color.line)
             } else if voices.offersForgetAllData {
                 Section {
                     Button(SpeakersCopy.forgetAllData, role: .destructive) { forgettingAllData = true }
                         .foregroundStyle(Color.toneError)
                 } footer: { Text(SpeakersCopy.forgetAllDataBody).foregroundStyle(Color.muted) }
-                .listRowBackground(inSheet ? Color.field : Color.card)
+                .listRowBackground(inSheet ? Color.raised : Color.card)
                 .listRowSeparatorTint(Color.line)
             }
             Section {

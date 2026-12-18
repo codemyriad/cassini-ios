@@ -46,7 +46,7 @@ struct VoicesQuestionSheet: View {
         .compactDragIndicator()
         .sheetEdge()
         .presentationCornerRadius(34)
-        .presentationBackground(Color.raised)
+        .presentationBackground(Color.sheetPresentationGround)
     }
 }
 

@@ -2,9 +2,10 @@ import SwiftUI
 
 extension Color {
     // Preserve the light surfaces, including wells that were sunken.
-    static let sheetGround = Color(light: UIColor(Color.ground), dark: UIColor(Color.raised))
-    static let sheetChip = Color(light: UIColor(Color.sunken.opacity(0.6)), dark: UIColor(Color.field))
-    static let sheetWell = Color(light: UIColor(Color.sunken), dark: UIColor(Color.field))
+    static let sheetGround = Color(light: UIColor(Color.ground), dark: UIColor(Color.sidebarGnome))
+    static let sheetPresentationGround = Color(light: UIColor(Color.raised), dark: UIColor(Color.sidebarGnome))
+    static let sheetChip = Color(light: UIColor(Color.sunken.opacity(0.6)), dark: UIColor(Color.raised))
+    static let sheetWell = Color(light: UIColor(Color.sunken), dark: UIColor(Color.raised))
 }
 
 extension View {
@@ -32,7 +33,7 @@ private struct SheetRows: ViewModifier {
 
     func body(content: Content) -> some View {
         if scheme == .dark {
-            content.listRowBackground(Color.field).listRowSeparatorTint(Color.line)
+            content.listRowBackground(Color.raised).listRowSeparatorTint(Color.line)
         } else {
             content
         }
