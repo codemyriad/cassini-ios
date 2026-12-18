@@ -55,9 +55,19 @@ public struct NoteRepository: Sendable {
                 let needsStyles = Self.needsImportedStyles(note) && jobs?.contains(note.id) == false
                 if needsMeetingTime || needsMoments || needsStyles {
                     let original = originalAudioURL(for: note)
+                    let check = needsStyles ? UnstyledImport(original) : nil
+                    if !needsMeetingTime, !needsMoments, check?.unchanged == true {
+                        report.notes.append(note)
+                        continue
+                    }
                     let metadata = readMetadata(original)
                     if PortableTranscript.readableStates.contains(metadata.state), metadata.manifest != nil {
                         let restored = needsStyles && Self.recoverStyles(&note, header: metadata, original: original)
+                        if let check, metadata.state == .unverified, metadata.warnings.isEmpty,
+                           metadata.transcriptStyles.isEmpty, let id = note.document?.meetingID,
+                           metadata.manifest?["meeting"]?.object?["id"]?.string?.utf8.elementsEqual(id.utf8) == true {
+                            check.remember(original)
+                        }
                         if needsMeetingTime {
                             note.meetingTime = MeetingTime.read(metadata)
                         }
@@ -81,9 +91,39 @@ public struct NoteRepository: Sendable {
         return report
     }
 
+    /// An absent style is common on old imports. Cache only the absence,
+    /// outside note.json, so loading a library doesn't read all those original
+    /// headers again. Never use a file stamp as proof of a positive result.
+    private struct UnstyledImport {
+        private let url: URL
+        private let stamp: Data
+        init?(_ original: URL) {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: original.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  let size = attrs[.size] as? NSNumber, let id = attrs[.systemFileNumber] as? NSNumber,
+                  let modified = attrs[.modificationDate] as? Date else { return nil }
+            url = original.deletingLastPathComponent().appendingPathComponent(".unstyled-import-v1")
+            stamp = Data("\(id):\(size):\(modified.timeIntervalSince1970.bitPattern)".utf8)
+        }
+        var unchanged: Bool {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attrs[.type] as? FileAttributeType == .typeRegular,
+                  (attrs[.size] as? NSNumber)?.intValue == stamp.count,
+                  let file = try? FileHandle(forReadingFrom: url) else { return false }
+            defer { try? file.close() }
+            return (try? file.read(upToCount: stamp.count + 1)) == stamp
+        }
+        func remember(_ original: URL) {
+            guard Self(original)?.stamp == stamp else { return }
+            // Disposable cache only. A failed write just means a later recheck.
+            try? stamp.write(to: url, options: .atomic)
+        }
+    }
+
     private static func needsImportedStyles(_ note: Note) -> Bool {
         guard note.origin == .importedDocument, note.document?.state == .ok,
               note.document?.transcriptStylesRead == nil, note.document?.unavailableVariants.isEmpty == true,
+              note.document?.meetingID != nil,
               note.sourceSha256?.utf8.count == 64, note.status == .ready, note.trashedAt == nil,
               note.trashedJob == nil, note.recordingDetails?.writingDown == nil,
               let index = note.shownVersionIndex, let versions = note.versions,

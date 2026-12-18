@@ -126,6 +126,38 @@ struct NoteRepositoryStyleRecoveryTests {
         #expect((try? Data(contentsOf: jobs.url)) == queue)
     }
 
+    @Test func anUnstyledLegacyImportSkipsRepeatedHeaderReadsUntilItsOriginalChanges() throws {
+        let root = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try NoteRepository(root: root)
+        let note = try importNote(into: repository, empty: false, styles: [nil])
+        let metadata = try saveLegacy(note, in: repository)
+        let original = repository.originalAudioURL(for: note)
+        let before = try Data(contentsOf: metadata)
+        let bytes = try Data(contentsOf: original)
+        var reads = 0
+        func readHeader(_ url: URL) -> ZirmetoDocument {
+            reads += 1
+            return ZirmetoDocument.readMetadataChecked(url)
+        }
+        let first = try repository.load(readMetadata: readHeader)
+        #expect(reads == 1)
+        #expect(try repository.load(readMetadata: readHeader) == first)
+        #expect(reads == 1)
+        let marker = metadata.deletingLastPathComponent().appendingPathComponent(".unstyled-import-v1")
+        try Data("broken".utf8).write(to: marker)
+        #expect(try repository.load(readMetadata: readHeader) == first)
+        #expect(reads == 2)
+        // Even a same-length file replacing the original invalidates the negative cache.
+        try bytes.write(to: original, options: .atomic)
+        #expect(try repository.load(readMetadata: readHeader) == first)
+        #expect(reads == 3)
+        #expect(try Data(contentsOf: metadata) == before)
+        #expect(try Data(contentsOf: original) == bytes)
+        try repository.delete(note.id)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
     @Test func newAndAlreadyRecoveredImportsSkipOriginalFileChecks() throws {
         let root = try PortableFixtures.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
