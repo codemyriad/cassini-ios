@@ -130,4 +130,63 @@ import ZirmetoNotebook
             }
         }
     }
+
+    @Test func settingsAboutRowPineconeDrawsAtFullIconHeightInBothModes() throws {
+        let mark = PineconeMark(drawnHeight: 28, frameSize: 30)
+        #expect(mark.frameSize == 30)
+        #expect(PineconeMark(size: 64).canvasSize == 64)
+        #expect(PineconeMark(size: 64).frameSize == 64)
+
+        let scale: CGFloat = 2
+        let pad: CGFloat = 8
+        for scheme in [ColorScheme.light, .dark] {
+            let renderer = ImageRenderer(
+                content: mark.padding(pad).environment(\.colorScheme, scheme)
+            )
+            renderer.scale = scale
+            let cgImage = try #require(renderer.cgImage)
+            let width = cgImage.width
+            let height = cgImage.height
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            let context = try #require(CGContext(
+                data: &pixels,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+            var minX = width, maxX = -1, minY = height, maxY = -1
+            var samplePixel: (UInt8, UInt8, UInt8)?
+            for y in 0..<height {
+                for x in 0..<width {
+                    let offset = (y * width + x) * 4
+                    let alpha = pixels[offset + 3]
+                    if alpha > 16 {
+                        minX = min(minX, x); maxX = max(maxX, x)
+                        minY = min(minY, y); maxY = max(maxY, y)
+                        if alpha == 255 && samplePixel == nil {
+                            samplePixel = (pixels[offset], pixels[offset + 1], pixels[offset + 2])
+                        }
+                    }
+                }
+            }
+            let drawnHeightPt = CGFloat(maxY - minY + 1) / scale
+            let drawnWidthPt = CGFloat(maxX - minX + 1) / scale
+            let centerXPt = (CGFloat(minX + maxX) / 2) / scale - pad
+
+            #expect(drawnHeightPt >= 27.0 && drawnHeightPt <= 29.5, "Expected ~28 pt tall in \(scheme), got \(drawnHeightPt)")
+            #expect(drawnWidthPt >= 22.0 && drawnWidthPt <= 26.0, "Expected ~23.4 pt wide in \(scheme), got \(drawnWidthPt)")
+            #expect(abs(centerXPt - 15.0) <= 1.0, "Expected centered in 30 pt icon column in \(scheme), got \(centerXPt)")
+
+            let ink = ContrastTests.resolved(Color.ink, scheme)
+            let sample = try #require(samplePixel, "Expected opaque ink pixels in \(scheme)")
+            #expect(abs(Double(sample.0) / 255 - Double(ink.red)) < 0.03)
+            #expect(abs(Double(sample.1) / 255 - Double(ink.green)) < 0.03)
+            #expect(abs(Double(sample.2) / 255 - Double(ink.blue)) < 0.03)
+        }
+    }
 }
