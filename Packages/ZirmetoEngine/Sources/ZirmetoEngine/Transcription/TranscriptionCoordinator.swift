@@ -194,20 +194,27 @@ public final class TranscriptionCoordinator {
         if intent == .newVersion {
             return await requestNewVersion(noteID, selected: selectedRecognizer, style: style, origin: origin)
         }
+        let observed = await parts.jobs.job(noteID)
         let language = await language(for: noteID, kind: kind)
         let consent = await consent(for: noteID, selected: selectedRecognizer)
         if let failure = await consent.unavailability(kind, language ?? "") {
             return .refused(.speechUnavailable(failure))
         }
-        guard await consent.allows(kind, language ?? "") else {
-            return await lock.run {
-                await needConsent(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
+        let allowed = await consent.allows(kind, language ?? "")
+        let outcome: TranscribeOutcome = await lock.run {
+            // A download check may finish after a newer request for this same
+            // document. Its answer cannot change the newer job or the queue hold.
+            if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
+            guard let fresh = await parts.notes.note(noteID) else { return .refused(.noNote) }
+            if let refusal = EnqueueRules.refusal(for: fresh) { return .refused(refusal) }
+            guard await parts.jobs.job(noteID) == observed else { return .queued(changed: false) }
+            if !allowed {
+                return await needConsent(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
             }
-        }
-        let resume = await parts.jobs.job(noteID)?.state == .paused
-        if EnqueueRules.clears(settings.queueHold, origin: origin, resume: resume) { setHold(nil) }
-        let outcome = await lock.run {
-            await enqueue(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
+            if EnqueueRules.clears(settings.queueHold, origin: origin, resume: observed?.state == .paused) {
+                setHold(nil)
+            }
+            return await enqueue(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
         }
         if case .queued = outcome, settings.queueHold == nil { drain() }
         return outcome
