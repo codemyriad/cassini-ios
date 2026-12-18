@@ -59,6 +59,7 @@
 #                        installed iOS 26 runtime, with the iOS 18 facts given to every UI test's launch). Set, the run
 #                        posts no commit status
 #   ZIRMETO_SIM_PREFIX   clone name prefix (default ts-<worktree directory name>)
+#   ZIRMETO_LOCK_FAST    1 takes the host lock for the standalone fast tier on a shared build host (default off)
 #   ZIRMETO_HEAVY_LOCK   the host-wide lock file (default ~/.zirmeto-heavy.lock); ZIRMETO_LOCK_MINUTES how long to
 #                        wait for it (default 60); ZIRMETO_ADMIT_MINUTES how long to wait for the host to calm down
 #                        before booting the UI clones (default 10, 0 not at all)
@@ -70,8 +71,8 @@
 #                        leg's and its mode when it ran: "passed in 24 min: iPhone 72/72, iPad 8/8; iOS 18.2 smoke:
 #                        hosted 76/76 (6 skipped), iPhone 16/16".
 #
-# One heavy run at a time per host: every tier but fast and clean takes the host-wide lock before it boots or builds
-# anything, and waits while another run (of any worktree) holds it; the lock file names the holder. Before the UI
+# One heavy run at a time per host. By default fast and clean skip the lock. Other tiers wait for the host-wide
+# lock before booting or building, across all worktrees. The lock file names the holder. Before the UI
 # clones boot, the run also waits until the CPU and free memory leave room for them, failing closed at its deadline.
 #
 # Builds go to <worktree>/DerivedData.noindex (DerivedData links to it; Spotlight skips a .noindex directory), which
@@ -198,8 +199,8 @@ summary() {
     [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return "$rc"
     # A swift test beside the build that has not been waited for (a failure stopped the run) ends here.
     if [ -n "${fast_pid:-}" ]; then pkill -P "$fast_pid" 2>/dev/null || true; kill "$fast_pid" 2>/dev/null || true; fi
-    # A run stopped by a signal ends its own xcodebuild and shards before it lets go of the host lock.
-    [ "$heavy_started" != 1 ] || end_own_processes
+    # End our workers before unlocking, including a standalone locked fast tier with no simulator ownership.
+    if [ "$heavy_started" = 1 ] || [ -n "${lock_pid:-}" ]; then end_own_processes; fi
     printf '\n%-34s %6s\n' "step" "time"
     printf '%s' "$timings"
     printf '%-34s %5ss\n' "total" "$(( $(date +%s) - started_all ))"
@@ -329,6 +330,17 @@ end_tree() {
     wait "$pid" 2>/dev/null || true
 }
 
+# Bash defers signal traps during a foreground command. An interruptible wait lets a cancelled package step
+# stop its workers before releasing the shared lock, even while the lock or Swift watcher is still waiting.
+wait_for_test_event() {
+    if [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then
+        "$@" &
+        wait "$!"
+    else
+        "$@"
+    fi
+}
+
 # Runs the command after $2 with its output in $1, ending it once it has run $2 seconds: a step that hangs fails the
 # run instead of holding it (once xcodebuild -resolvePackageDependencies deadlocked and held a run for two hours).
 # Returns the command's status, or 124 when it was ended.
@@ -336,7 +348,7 @@ run_limited() {
     local log="$1" limit="$2" pid rc; shift 2
     : > "$log"
     "$@" >> "$log" 2>&1 & pid=$!
-    if /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" "$log" "$limit" "$limit"; then
+    if wait_for_test_event /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" "$log" "$limit" "$limit"; then
         wait "$pid"
     else
         rc=$?
@@ -379,7 +391,7 @@ take_heavy_lock() {
     note="$(basename "$root") (test.sh $tier, pid $$, since $(date '+%Y-%m-%d %H:%M:%S'))"
     /usr/bin/python3 -I "$root/scripts/test-events.py" hold "$heavy_lock" "$$" "$lock_held_file" "$note" \
         < /dev/null & lock_pid=$!
-    if /usr/bin/python3 -I "$root/scripts/test-events.py" lock-ready \
+    if wait_for_test_event /usr/bin/python3 -I "$root/scripts/test-events.py" lock-ready \
         "$lock_pid" "$heavy_lock" "$lock_held_file" "$(( lock_minutes * 60 ))" --note "$note"; then
         return 0
     else
@@ -1521,7 +1533,9 @@ start_status
 case "$tier" in fast|build|ios18) ;; *) select_runtime ;; esac
 ios18_preflight
 case "$tier" in
-    fast) tier_fast ;;
+    fast)
+        if [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then take_heavy_lock; fi
+        tier_fast ;;
     app)  start_heavy; start_first_boot; build_for_testing; tier_app ;;
     ui)   start_heavy; start_first_boot; build_for_testing; tier_ui ;;
     all)  start_heavy; start_first_boot; check_strings; start_fast_beside; build_for_testing; tier_app; tier_ui

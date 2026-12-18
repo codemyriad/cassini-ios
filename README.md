@@ -423,6 +423,8 @@ turns it on.
 
 On GitHub, `.github/workflows/ci.yml` runs harness regressions, `scripts/test.sh fast` and `scripts/test.sh build`
 with Xcode 27.0 on the configured trusted runner pool (hosted fallback for forks/unset configuration).
+The [optional SP runner](docs/ci-profile.md#opt-in-package-builds-on-sp) handles package tests and builds for
+ordinary same-repository PRs and main pushes. Harness and performance checks stay on their original runners.
 The [observational simulator workflow](docs/simulator-gate.md) runs `scripts/test.sh simulator` on rented self-hosted
 iOS runners for same-repository PRs, nightly schedules and manual main dispatches. Every run keeps the full default
 runtime coverage. Ordinary PRs run the iOS 18 smoke list plus all `AccessibilityAuditTests` and `WideScreenTests`,

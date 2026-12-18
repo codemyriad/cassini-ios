@@ -90,6 +90,36 @@ Raw `measurements.json`, per-command logs, environment metadata, driver script a
 with the profiling evidence. Final qualification uses current main (including #107) plus this workflow/docs change;
 the comparison above deliberately uses identical source on both sides.
 
+## Opt-in package builds on SP
+
+The `CI / Package tests and build` job can run on a separate rented Mac (SP) while scw32 handles the simulator gate.
+The checkout, pinned format vectors, package tests, unsigned simulator build, embedded-minimum-OS checks and failure
+logs stay the same. The build targets a generic simulator and boots no devices. A dedicated runner can reduce queue
+time when scw32 is busy. Compare queue, lock wait and total times on both hosts before drawing conclusions.
+
+1. Keep the [server-side fork approval boundary](simulator-gate.md) in force. A PR can edit the workflow itself.
+   Never authorize fork code on either self-hosted pool. Use a separate `codemyriad/cassini-ios` runner registration
+   and work directory on SP with labels `self-hosted, macOS, ARM64, cm-ios-build`. Keep `cm-mac-m4` and release
+   labels off that registration. Leave the separate Mac repository registration unchanged. SP needs no signing
+   identity or private `cassini-ux` access.
+2. Run the service under the same macOS account as Mac CI so both use `~/.zirmeto-heavy.lock`. Verify XcodeGen,
+   CMake, Python 3, the iOS Simulator SDK and `xcrun simctl list devices` in the runner environment. Use
+   `DEVELOPER_DIR=/Applications/Xcode_27.0.app/Contents/Developer` for these checks and confirm `xcodebuild -version`
+   reports Xcode 27.0. The job sets this path locally, leaving the machine's default Xcode untouched.
+3. With the runner online and `CM_MAC_RUNNER=cm-mac-m4` already enabled, set the Actions repository variable
+   `CM_IOS_BUILD_RUNNER=cm-ios-build`. Check the assigned runner on a same-repository PR (opened, synchronized or
+   reopened without `full-ci`) and a main push. On SP, `ZIRMETO_LOCK_FAST=1` makes `fast` acquire the shared lock
+   and release it before `build` acquires it normally. Both waits count towards the existing 150-minute job limit.
+   Ordinary local `fast` runs stay unlocked.
+
+Schedules, manual dispatches and `full-ci` PRs include performance tests and stay on `cm-mac-m4` with the harness,
+private brand comparison and GUI work. The simulator gate, screenshots, release jobs, cancellation rules and
+`drmeyers/test-all` remain unchanged. Fork PRs and jobs without the original trusted opt-in use hosted `xcode-27`.
+
+To roll back, remove **only** `CM_IOS_BUILD_RUNNER`. Newly queued trusted builds return to `cm-mac-m4`. GitHub
+queues a job for its selected labels even if SP goes offline. Keep SP available until already targeted jobs drain,
+including main-push evidence for TestFlight.
+
 ## Next two cuts: serial simulator residency
 
 For a run explicitly forced to one phone then iPad (`ZIRMETO_UI_WORKERS=0`), delay the first simulator boot until

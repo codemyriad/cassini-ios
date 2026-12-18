@@ -81,7 +81,7 @@ class LifecycleTests(unittest.TestCase):
 
     def shell(self, code):
         functions = "\n".join(function(name) for name in (
-            "process_tree", "signal_all", "end_tree", "run_limited", "run_watched"))
+            "process_tree", "signal_all", "end_tree", "wait_for_test_event", "run_limited", "run_watched"))
         process = subprocess.Popen(["/bin/bash", "-c", f'root={str(ROOT)!r}\n' + functions + "\n" + code],
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(process.stdout.close)
@@ -99,6 +99,7 @@ root={str(ROOT)!r}
 heavy_lock={str(lock)!r}
 lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
 die() {{ echo "$*" >&2; exit 1; }}
+{function("wait_for_test_event")}
 {function("take_heavy_lock")}
 {function("release_heavy_lock")}
 trap release_heavy_lock EXIT
@@ -136,6 +137,7 @@ heavy_lock={str(lock)!r}
 lock_minutes=1; lock_pid=""; lock_held_file=""; tier=simulator
 first_iphone=""; boot_pid=""; fast_pid=""
 die() {{ echo "$*" >&2; exit 1; }}
+{function("wait_for_test_event")}
 {function("take_heavy_lock")}
 {function("release_heavy_lock")}
 {function("yield_heavy_lock")}
@@ -247,6 +249,7 @@ step_start() {{ :; }}
 step_end() {{ :; }}
 our_clones() {{ echo "UDID-1 $(cat {str(state_file)!r}) ts-wt-iphone-1"; }}
 {xcrun_fn}
+{function("wait_for_test_event")}
 {function("take_heavy_lock").replace('"$root/scripts/test-events.py"', '"$real_root/scripts/test-events.py"')}
 {function("release_heavy_lock")}
 {function("shutdown_clones")}

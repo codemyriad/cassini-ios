@@ -693,14 +693,87 @@ wait $!
                 self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
 
     def test_a_fast_run_leaves_the_clones_alone_even_with_keep_sims_0(self):
-        # fast never takes the host lock, so it never shuts down clones another run of this worktree may be using.
+        # A regular local fast run stays unlocked and never touches another run's simulators.
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
         self.git_fixture(h)
-        result = h.run("fast", ZIRMETO_KEEP_SIMS="0")
+        result = h.run("fast", ZIRMETO_KEEP_SIMS="0", ZIRMETO_IOS_LOCK_HELD="")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((h.home / ".zirmeto-heavy.lock").exists())
         self.assertIn("swift | test", "\n".join(h.calls()))
         self.assertFalse([c for c in h.calls() if "simctl | shutdown" in c])
         self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
+
+    def test_locked_fast_holds_the_mac_build_lock_for_both_checks_then_releases_it(self):
+        import fcntl
+        h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
+        probe = textwrap.dedent("""\
+            #!/usr/bin/python3 -I
+            import fcntl, os, sys
+            from pathlib import Path
+            with (Path(os.environ["HOME"]) / ".zirmeto-heavy.lock").open("r+") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    with (Path(os.environ["STUB"]) / "calls").open("a") as calls:
+                        print(Path(sys.argv[0]).name, file=calls)
+                else:
+                    sys.exit("package tests ran outside the shared lock")
+        """)
+        for path in (h.root / "scripts/check-strings.sh", h.stub / "bin/swift"):
+            path.write_text(probe)
+        result = h.run("fast", ZIRMETO_LOCK_FAST="1", ZIRMETO_IOS_LOCK_HELD="", ZIRMETO_HEAVY_LOCK_HELD="1",
+                       ZIRMETO_KEEP_SIMS="0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(h.calls(), ["check-strings.sh", "swift"])
+        self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
+        with (h.home / ".zirmeto-heavy.lock").open("r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_locked_fast_cancellation_stops_workers_before_unlock_without_clone_cleanup(self):
+        import fcntl
+        import select
+        import signal
+        h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
+        (h.stub / "bin/swift").write_text(textwrap.dedent("""\
+            #!/usr/bin/python3 -I
+            import fcntl, os, signal, sys
+            from pathlib import Path
+            def stop(*_):
+                with (Path(os.environ["HOME"]) / ".zirmeto-heavy.lock").open("r+") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        (Path(os.environ["STUB"]) / "stopped-while-locked").touch()
+                sys.exit(0)
+            signal.signal(signal.SIGTERM, stop)
+            os.write(int(os.environ["READY_WRITE"]), b"R")
+            signal.pause()
+        """))
+        read_fd, write_fd = os.pipe()
+        env = h.env(ZIRMETO_LOCK_FAST="1", ZIRMETO_IOS_LOCK_HELD="", ZIRMETO_KEEP_SIMS="0",
+                    READY_WRITE=str(write_fd))
+        process = subprocess.Popen(["/bin/bash", str(h.root / "scripts/test.sh"), "fast"], env=env,
+            pass_fds=(write_fd,), start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        os.close(write_fd)
+        try:
+            self.assertTrue(select.select([read_fd], [], [], 30)[0])
+            self.assertEqual(os.read(read_fd, 1), b"R")
+            process.send_signal(signal.SIGTERM)  # Only the owning shell, while Swift is still running.
+            output, _ = process.communicate(timeout=30)
+            self.assertEqual(process.returncode, 143, output)
+            self.assertIn("FAILED (fast)", output)
+            self.assertTrue((h.stub / "stopped-while-locked").exists(), output)
+            self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
+            with (h.home / ".zirmeto-heavy.lock").open("r+") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=30)
+            process.stdout.close()
+            os.close(read_fd)
 
     # lock-ready as test.sh calls it, answering at once from a non-blocking flock instead of waiting out its deadline
     # (at least 5 s): 124, its "not within the wait" status, while another process holds the lock. Any other command
@@ -737,6 +810,20 @@ sys.exit("the lock was free: this test must hold it")
         calls = [c for c in h.calls() if c.startswith(("lock-ready", "xcodebuild")) or "simctl | shutdown" in c]
         self.assertEqual(calls, ["lock-ready | <TMP>/home/heavy.lock | 120"])
         self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
+
+    def test_locked_fast_refuses_to_run_while_mac_holds_the_default_lock(self):
+        import fcntl
+        h = Harness(self)
+        scripts = h.root / "scripts"
+        (scripts / "test-events.py").rename(scripts / "test-events-real.py")
+        (scripts / "test-events.py").write_text(self.LOCK_READY_NOW)
+        with (h.home / ".zirmeto-heavy.lock").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result = h.run("fast", ZIRMETO_LOCK_FAST="1", ZIRMETO_IOS_LOCK_HELD="",
+                           ZIRMETO_HEAVY_LOCK_HELD="1", ZIRMETO_LOCK_MINUTES="120")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("host busy", result.stderr)
+        self.assertEqual(h.calls(), ["lock-ready | <TMP>/home/.zirmeto-heavy.lock | 7200"])
 
     def test_a_zirmeto_runtime_run_still_shuts_its_clones_down_at_the_end(self):
         h = Harness(self)

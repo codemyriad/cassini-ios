@@ -156,18 +156,32 @@ jobs:
   fast-and-build:
     name: Package tests and build
     if: ${{ github.event.action != 'labeled' || github.event.label.name == 'full-ci' }}
-    # Xcode 27.0 (27A266a), the build drmeyers' gate uses. Hosted runners have Xcode 27 only on this preview image; the
-    # GA macos-26 image's Xcode 26.6 (Swift 6.2) does not compile the package tests. Trusted runs with
-    # CM_MAC_RUNNER=cm-mac-m4 use the self-hosted Apple Silicon runners; fork PRs and unset values keep xcode-27.
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.CM_MAC_RUNNER == 'cm-mac-m4' && fromJSON('["self-hosted","macOS","ARM64","cm-mac-m4"]') || 'xcode-27' }}
+    # Keep both pools behind the same trust boundary. Only headless builds can use cm-ios-build.
+    # Schedule, dispatch and full-ci run hosted performance tests on the original pool.
+    runs-on: >-
+      ${{ (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+          && vars.CM_MAC_RUNNER == 'cm-mac-m4'
+          && (github.repository == 'codemyriad/cassini-ios' && vars.CM_IOS_BUILD_RUNNER == 'cm-ios-build'
+              && ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+                  (github.event_name == 'pull_request' &&
+                   (github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened') &&
+                   !contains(github.event.pull_request.labels.*.name, 'full-ci')))
+              && fromJSON('["self-hosted","macOS","ARM64","cm-ios-build"]')
+              || fromJSON('["self-hosted","macOS","ARM64","cm-mac-m4"]'))
+          || 'xcode-27' }}
     # Shared hosts serialize this build with simulator gates. Allow 120 minutes for two queued gates
     # plus the existing 30-minute work budget; compilation and simulator work still share one host lock.
     timeout-minutes: 150
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       ZIRMETO_CONFORMANCE_REQUIRED: '1'
       ZIRMETO_KEEP_SIMS: '0'
       ZIRMETO_UI_WORKERS: '0'
       ZIRMETO_LOCK_MINUTES: '120'
+      # Each CI step owns its lock. Never inherit a service's lock override or nested-call marker.
+      ZIRMETO_HEAVY_LOCK: ''
+      ZIRMETO_IOS_LOCK_HELD: ''
     steps:
       - uses: actions/checkout@v7
         with:
@@ -178,12 +192,12 @@ jobs:
           repository: codemyriad/cassini-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
           path: cassini-format
-      # A named path, not a glob or the image's default (Xcode 27.1 there): a new default must not change the toolchain.
-      - name: Select Xcode 27.0
+      - name: Verify Xcode 27.0
         run: |
-          test -d /Applications/Xcode_27.0.app || { echo "::error::Xcode 27.0 is not on this image"; ls -d /Applications/Xcode*; exit 1; }
-          sudo xcode-select -s /Applications/Xcode_27.0.app
-          xcodebuild -version
+          test -d "$DEVELOPER_DIR" || { echo "::error::Missing $DEVELOPER_DIR"; exit 1; }
+          version=$(xcodebuild -version)
+          printf '%s\n' "$version"
+          grep -Fxq 'Xcode 27.0' <<< "$version" || { echo "::error::Expected Xcode 27.0 in $DEVELOPER_DIR"; exit 1; }
           swift --version
       - name: Install XcodeGen and CMake
         run: |
@@ -191,7 +205,17 @@ jobs:
           command -v cmake >/dev/null || brew install cmake
       - name: String catalogs and package tests
         working-directory: zirmeto-ios
-        run: scripts/test.sh fast
+        # SP shares this account with Mac builds. Release the lock before the build step takes it again.
+        env:
+          ZIRMETO_LOCK_FAST: >-
+            ${{ runner.environment == 'self-hosted' && github.repository == 'codemyriad/cassini-ios'
+                && vars.CM_MAC_RUNNER == 'cm-mac-m4' && vars.CM_IOS_BUILD_RUNNER == 'cm-ios-build'
+                && env.ZIRMETO_PERF_GATE != '1'
+                && ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+                    (github.event_name == 'pull_request' &&
+                     (github.event.action == 'opened' || github.event.action == 'synchronize' || github.event.action == 'reopened')))
+                && '1' || '0' }}
+        run: exec scripts/test.sh fast
       - name: Build for testing (and hosted tests on nightly / full-ci)
         working-directory: zirmeto-ios
         run: |
