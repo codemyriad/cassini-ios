@@ -480,6 +480,8 @@ class CiRunnerSelectionTests(unittest.TestCase):
         perf = re.search(r"(?m)^  ZIRMETO_PERF_GATE: \$\{\{ (.+) \}\}$", ci).group(1)
         fast = ci.split("- name: String catalogs and package tests\n")[1].split("\n      - ", 1)[0]
         self.assertIn("run: exec scripts/test.sh fast", fast)
+        build = ci.split("- name: Build for testing (", 1)[1].split("\n      - ", 1)[0]
+        self.assertRegex(build, r"(?m)^ +else\n +exec scripts/test.sh build\n +fi$")
         lock = re.search(r"ZIRMETO_LOCK_FAST: >-\s+\$\{\{ (.*?) \}\}", fast, re.S).group(1)
         lock = " ".join(lock.split())
         enabled = {"CM_MAC_RUNNER": "cm-mac-m4", "CM_IOS_BUILD_RUNNER": "cm-ios-build"}

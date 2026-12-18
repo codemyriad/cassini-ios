@@ -368,7 +368,7 @@ class FullRunTests(unittest.TestCase):
             signal.pause()
         ''')
         functions = '\n'.join(function(name) for name in (
-            'process_tree', 'signal_all', 'end_tree', 'end_own_processes', 'summary'))
+            'process_tree', 'signal_all', 'end_tree', 'end_own_processes', 'exit_on_signal', 'summary'))
         script = f'''#!/bin/bash
 if [ "$1" = clean ]; then
     if [ -f {shlex.quote(str(owner_file))} ]; then
@@ -518,7 +518,7 @@ process_tree $PPID
             signal.pause()
         ''')
         functions = '\n'.join(function(name) for name in (
-            'process_tree', 'signal_all', 'end_tree', 'end_own_processes', 'summary'))
+            'process_tree', 'signal_all', 'end_tree', 'end_own_processes', 'exit_on_signal', 'summary'))
         code = f'''\
 root={shlex.quote(str(ROOT))}
 logs={shlex.quote(str(h.stub))}
@@ -729,51 +729,152 @@ wait $!
         with (h.home / ".zirmeto-heavy.lock").open("r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
-    def test_locked_fast_cancellation_stops_workers_before_unlock_without_clone_cleanup(self):
-        import fcntl
-        import select
+    def start_cancellable_tier(self, h, tier, **extra):
         import signal
-        h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
-        (h.stub / "bin/swift").write_text(textwrap.dedent("""\
-            #!/usr/bin/python3 -I
-            import fcntl, os, signal, sys
-            from pathlib import Path
-            def stop(*_):
-                with (Path(os.environ["HOME"]) / ".zirmeto-heavy.lock").open("r+") as lock:
-                    try:
-                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    except BlockingIOError:
-                        (Path(os.environ["STUB"]) / "stopped-while-locked").touch()
-                sys.exit(0)
-            signal.signal(signal.SIGTERM, stop)
-            os.write(int(os.environ["READY_WRITE"]), b"R")
-            signal.pause()
-        """))
-        read_fd, write_fd = os.pipe()
-        env = h.env(ZIRMETO_LOCK_FAST="1", ZIRMETO_IOS_LOCK_HELD="", ZIRMETO_KEEP_SIMS="0",
-                    READY_WRITE=str(write_fd))
-        process = subprocess.Popen(["/bin/bash", str(h.root / "scripts/test.sh"), "fast"], env=env,
-            pass_fds=(write_fd,), start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        os.close(write_fd)
-        try:
-            self.assertTrue(select.select([read_fd], [], [], 30)[0])
-            self.assertEqual(os.read(read_fd, 1), b"R")
-            process.send_signal(signal.SIGTERM)  # Only the owning shell, while Swift is still running.
-            output, _ = process.communicate(timeout=30)
-            self.assertEqual(process.returncode, 143, output)
-            self.assertIn("FAILED (fast)", output)
-            self.assertTrue((h.stub / "stopped-while-locked").exists(), output)
-            self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
-            with (h.home / ".zirmeto-heavy.lock").open("r+") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
+        env = h.env(ZIRMETO_LOCK_FAST="1" if tier == "fast" else "", ZIRMETO_IOS_LOCK_HELD="",
+                    ZIRMETO_KEEP_SIMS="0", ZIRMETO_LOCK_MINUTES="120", **extra)
+        process = subprocess.Popen(["/bin/bash", str(h.root / "scripts/test.sh"), tier], env=env,
+            start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+        def cleanup():
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             process.wait(timeout=30)
             process.stdout.close()
-            os.close(read_fd)
+        self.addCleanup(cleanup)
+        return process
+
+    def test_cancel_during_timeout_finishes_the_same_tree_before_unlock(self):
+        h = Harness(self)
+        # Bash defers INT until the five-second watcher returns. The command exited on TERM,
+        # so the orphaned compiler is no longer discoverable by a second scan.
+        (h.root / "scripts/test-events.py").write_text(
+            "import os, signal\nos.kill(os.getppid(), signal.SIGINT)\n")
+        result = h.shell(["end_tree", "end_own_processes"], """
+            process_tree() { echo 'worker command'; }
+            signal_all() { echo "$*"; }
+            pgrep() { :; }
+            trap 'exit 130' INT
+            trap end_own_processes EXIT
+            end_tree command
+        """)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["TERM worker command", "KILL worker command"])
+
+    def test_summary_does_not_make_shutdown_or_status_helpers_ignore_termination(self):
+        h = Harness(self)
+        result = h.shell(["exit_on_signal", "summary"], """
+            tier=all; timings=""; started_all=$(date +%s)
+            heavy_started=1; keep_sims=0; runtime_tag=""
+            end_own_processes() { :; }
+            probe() { /usr/bin/python3 -I -c 'import signal; print(signal.getsignal(signal.SIGTERM) == signal.SIG_IGN)'; }
+            shutdown_clones() { probe; }
+            post_status() { probe; }
+            release_heavy_lock() { echo released; }
+            trap summary EXIT
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-3:], ["False", "False", "released"])
+
+    def test_build_cancel_during_lock_wait_does_not_start_or_take_the_next_turn(self):
+        import fcntl
+        import select
+        import signal
+        h = Harness(self)
+        with (h.home / ".zirmeto-heavy.lock").open("w+") as incumbent:
+            fcntl.flock(incumbent, fcntl.LOCK_EX)
+            incumbent.write("another build\n")
+            incumbent.flush()
+            process = self.start_cancellable_tier(h, "build")
+            self.assertTrue(select.select([process.stdout], [], [], 30)[0])
+            self.assertIn("waiting for the host: another build holds", process.stdout.readline())
+            process.send_signal(signal.SIGINT)
+            output, _ = process.communicate(timeout=10)
+            self.assertEqual(process.returncode, 130, output)
+            self.assertIn("FAILED (build)", output)
+            self.assertEqual(h.calls(), [])
+        with (h.home / ".zirmeto-heavy.lock").open("r+") as successor:
+            fcntl.flock(successor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_locked_fast_cancellation_stops_workers_before_unlock_without_clone_cleanup(self):
+        self.check_locked_cancel("fast", "swift", "test")
+
+    def test_locked_fast_interrupt_then_terminate_kills_stubborn_worker_before_unlock(self):
+        self.check_locked_cancel("fast", "swift", "test", stubborn=True)
+
+    def test_build_cancellation_stops_generation_resolve_and_compilation_before_unlock(self):
+        for tool, phase in (("xcodegen", "generate"), ("xcodebuild", "-resolvePackageDependencies"),
+                            ("xcodebuild", "build-for-testing")):
+            with self.subTest(phase=phase):
+                self.check_locked_cancel("build", tool, phase, stubborn=phase == "build-for-testing")
+
+    def check_locked_cancel(self, tier, tool, phase, stubborn=False):
+        import fcntl
+        import select
+        import signal
+        h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
+        (h.stub / "bin" / tool).write_text(textwrap.dedent("""\
+            #!/usr/bin/python3 -I
+            import fcntl, os, signal, sys
+            from pathlib import Path
+            if sys.argv[1] != os.environ["PHASE"]:
+                sys.exit(0)  # Let the real build path resolve packages before the compiler probe.
+            stub = Path(os.environ["STUB"])
+            alive = (stub / "worker").open("w")
+            fcntl.flock(alive, fcntl.LOCK_EX)
+            ready = os.open(stub / "ready", os.O_WRONLY)
+            def stop(*_):
+                with (Path(os.environ["HOME"]) / ".zirmeto-heavy.lock").open("r+") as lock:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        (stub / "stopped-while-locked").touch()
+                if os.environ["STUBBORN"] == "1":
+                    os.write(ready, b"T")
+                    return
+                sys.exit(0)
+            signal.signal(signal.SIGTERM, stop)
+            os.write(ready, b"R")
+            while True:
+                signal.pause()
+        """))
+        # A FIFO also works through /usr/bin/lockf, which launches the resolver.
+        os.mkfifo(h.stub / "ready")
+        fd = os.open(h.stub / "ready", os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, fd)
+        process = self.start_cancellable_tier(h, tier, PHASE=phase, STUBBORN=str(int(stubborn)))
+        self.assertTrue(select.select([fd], [], [], 30)[0], phase)
+        self.assertEqual(os.read(fd, 1), b"R")
+        with (h.home / ".zirmeto-heavy.lock").open("r+") as lock:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Actions signals only the step owner. Deliver the second signal inside teardown, without sleeps.
+        first = signal.SIGINT if stubborn or tier == "build" else signal.SIGTERM
+        process.send_signal(first)
+        if stubborn:
+            self.assertTrue(select.select([fd], [], [], 10)[0], "worker never received TERM")
+            self.assertEqual(os.read(fd, 1), b"T")
+            process.send_signal(signal.SIGTERM)
+        # A queued job may acquire the host lock only after the worker's lifetime lock is free.
+        probe = textwrap.dedent("""\
+            import fcntl, os
+            from pathlib import Path
+            with (Path(os.environ["HOME"]) / ".zirmeto-heavy.lock").open("r+") as host:
+                fcntl.flock(host, fcntl.LOCK_EX)
+                with (Path(os.environ["STUB"]) / "worker").open("r+") as worker:
+                    fcntl.flock(worker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        """)
+        successor = subprocess.run(["/usr/bin/python3", "-I", "-c", probe], env=h.env(),
+                                   capture_output=True, text=True, timeout=10)
+        self.assertEqual(successor.returncode, 0, "host lock released before worker exit: " + successor.stderr)
+        output, _ = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 128 + first, output)
+        self.assertIn(f"FAILED ({tier})", output)
+        if tier == "fast":
+            self.assertTrue((h.stub / "stopped-while-locked").exists(), output)
+            self.assertEqual(h.state()["devices"][R27][0]["state"], "Booted")
 
     # lock-ready as test.sh calls it, answering at once from a non-blocking flock instead of waiting out its deadline
     # (at least 5 s): 124, its "not within the wait" status, while another process holds the lock. Any other command

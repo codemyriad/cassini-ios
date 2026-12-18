@@ -231,7 +231,7 @@ jobs:
             grep -E "^Test Case '-\[ZirmetoTests\.LibraryScreenTests testAThousandNotesFilterWithoutDroppingFrames\]' passed \(" DerivedData.noindex/test-logs/hosted.log
             grep -F "(ZIRMETO_PERF_GATE=1)" DerivedData.noindex/test-logs/hosted.log
           else
-            scripts/test.sh build
+            exec scripts/test.sh build
           fi
       # Upload failure logs before `scripts/test.sh clean` rotates DerivedData.noindex/test-logs to test-logs.previous.
       - uses: actions/upload-artifact@v7

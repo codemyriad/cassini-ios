@@ -192,15 +192,23 @@ step_end() {
     local secs=$(( $(date +%s) - step_t0 ))
     timings="${timings}$(printf '%-34s %5ss' "$step_name" "$secs")"$'\n'
 }
+# Under Bash 3.2 an EXIT trap after a signal can see $? = 0. Exit explicitly so a cancelled gate never passes.
+exit_on_signal() {
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+}
 summary() {
     local rc=$?
     # EXIT traps also run in explicit subshells; $$ still names their outer Bash on macOS 3.2.
     # Only the owning shell may end workers, post a status or release its host slot.
     [ "${BASH_SUBSHELL:-0}" -eq 0 ] || return "$rc"
+    # Actions can follow INT with TERM. Finish reaping workers before releasing the lock, keeping the first status.
+    trap '' HUP INT TERM
     # A swift test beside the build that has not been waited for (a failure stopped the run) ends here.
     if [ -n "${fast_pid:-}" ]; then pkill -P "$fast_pid" 2>/dev/null || true; kill "$fast_pid" 2>/dev/null || true; fi
     # End our workers before unlocking, including a standalone locked fast tier with no simulator ownership.
     if [ "$heavy_started" = 1 ] || [ -n "${lock_pid:-}" ]; then end_own_processes; fi
+    # Do not let simulator shutdown or status helpers inherit ignored signals.
+    exit_on_signal
     printf '\n%-34s %6s\n' "step" "time"
     printf '%s' "$timings"
     printf '%-34s %5ss\n' "total" "$(( $(date +%s) - started_all ))"
@@ -318,22 +326,25 @@ PYTREE
 signal_all() { local sig="$1"; shift; for pid in "$@"; do kill -"$sig" "$pid" 2>/dev/null || true; done; }
 
 # Ends process $1 and everything it started: TERM, then KILL for what is still there five seconds later.
+pending_kill=""
 end_tree() {
     local pid="$1" pids
     pids=$(process_tree "$pid")
     [ -n "$pids" ] || return 0
     # shellcheck disable=SC2086
     signal_all TERM $pids
+    pending_kill="$pids"
     /usr/bin/python3 -I "$root/scripts/test-events.py" watch "$pid" /dev/null 5 5 || true
     # shellcheck disable=SC2086
     signal_all KILL $pids
+    pending_kill=""
     wait "$pid" 2>/dev/null || true
 }
 
-# Bash defers signal traps during a foreground command. An interruptible wait lets a cancelled package step
-# stop its workers before releasing the shared lock, even while the lock or Swift watcher is still waiting.
+# Bash defers signal traps during a foreground command. The package and build steps need an interruptible
+# wait both while queued for the shared lock and while watching their workers.
 wait_for_test_event() {
-    if [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then
+    if [ "${tier:-}" = build ] || { [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; }; then
         "$@" &
         wait "$!"
     else
@@ -428,6 +439,13 @@ yield_heavy_lock_if_idle() {
 # is not handed on while they go on.
 end_own_processes() {
     local children child
+    # Cancellation can interrupt end_tree after its grace wait. Finish that snapshot before rescanning:
+    # the parent may have exited, or waiting another five seconds could exhaust Actions' cancellation window.
+    if [ -n "${pending_kill:-}" ]; then
+        # shellcheck disable=SC2086
+        signal_all KILL $pending_kill
+        pending_kill=""
+    fi
     children=$(pgrep -P $$ || true)
     for child in $children; do [ "$child" = "${lock_pid:-}" ] || end_tree "$child"; done
 }
@@ -910,12 +928,17 @@ xcode_flags() {
         -skipMacroValidation -skipPackagePluginValidation
 }
 
+# Change directory only in run_limited's background worker. A foreground subshell would defer the owner's traps.
+generate_project() {
+    cd "$root" && exec xcodegen generate --quiet
+}
+
 build_for_testing() {
     local flags=() line
     while IFS= read -r line; do flags+=("$line"); done < <(xcode_flags)
 
     step_start "xcodegen"
-    (cd "$root" && run_logged "$logs/xcodegen.log" 300 xcodegen generate --quiet)
+    run_logged "$logs/xcodegen.log" 300 generate_project
     step_end
 
     step_start "resolve packages"
@@ -1524,10 +1547,7 @@ esac
 
 extra_xcodebuild_from_extra
 trap summary EXIT
-# A run ended by a signal must not pass: under bash 3.2 the EXIT trap of a shell killed by a signal sees $? = 0, so
-# summary printed PASSED and posted a green commit status for a run that never finished. Exiting from the signal's
-# own trap hands summary the real status.
-trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+exit_on_signal
 start_status
 # Inside the trap: a missing runtime fails the run (and the status of a run that posts one), never skips it.
 case "$tier" in fast|build|ios18) ;; *) select_runtime ;; esac
