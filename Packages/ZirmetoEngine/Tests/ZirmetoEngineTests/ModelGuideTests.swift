@@ -233,4 +233,18 @@ import Testing
         #expect(nano.files[0].downloadSha256 == ModelCatalog.cohereNanoModel.download?.sha256)
         #expect(nano.files[0].decodedSha256 == ModelCatalog.cohereNanoModel.sha256)
     }
+
+    @Test func fileDetailsListTheSharedDetectorOnNanoOnlyDevicesAndUseTheBundledWeightSize() throws {
+        var facts = ModelGuideFacts(whistleAvailable: true, parakeetCapable: false, cohereCapable: true,
+                                    speakersSupported: false, savedVoicesSupported: false, semanticSearchOffered: false)
+        let details = ModelFileDetailsPlan.build(facts: facts)
+        let whistle = try #require(details.entries.first { $0.subject == .whistle })
+        #expect(whistle.installedBytes == 16_919_407)
+        #expect(whistle.files.first?.installedBytes == whistle.installedBytes)
+        #expect(details.entries.filter { $0.subject == .sileroVad }.count == 1)
+        #expect(!details.entries.contains { $0.subject == .parakeet })
+
+        facts.cohereCapable = false
+        #expect(ModelFileDetailsPlan.build(facts: facts).entries.map(\.subject) == [.whistle])
+    }
 }

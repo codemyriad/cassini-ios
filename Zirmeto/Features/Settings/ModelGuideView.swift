@@ -15,9 +15,10 @@ enum ModelGuideFactsLoader {
 
     nonisolated static func readRemaining(in root: URL) async -> RemainingSnapshot {
         await Task.detached(priority: .utility) {
-            RemainingSnapshot(
-                parakeet: ModelCatalog.parakeet.remainingDownloadBytes(in: root),
-                cohere: ModelCatalog.cohereNano.remainingDownloadBytes(in: root),
+            let speech = ModelGuideFacts.speechTransfers(in: root)
+            return RemainingSnapshot(
+                parakeet: speech.parakeet,
+                cohere: speech.cohere,
                 speakers: ModelCatalog.diarization.remainingDownloadBytes(in: root),
                 voices: ModelCatalog.voiceprint.remainingDownloadBytes(in: root),
                 semanticSearch: ModelCatalog.semanticSearch.remainingDownloadBytes(in: root)

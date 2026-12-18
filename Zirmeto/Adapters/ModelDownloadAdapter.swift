@@ -49,12 +49,25 @@ import ZirmetoNotebook
             speech = candidate
         } else { speech = transcriber }
         let sizes = await Self.installBytes(speech: speech, analyzer: analyzer)
-        return ModelDownloadPlan.plan(speech: await speech.assetStatus(locale: Locale(identifier: context?.language ?? settings.speechLanguage)),
-                                      speakers: await analyzer.modelStatus(), forNote: noteID != nil,
-                                      identifySpeakers: settings.identifySpeakers, speakersOnly: speakersOnly,
-                                      speakersInstallBytes: sizes.speakers, speechInstallBytes: sizes.speech,
-                                      recognizer: speech.recognizer, catalog: await Self.catalog(at: models),
-                                      requestedPart: part, root: models)
+        let language = context?.language ?? settings.speechLanguage
+        return await Self.downloadPlan(
+            speech: await speech.assetStatus(locale: Locale(identifier: language)), speakers: await analyzer.modelStatus(),
+            forNote: noteID != nil, identifySpeakers: settings.identifySpeakers, speakersOnly: speakersOnly,
+            sizes: sizes, recognizer: speech.recognizer, part: part, root: models
+        )
+    }
+
+    // Both the catalogue and the transfer estimate inspect installed and staged files.
+    @concurrent private static func downloadPlan(
+        speech: ModelPartStatus, speakers: ModelPartStatus, forNote: Bool, identifySpeakers: Bool,
+        speakersOnly: Bool, sizes: (speech: Int64, speakers: Int64), recognizer: SpeechRecognizer,
+        part: ModelPart?, root: URL
+    ) async -> ModelDownloadPlan {
+        ModelDownloadPlan.plan(speech: speech, speakers: speakers, forNote: forNote,
+                               identifySpeakers: identifySpeakers, speakersOnly: speakersOnly,
+                               speakersInstallBytes: sizes.speakers, speechInstallBytes: sizes.speech,
+                               recognizer: recognizer, catalog: ModelPlan.of(root: root),
+                               requestedPart: part, root: root)
     }
 
     func speechLanguage(for noteID: UUID?) async -> String? {

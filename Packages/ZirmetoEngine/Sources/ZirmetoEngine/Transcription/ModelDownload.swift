@@ -85,11 +85,10 @@ public struct ModelDownloadPlan: Hashable, Sendable {
             if part == .speech {
                 // The speech part is missing exactly while Ultra is (the speech detector is best-effort and has no row).
                 plan.downloadBytes[part] = fullDownloadBytes(.speech)
-                if let root {
-                    plan.remainingBytes[part] = ModelPart.speech.primary.remainingDownloadBytes(in: root)
-                } else {
-                    plan.remainingBytes[part] = fullDownloadBytes(.speech)
-                }
+                // Keep the advertised model size on its row. The transfer also includes a missing
+                // best-effort detector when the installer requests it, less any reusable staged bytes.
+                let models = items(part).flatMap(\.models)
+                plan.remainingBytes[part] = remainingFor(models.isEmpty ? [part.primary] : models)
                 continue
             }
             let found = items(part)

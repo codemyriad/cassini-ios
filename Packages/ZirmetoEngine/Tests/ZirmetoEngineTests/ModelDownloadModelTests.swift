@@ -441,4 +441,29 @@ import ZirmetoNotebook
         )
         #expect(apple.remainingDownloadBytes == nil)
     }
+
+    @Test func remainingSpeechTransferCountsMissingDetectorOnceAndReusesItsPrefix() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = ModelCatalog.vad.staging(in: root)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        let download = try #require(ModelCatalog.sileroVad.download)
+        try Data(repeating: 1, count: 1024).write(to: stage.appendingPathComponent("\(download.sha256).part"))
+        func offer(_ catalog: ModelPlan) -> ModelDownloadPlan {
+            .plan(speech: .notDownloaded, speakers: .ready, forNote: true, identifySpeakers: false,
+                  speakersInstallBytes: 0, recognizer: .parakeet, catalog: catalog, root: root)
+        }
+
+        let fresh = ModelPlan.of(root: root)
+        let speech = try #require(fresh.missing.first { $0.part == .speech })
+        let plan = offer(fresh)
+        #expect(plan.displayBytes[.speech] == ModelCatalog.parakeetBytes)
+        #expect(plan.remainingDownloadBytes == ModelCatalog.parakeetBytes + ModelCatalog.vad.downloadBytes - 1024)
+        let guide = ModelGuideFacts.speechTransfers(in: root)
+        #expect(guide.parakeet == plan.remainingDownloadBytes)
+        #expect(guide.cohere == ModelCatalog.cohereNanoBytes + ModelCatalog.vad.downloadBytes - 1024)
+        #expect(plan.requiredFreeBytes == ModelPlan([speech]).requiredFreeBytes)
+        let installedDetector = ModelPlan.of { $0 == ModelCatalog.vad }
+        #expect(offer(installedDetector).remainingDownloadBytes == ModelCatalog.parakeetBytes)
+    }
 }

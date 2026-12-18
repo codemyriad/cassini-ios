@@ -89,6 +89,16 @@ public struct ModelGuideFacts: Hashable, Sendable {
         self.hasPendingRecording = hasPendingRecording
     }
 
+    /// Each speech choice is an independent install. Both reuse the same best-effort detector.
+    public static func speechTransfers(in root: URL) -> (parakeet: Int64, cohere: Int64) {
+        let detector = ModelCatalog.vad.remainingDownloadBytes(in: root)
+        func transfer(_ model: ModelDescriptor) -> Int64 {
+            let remaining = model.remainingDownloadBytes(in: root)
+            return remaining == 0 && model.ready(in: root) ? 0 : remaining + detector
+        }
+        return (transfer(ModelCatalog.parakeet), transfer(ModelCatalog.cohereNano))
+    }
+
     /// Maps local speech model verification, runnability, and selection into a guide status.
     /// Presence alone never marks a model as usable or selected.
     public static func speechState(
@@ -391,13 +401,14 @@ public struct ModelFileDetailsPlan: Hashable, Sendable {
         var entries: [ModelFileDetailEntry] = []
 
         if facts.whistleAvailable {
+            let whistleBytes: Int64 = 16_919_407  // Whistle/pins.json, whistle.cact
             entries.append(ModelFileDetailEntry(
                 id: "whistle",
                 subject: .whistle,
                 credits: "Cactus Compute — Whistle (Needle 3.3.0)",
                 source: "huggingface.co/Cactus-Compute/whistle (bundled)",
                 licence: "Apache License 2.0",
-                installedBytes: 16_900_000,
+                installedBytes: whistleBytes,
                 transferBytes: nil,
                 files: [
                     ModelFileDetailArtifact(
@@ -406,7 +417,7 @@ public struct ModelFileDetailsPlan: Hashable, Sendable {
                         downloadSha256: nil,
                         decodedSha256: "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb",
                         downloadBytes: nil,
-                        installedBytes: 16_900_000
+                        installedBytes: whistleBytes
                     )
                 ]
             ))
@@ -419,6 +430,10 @@ public struct ModelFileDetailsPlan: Hashable, Sendable {
                 credits: "moondream/parakeet-ultra (NVIDIA Parakeet TDT 0.6B v3)",
                 licence: "CC BY 4.0"
             ))
+        }
+
+        // Both transcription installers can fetch this detector, including on Nano-only devices.
+        if facts.parakeetCapable || facts.cohereCapable {
             entries.append(fromDescriptor(
                 ModelCatalog.vad,
                 subject: .sileroVad,
