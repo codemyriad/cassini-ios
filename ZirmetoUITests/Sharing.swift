@@ -11,7 +11,17 @@ extension XCUIApplication {
         let ready = poll(within: max(timeout, uiWaitFloor)) {
             let candidates = list.exists ? scoped + floating : floating
             for candidate in candidates where candidate.exists && candidate.isHittable {
-                found = candidate
+                // iOS 27 can first return the floating header through the temporary "close"
+                // label. That query stops matching while the item settles, even though its
+                // identifier stays header.closeButton. Tap through the stable identifier.
+                guard let snapshot = try? candidate.snapshot() else { continue }
+                if snapshot.identifier == "header.closeButton" {
+                    let header = self.buttons["header.closeButton"].firstMatch
+                    guard header.exists, header.isHittable else { continue }
+                    found = header
+                } else {
+                    found = candidate
+                }
                 return true
             }
             return false
