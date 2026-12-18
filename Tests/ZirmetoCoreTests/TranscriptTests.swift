@@ -98,6 +98,25 @@ import Testing
         #expect(transcript.json() == #"{"format":"cassini.words.v1","language":"it","wordCount":1,"items":[{"speaker":"spk_1","startMs":0,"endMs":20,"text":"Hello"}]}"#)
         #expect(Transcript([]).json() == #"{"format":"cassini.words.v1","wordCount":0,"items":[]}"#)
     }
+
+    @Test func sealedWordBytesKeepEscapesIntegerSpellingAndFieldOrder() {
+        // The writer accepts Int64 even outside the reader's narrower interval.
+        let body = Transcript([
+            Word("\"/\\\r", .min, .max, "Hi\t\u{0} 🍎", lowConfidenceSpeaker: true),
+            Word("b", 0, 1, "東京")
+        ], language: "it\n").json()
+        let expected = #"{"format":"cassini.words.v1","language":"it\n","wordCount":2,"items":["#
+            + #"{"speaker":"\"/\\\r","startMs":-9223372036854775808,"endMs":9223372036854775807,"text":"Hi\t\u0000 🍎","lowConfidenceSpeaker":true},"#
+            + #"{"speaker":"b","startMs":0,"endMs":1,"text":"東京"}]}"#
+        #expect(body.utf8.elementsEqual(expected.utf8))
+    }
+
+    @Test func theSealDistinguishesCanonicallyEquivalentUTF8Spellings() {
+        let composed = Transcript([Word("a", 0, 1, "\u{e9}")]).json()
+        let decomposed = Transcript([Word("a", 0, 1, "e\u{301}")]).json()
+        #expect(composed == decomposed)
+        #expect(!composed.utf8.elementsEqual(decomposed.utf8))
+    }
 }
 
 extension TranscriptTests {

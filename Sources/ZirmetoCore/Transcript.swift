@@ -35,16 +35,29 @@ public struct Transcript: Hashable, Sendable {
 
     /** The word body as the seal writes it: compact JSON, with `language` only when it is known. */
     public func json() -> String {
-        var body = JSONObject([("format", .string(Self.format))])
-        if !language.isEmpty { body["language"] = .string(language) }
-        body["wordCount"] = .int(words.count)
-        body["items"] = .array(words.map { w in
-            var item = JSONObject([("speaker", .string(w.speaker)), ("startMs", .int(w.startMs)),
-                                   ("endMs", .int(w.endMs)), ("text", .string(w.text))])
-            if w.lowConfidenceSpeaker { item["lowConfidenceSpeaker"] = .bool(true) }
-            return .object(item)
-        })
-        return body.serialized()
+        // Write in seal order directly into the body. A long recording can have over
+        // 100,000 words, each of which would otherwise need its own JSON object.
+        var body = #"{"format":"#
+        // About 110 bytes per word with a diarization id. Cap the hint, never the output.
+        let estimate = 112
+        body.reserveCapacity(min(words.count, ZirmetoPayload.maxRaw / estimate) * estimate)
+        JSON.quote(Self.format, into: &body)
+        if !language.isEmpty {
+            body += #","language":"#
+            JSON.quote(language, into: &body)
+        }
+        body += #","wordCount":\#(words.count),"items":["#
+        for (index, word) in words.enumerated() {
+            if index != 0 { body += "," }
+            body += #"{"speaker":"#
+            JSON.quote(word.speaker, into: &body)
+            body += #","startMs":\#(word.startMs),"endMs":\#(word.endMs),"text":"#
+            JSON.quote(word.text, into: &body)
+            if word.lowConfidenceSpeaker { body += #","lowConfidenceSpeaker":true"# }
+            body += "}"
+        }
+        body += "]}"
+        return body
     }
 
     public static func fromJSON(_ json: String) throws -> Transcript {
