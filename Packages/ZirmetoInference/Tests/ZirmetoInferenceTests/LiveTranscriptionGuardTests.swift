@@ -94,6 +94,32 @@ import Testing
         withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
     }
 
+    @Test func coherePublishesAClosedPhraseWithoutWaitingForTheNextWholeSecond() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let snapshots = Mutex<[Int]>([]), calls = Mutex(0)
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
+            calls.withLock { $0 += 1 }
+        })
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: NativeBudget(),
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
+            onLiveWords: { _, words, _ in snapshots.withLock { $0.append(words.count) } }
+        )
+        // The first burst ends at 550 ms. With only 1 s safe, there is too little silence to close it.
+        let pcm = Self.make48kPCM16LE(seconds: 2), bytesPerTenth = 9_600
+        try Self.writeCAF(to: url, pcm: pcm.prefix(11 * bytesPerTenth), finalized: false)
+        await pre.runOnce(noteID: id, captureURL: url)
+        #expect(calls.withLock { $0 } == 0)
+        // Now 1.7 s are safe. The first span has closed and the second must stay open.
+        try Self.appendCAF(to: url, extraPCM: pcm[11 * bytesPerTenth ..< 18 * bytesPerTenth])
+        await pre.runOnce(noteID: id, captureURL: url)
+        #expect(calls.withLock { $0 } == 1)
+        #expect(snapshots.withLock { $0 } == [5])
+    }
+
     @Test func cohereGrowingCAFPausesForMemoryWarningAndResumesWithoutRepeatingWords() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -105,7 +131,8 @@ import Testing
         let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
             calls.withLock { $0 += 1 }
         })
-        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        // Only one closed phrase before the memory warning.
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 2), finalized: false)
         let pre = CAFPrefixPrecomputer(
             checkpoints: checkpoint, budget: budget, mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
             pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false },
@@ -127,7 +154,7 @@ import Testing
         await paused.wait()
         #expect(!budget.isHeld)
         #expect(calls.withLock { $0 } == 1)
-        try Self.appendCAF(to: url, extraPCM: Self.make48kPCM16LE(seconds: 3, startSecond: 3))
+        try Self.appendCAF(to: url, extraPCM: Self.make48kPCM16LE(seconds: 3, startSecond: 2))
         warning.withLock { $0 = false }
         pre.wake()
         await complete.wait()
@@ -172,7 +199,7 @@ import Testing
                 finish.wait()
             }
         })
-        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 2), finalized: false)
         let pre = CAFPrefixPrecomputer(
             checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
             mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },

@@ -644,16 +644,19 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     guard rate == 48_000 || rate == 16_000 else { throw TranscriptionError.failed(.audio) }
                     let safe = try reader.safeThroughFrame(safetyMarginFrames: safetyMarginFrames)
                     guard safe >= cursor else { throw LiveCAFReader.Error.shortRead }
-                    // Same one-second source blocks as WhistleAudioReader. The streaming FIR holds back
-                    // its own 48 frames of lookahead, in addition to the margin behind the writer.
-                    if safe - cursor >= UInt64(rate) {
-                        let block = try reader.readFloats(fromFrame: cursor, frameCount: UInt64(rate))
+                    // A phrase can close between whole seconds. At the existing poll cadence take
+                    // up to a second, ignoring tiny writes while catching up. The streaming FIR
+                    // retains its own 48 frames of lookahead beyond the margin behind the writer.
+                    let minimum = UInt64(rate) / 10
+                    let count = min(safe - cursor, UInt64(rate))
+                    if count >= minimum {
+                        let block = try reader.readFloats(fromFrame: cursor, frameCount: count)
                         let step = try await worker.consume(block, start: {
                             try transcriber.recordingSession(url: captureURL, rate: rate, cancel: cancel)
                         }, check: check)
                         loaded = step.loaded
                         try check(loaded)
-                        cursor += UInt64(rate)
+                        cursor += count
                         if !step.words.isEmpty, onLiveWords != nil {
                             draftBytes += step.words.reduce(0) { $0 + 96 + $1.text.utf8.count }
                             guard draftBytes <= CohereDiskRawCache.maximumBytes else { throw CancellationError() }
@@ -661,7 +664,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         }
                         // After resuming a long recording, replay cached words as one snapshot. Rebuilding
                         // the entire board for every old phrase makes catch-up quadratic.
-                        if words.count > publishedCount, step.decoded || safe - cursor < UInt64(rate) {
+                        if words.count > publishedCount, step.decoded || safe - cursor < minimum {
                             onLiveWords?(noteID, words, .cohereNano)
                             publishedCount = words.count
                         }

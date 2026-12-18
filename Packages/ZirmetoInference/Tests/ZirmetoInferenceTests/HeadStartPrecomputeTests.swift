@@ -154,10 +154,10 @@ import Testing
                 useCohere.withLock { $0 = true }
             }
             #expect(!budget.isHeld)
-            #expect(calls.withLock { $0.count } == 4)
+            #expect(calls.withLock { $0.count } == 5)
             // A pause/resume on the same writer cannot flush or re-decode the last open phrase.
             await follower.runOnce(noteID: note.id, captureURL: url)
-            #expect(calls.withLock { $0.count } == 4)
+            #expect(calls.withLock { $0.count } == 5)
             await follower.stop(noteID: note.id)
         }
         calls.withLock { $0.removeAll() }
@@ -272,7 +272,7 @@ import Testing
         let cold = try await cohereLane(prefix: nil, final: pcm)
         for (live, final) in [("mtl0", "cpu"), ("cpu", "mtl0"), ("mtl0", "mtl0")] {
             let warm = try await cohereLane(prefix: pcm, final: pcm, liveBackend: live, finalBackend: final)
-            #expect(warm.calls.count == (live == final ? 2 : 6))
+            #expect(warm.calls.count == (live == final ? 1 : 6))
             #expect(normalized(warm.note) == normalized(cold.note))
         }
     }
@@ -281,7 +281,7 @@ import Testing
         let pcm = Self.make48kPCM16LE(seconds: 6)
         let warm = try await cohereLane(prefix: pcm, final: pcm, switchFromWhistle: true)
         let cold = try await cohereLane(prefix: nil, final: pcm)
-        #expect(warm.calls == Array(cold.calls.suffix(2)))
+        #expect(warm.calls == Array(cold.calls.suffix(1)))
         #expect(normalized(warm.note) == normalized(cold.note))
     }
 
@@ -292,12 +292,12 @@ import Testing
         for final in [original, repaired] {
             let cold = try await cohereLane(prefix: nil, final: final)
             let warm = try await cohereLane(prefix: original, final: final)
-            #expect(warm.live.count == 20)
+            #expect(warm.live.count == 25)
             #expect(warm.live.allSatisfy { $0.speaker.isEmpty })
             #expect(warm.calls.count < cold.calls.count)
             if final == original {
                 #expect(cold.calls.count == 6)
-                #expect(warm.calls == Array(cold.calls.suffix(2)))
+                #expect(warm.calls == Array(cold.calls.suffix(1)))
             } else {
                 #expect(warm.calls.first == cold.calls.first)
                 #expect(warm.note.transcript.flatMap(\.draftWords).first?.text == "Buonasera")
