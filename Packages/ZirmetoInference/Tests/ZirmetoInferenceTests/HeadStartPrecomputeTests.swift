@@ -167,9 +167,10 @@ import Testing
             SpeakerTurn(speakerID: "one", start: 0, end: 1.5),
             SpeakerTurn(speakerID: "two", start: 1.5, end: 6)
         ])
+        let provenance = ProvenanceFiles(notes: store)
         let runner = TranscriptionJob(
             notes: store, transcriber: transcriber, analyzer: analyzer, checkpoints: files,
-            provenance: ProvenanceFiles(notes: store), host: TestJobHost(store: store, identifySpeakers: true) { _ in },
+            provenance: provenance, host: TestJobHost(store: store, identifySpeakers: true) { _ in },
             clock: SystemClock(), budget: budget, availableMemory: { 2 << 30 }
         )
         let job = Job(noteID: note.id, seq: 1, kind: .transcribe, state: .running, language: "", enqueuedAt: Date(),
@@ -177,7 +178,14 @@ import Testing
         let outcome = await runner.run(job, stop: StopSignal()) { _ in }
         #expect(outcome == .done)
         #expect(!FileManager.default.fileExists(atPath: files.directory(for: note.id).path))
-        return (try #require(await store.note(note.id)), live.withLock { $0 }, calls.withLock { $0 })
+        let saved = try #require(await store.note(note.id))
+        let exported = try #require(provenance.provenance(for: saved))
+        #expect(exported.model == ModelCatalog.cohereNanoProvenanceModel)
+        #expect(exported.language == saved.language)
+        #expect(exported.recognitionProfile == CohereFinalProfile.default.rawValue)
+        #expect(exported.speakerDiarization?.speakerCount == 2)
+        #expect(exported.speakerDiarization?.turnCount == 2)
+        return (saved, live.withLock { $0 }, calls.withLock { $0 })
     }
 
     @MainActor @Test(.timeLimit(.minutes(1)))
@@ -400,6 +408,10 @@ import Testing
         #expect(headProv.segmentation == baseProv.segmentation)
         #expect(headProv.language == baseProv.language)
         #expect(headProv.resumedFromMs == baseProv.resumedFromMs)
+        // Comparing two absent records would let a missing speaker handoff pass.
+        let diarization = try #require(baseProv.speakerDiarization)
+        #expect(diarization.speakerCount > 0 && diarization.turnCount > 0)
+        #expect(baseProv.speakerIdentification != nil)
         #expect(headProv.speakerDiarization?.speakerCount == baseProv.speakerDiarization?.speakerCount)
         #expect(headProv.speakerDiarization?.turnCount == baseProv.speakerDiarization?.turnCount)
         #expect(headProv.speakerIdentification?.speakersWithPrints == baseProv.speakerIdentification?.speakersWithPrints)
@@ -980,7 +992,7 @@ import Testing
         let finalNote = try #require(await store.note(note.id))
         return ParakeetLaneResult(
             note: finalNote,
-            provenance: provenance.load(note.id)?.provenance,
+            provenance: provenance.provenance(for: finalNote),
             appliedPrints: appliedPrints.withLock { $0 },
             precomputeCheckpointsSaved: savedCount.withLock { $0 },
             postStopDecodeCalls: postDecodes.withLock { $0 }
@@ -1066,7 +1078,7 @@ import Testing
         return WhistleLaneResult(
             outcome: outcome,
             note: finalNote,
-            provenance: provenance.load(note.id)?.provenance,
+            provenance: provenance.provenance(for: finalNote),
             precomputeCheckpointsSaved: savedCount.withLock { $0 },
             postStopEarliestFrameRead: earliestRead.withLock { $0 ?? 0 }
         )
