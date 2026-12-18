@@ -71,8 +71,8 @@ import ZirmetoNotebook
             namingWrites.append(effects)
             if let namingFailure { throw namingFailure }
         },
-        transcribe: { [unowned self] _, kind in
-            calls.append("transcribe:\(kind)")
+        transcribe: { [unowned self] _, intent in
+            calls.append("transcribe:\(intent.kind)")
             return transcribeOutcome
         },
         startOver: { [unowned self] _ in

@@ -56,7 +56,7 @@ import ZirmetoNotebook
         #expect(banner.args.ms1 == 1_000 && banner.args.ms2 == 4_000)
         #expect(banner.actions == [.resume, .startOver])
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.resume, note: transcribed, job: paused) == .transcribe(.transcribeAgain),
+        #expect(screen.bannerAction(.resume, note: transcribed, job: paused) == .transcribe(.enqueue(.transcribeAgain)),
                 "Resume goes on with the job's kind")
         #expect(screen.bannerAction(.startOver, note: transcribed, job: paused) == nil)
         #expect(screen.dialog == .startOver, "Start over asks first")
@@ -92,7 +92,7 @@ import ZirmetoNotebook
         #expect(verified.kind == .txFailed)
         #expect(verified.actions == [.tryAgain])
         #expect(!verified.dismissible)
-        #expect(screen.bannerAction(.tryAgain, note: document(.ok), job: failed) == .transcribe(.transcribeAgain))
+        #expect(screen.bannerAction(.tryAgain, note: document(.ok), job: failed) == .transcribe(.enqueue(.transcribeAgain)))
     }
 
     // ports: NoteViewModelTest#theTrustChipTogglesTheBannerAndPlayAnywayAcknowledges
@@ -136,7 +136,7 @@ import ZirmetoNotebook
         #expect(banner.kind == .txOneVoice)
         #expect(banner.actions == [.transcribeAgain])
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.transcribeAgain, note: note, job: nil) == .transcribe(.transcribeAgain))
+        #expect(screen.bannerAction(.transcribeAgain, note: note, job: nil) == .transcribe(.newVersion))
         #expect(banners(note, job: job(.queued)).isEmpty, "only without a job")
 
         note.document?.state = .unverified
@@ -155,7 +155,7 @@ import ZirmetoNotebook
         #expect(banner.kind == .txOneVoice)
         #expect(banner.actions == [.download])
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.download, note: note, job: nil) == .transcribe(.speakersOnly))
+        #expect(screen.bannerAction(.download, note: note, job: nil) == .transcribe(.enqueue(.speakersOnly)))
         #expect(banners(note, job: job(.queued), facts: facts).isEmpty)
         #expect(screen.bannerAction(.download, note: note, job: job(.queued)) == nil)
         #expect(screen.bannerAction(.download, note: plain, job: nil) == nil)
@@ -193,15 +193,15 @@ import ZirmetoNotebook
         let facts = NoteBannerFacts(speakerModelsMissing: true)
         #expect(banners(note, facts: facts).first?.actions == [.download])
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.download, note: note, job: nil) == .transcribe(.speakersOnly))
+        #expect(screen.bannerAction(.download, note: note, job: nil) == .transcribe(.enqueue(.speakersOnly)))
         var waiting = job(.needsConsent)
         waiting.kind = .speakersOnly
         #expect(banners(note, job: waiting, facts: facts).first?.actions == [.download])
-        #expect(screen.bannerAction(.download, note: note, job: waiting) == .transcribe(.speakersOnly))
+        #expect(screen.bannerAction(.download, note: note, job: waiting) == .transcribe(.enqueue(.speakersOnly)))
         note.speakers?[0].name = "Alex"
         #expect(banners(note, facts: facts).isEmpty, "Naming alone does not introduce a new offer")
         #expect(banners(note, job: waiting, facts: facts).first?.actions == [.download], "Explicit pending intent survives naming")
-        #expect(screen.bannerAction(.download, note: note, job: waiting) == .transcribe(.speakersOnly))
+        #expect(screen.bannerAction(.download, note: note, job: waiting) == .transcribe(.enqueue(.speakersOnly)))
         waiting.kind = .transcribeAgain
         #expect(banners(note, job: waiting, facts: facts).isEmpty)
         #expect(screen.bannerAction(.download, note: note, job: waiting) == nil)
@@ -257,9 +257,9 @@ import ZirmetoNotebook
         let identify = try #require(banners(transcribed, job: speakers, facts: facts).first { $0.kind == .dlNoSpace })
         #expect(identify.args.bytes == 125_000_000)
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.retry, note: plain, job: failed) == .transcribe(.transcribe))
+        #expect(screen.bannerAction(.retry, note: plain, job: failed) == .transcribe(.enqueue(.transcribe)))
         #expect(screen.bannerAction(.downloadAgain, note: plain, job: job(.failed, .transcribeAgain))
-                == .transcribe(.transcribeAgain))
+                == .transcribe(.enqueue(.transcribeAgain)))
     }
 
     /// A closed banner stays closed on the screen; a failure with saved progress offers Try again and Start over.
@@ -298,7 +298,7 @@ import ZirmetoNotebook
         #expect(banner.actions == [.transcribe])
         #expect(!banner.dismissible)
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.transcribe, note: plain, job: nil) == .transcribe(.transcribe))
+        #expect(screen.bannerAction(.transcribe, note: plain, job: nil) == .transcribe(.enqueue(.transcribe)))
 
         var unplayable = document(.ok)
         unplayable.audio = .unplayable(.interrupted)

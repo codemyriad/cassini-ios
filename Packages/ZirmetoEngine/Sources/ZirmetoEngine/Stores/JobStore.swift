@@ -59,22 +59,16 @@ public actor JobStore {
     /// `language` keeps the job's language.
     ///
     /// With `waitingForConsent` the job is written as `needsConsent` in the same write ("Ready to transcribe").
+    /// A new version or a fresh retry with a different recognizer has its own identity and starts at zero.
     @discardableResult
     public func enqueue(_ noteID: UUID, kind: JobKind, language: String?, now: Date,
-                        waitingForConsent: Bool = false, recognizer: String? = nil, replacingFailedRecognizer: Bool = false,
+                        waitingForConsent: Bool = false, recognizer: String? = nil, replacingRequest: Bool = false,
                         transcriptStyle: TranscriptStyle = .clean) throws -> Job {
         if let existing = jobs[noteID], existing.state == .queued || existing.state == .running { return existing }
-        var job = jobs[noteID]?.requeued(seq: nextSeq, kind: kind, language: language, now: now)
+        let continuing = replacingRequest ? nil : jobs[noteID]
+        var job = continuing?.requeued(seq: nextSeq, kind: kind, language: language, now: now)
             ?? Job(noteID: noteID, seq: nextSeq, kind: kind, language: language ?? "", enqueuedAt: now,
                    recognizer: recognizer, transcriptStyle: transcriptStyle)
-        if jobs[noteID]?.state == .failed {
-            // A fresh attempt with another engine has no resumable work.
-            // A pause, a checkpoint resume and an in-job fallback keep the original style.
-            if kind == .transcribeAgain || replacingFailedRecognizer { job.transcriptStyle = transcriptStyle }
-            if replacingFailedRecognizer {
-                job.recognizer = recognizer; job.doneMs = 0; job.totalMs = nil; job.words = 0
-            }
-        }
         if waitingForConsent { job.state = .needsConsent }
         try write([job])
         return job

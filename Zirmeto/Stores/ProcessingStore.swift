@@ -48,8 +48,13 @@ import ZirmetoNotebook
     /// Transcribe, Transcribe again, Resume and Try again; see `TranscriptionCoordinator.transcribe`.
     @discardableResult
     func transcribe(_ id: UUID, kind: JobKind = .transcribe, origin: StartOrigin = .screen) async -> TranscribeOutcome {
+        await transcribe(id, intent: .enqueue(kind), origin: origin)
+    }
+
+    @discardableResult
+    func transcribe(_ id: UUID, intent: TranscriptionIntent, origin: StartOrigin = .screen) async -> TranscribeOutcome {
         guard let coordinator else { return .refused(.noNote) }
-        let outcome = await coordinator.transcribe(id, kind: kind, origin: origin)
+        let outcome = await coordinator.transcribe(id, intent: intent, origin: origin)
         // The first Transcribe from the screen asks to notify the results; the queue does not wait for the answer.
         if origin == .screen { Task { [notices] in await notices.askNotificationsOnce() } }
         return outcome

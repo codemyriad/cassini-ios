@@ -34,7 +34,7 @@ extension AppGraph {
             performNaming: { effects, noteID, speakerID throws(VoicesStore.SaveFailure) in
                 try await voices.perform(effects, noteID: noteID, speakerID: speakerID)
             },
-            transcribe: { await processing.transcribe($0, kind: $1) }, startOver: { await processing.startOver($0) },
+            transcribe: { await processing.transcribe($0, intent: $1) }, startOver: { await processing.startOver($0) },
             stop: { processing.stop($0) }, dequeue: { processing.dequeue($0) },
             continueQueue: { processing.continueQueue() }, clearFailed: { processing.clearFailed($0) },
             cancelJobDownload: { processing.cancelJobDownload() },

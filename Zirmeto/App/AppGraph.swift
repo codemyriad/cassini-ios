@@ -371,7 +371,7 @@ import ZirmetoWhistle
             unavailable: { library.loadFailure != nil }, processing: { processing.state },
             phase: { processing.progress.phase(for: $0) }, install: { processing.models.download },
             recording: { recording.state }, finishing: { recording.finishingNoteID },
-            transcribe: { await processing.transcribe($0, kind: $1, origin: .screen) },
+            transcribe: { await processing.transcribe($0, intent: $1, origin: .screen) },
             startOver: { await processing.startOver($0) },
             stop: { processing.stop($0) }, dequeue: { processing.dequeue($0) },
             update: { _ = library.update($0, $1) }, trash: { _ = await trash.requestTrash($0) },

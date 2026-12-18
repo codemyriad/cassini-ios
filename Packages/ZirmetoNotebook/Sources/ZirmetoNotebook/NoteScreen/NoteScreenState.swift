@@ -21,7 +21,7 @@ public enum NoteEffect: Hashable, Sendable {
     case openSpeakers
     /// Open the passage editor.
     case editPassage(UUID)
-    case transcribe(JobKind)
+    case transcribe(TranscriptionIntent)
     case startOver
     /// "Play anyway": the document is acknowledged and the player plays.
     case acknowledgeTrustAndPlay
@@ -119,18 +119,18 @@ public struct NoteScreenState: Hashable, Sendable {
     /// the job's kind; Start over asks first.
     public mutating func bannerAction(_ action: BannerAction, note: Note, job: Job?) -> NoteEffect? {
         switch action {
-        case .resume, .tryAgain, .retry, .downloadAgain: return .transcribe(job?.kind ?? .transcribe)
+        case .resume, .tryAgain, .retry, .downloadAgain: return .transcribe(.enqueue(job?.kind ?? .transcribe))
         case .startOver:
             dialog = .startOver
             return nil
-        case .transcribe: return .transcribe(.transcribe)
+        case .transcribe: return .transcribe(.enqueue(.transcribe))
         case .transcribeAgain: return transcribeAgain(note)
         case .download:
             // A finished note missing speaker models asks for Identify speakers, retaining its words.
             let awaitingConsent = job?.kind == .speakersOnly && job?.state == .needsConsent
             guard (job == nil || awaitingConsent), ReadOnlyReason.of(note, job: job) == nil,
                   !note.transcript.isEmpty, awaitingConsent || note.canDownloadSpeakerAnalysis else { return nil }
-            return .transcribe(.speakersOnly)
+            return .transcribe(.enqueue(.speakersOnly))
         case .playAnyway: return .acknowledgeTrustAndPlay
         case .continue: return .continueQueue
         case .open, .openNote, .openSettings, .turnOn, .cancel, .chooseAnother, .record, .import:
@@ -147,7 +147,7 @@ public struct NoteScreenState: Hashable, Sendable {
             dialog = .transcribeFresh
             return nil
         }
-        return .transcribe(.transcribeAgain)
+        return .transcribe(.newVersion)
     }
 
     /// Closes `banner` on this screen; a closed final failure removes its job instead, so the note shows as it was.
@@ -174,11 +174,11 @@ public struct NoteScreenState: Hashable, Sendable {
         case .exportTranscript(let format): return .exportTranscript(format)
         case .exportDocument: return .exportDocument
         case .shareAudio: return .shareAudio
-        case .transcribe: return .transcribe(.transcribe)
+        case .transcribe: return .transcribe(.enqueue(.transcribe))
         case .transcribeAgain: return transcribeAgain(note)
         case .stop: return .stop
         case .removeFromQueue: return .removeFromQueue
-        case .resume: return .transcribe(job?.kind ?? .transcribe)
+        case .resume: return .transcribe(.enqueue(job?.kind ?? .transcribe))
         case .startOver: return bannerAction(.startOver, note: note, job: job)
         case .moveToTrash: return .moveToTrash
         }
@@ -191,7 +191,7 @@ public struct NoteScreenState: Hashable, Sendable {
         defer { dialog = nil }
         switch dialog {
         case .startOver?: return .startOver
-        case .transcribeFresh?: return .transcribe(.transcribeAgain)
+        case .transcribeFresh?: return .transcribe(.newVersion)
         case .readOnly?, nil: return nil
         }
     }

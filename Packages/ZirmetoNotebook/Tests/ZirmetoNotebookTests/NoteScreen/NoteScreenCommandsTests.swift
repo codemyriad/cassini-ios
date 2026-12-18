@@ -16,7 +16,7 @@ import Testing
         let rows: [(NoteMenuAction, NoteEffect)] = [
             (.toggleStar, .toggleStar), (.rename, .rename), (.documentInfo, .documentInfo),
             (.exportTranscript(.webVTT), .exportTranscript(.webVTT)), (.exportDocument, .exportDocument),
-            (.shareAudio, .shareAudio), (.transcribe, .transcribe(.transcribe)), (.transcribeAgain, .transcribe(.transcribeAgain)),
+            (.shareAudio, .shareAudio), (.transcribe, .transcribe(.enqueue(.transcribe))), (.transcribeAgain, .transcribe(.newVersion)),
             (.stop, .stop), (.removeFromQueue, .removeFromQueue), (.moveToTrash, .moveToTrash),
             (.speakers, .openSpeakers), (.versions, .openVersions),
         ]
@@ -29,8 +29,8 @@ import Testing
         var screen = NoteScreenState()
         let note = F.weeklySync
         let paused = job(.paused, .speakersOnly, for: note)
-        #expect(screen.menu(.resume, note: note, job: paused, readOnly: nil) == .transcribe(.speakersOnly))
-        #expect(screen.menu(.resume, note: note, job: nil, readOnly: nil) == .transcribe(.transcribe))
+        #expect(screen.menu(.resume, note: note, job: paused, readOnly: nil) == .transcribe(.enqueue(.speakersOnly)))
+        #expect(screen.menu(.resume, note: note, job: nil, readOnly: nil) == .transcribe(.enqueue(.transcribe)))
         #expect(screen.menu(.startOver, note: note, job: paused, readOnly: nil) == nil)
         #expect(screen.dialog == .startOver)
         #expect(screen.confirmDialog() == .startOver)

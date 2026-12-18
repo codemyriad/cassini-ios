@@ -50,8 +50,8 @@ import ZirmetoNotebook
                 unavailable: { [unowned self] in unavailable }, processing: { [unowned self] in processing },
                 phase: { _ in nil }, install: { nil }, recording: { [unowned self] in recording },
                 finishing: { [unowned self] in finishing },
-                transcribe: { [unowned self] id, kind in
-                    actions.append("transcribe \(title(id)) \(kind)")
+                transcribe: { [unowned self] id, intent in
+                    actions.append(intent == .newVersion ? "new version \(title(id))" : "transcribe \(title(id)) \(intent.kind)")
                     return outcome
                 },
                 startOver: { [unowned self] id in
@@ -859,13 +859,13 @@ import ZirmetoNotebook
         #expect(model.dialog == .transcribeFresh(stale))
         #expect(library.actions.isEmpty)
         await model.confirmDialog()
-        #expect(library.actions == ["transcribe s transcribeAgain"])
+        #expect(library.actions == ["new version s"])
 
         let ok = document(library, "ok", .ok)
         await model.settle()
         await model.perform(.transcribeAgain, on: ok)
         #expect(model.dialog == nil, "a document that keeps its versions transcribes at once")
-        #expect(library.actions.last == "transcribe ok transcribeAgain")
+        #expect(library.actions.last == "new version ok")
 
         let unverified = document(library, "u", .unverified)
         await model.settle()

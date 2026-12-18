@@ -47,7 +47,7 @@ public final class NoteScreenModel {
         public var undoSpeakerChanges: @MainActor (UUID, VoicesStore.SpeakerUndoSnapshot) async throws(VoicesStore.SaveFailure) -> Void = { _, _ in }
 
         // The queue
-        public var transcribe: @MainActor (UUID, JobKind) async -> TranscribeOutcome
+        public var transcribe: @MainActor (UUID, TranscriptionIntent) async -> TranscribeOutcome
         public var startOver: @MainActor (UUID) async -> TranscribeOutcome
         /// Stop and keep progress on the running note; Remove from queue on a queued one.
         public var stop: @MainActor (UUID) -> Void
@@ -116,7 +116,7 @@ public final class NoteScreenModel {
                     answerSuggestion: @escaping @MainActor (SpeakerSuggestion, UUID, Bool) async throws(VoicesStore.SaveFailure) -> Void,
                     namingInput: @escaping @MainActor (UUID, String) async -> NamingInput?,
                     performNaming: @escaping @MainActor ([NamingEffect], UUID, String) async throws(VoicesStore.SaveFailure) -> Void,
-                    transcribe: @escaping @MainActor (UUID, JobKind) async -> TranscribeOutcome,
+                    transcribe: @escaping @MainActor (UUID, TranscriptionIntent) async -> TranscribeOutcome,
                     startOver: @escaping @MainActor (UUID) async -> TranscribeOutcome,
                     stop: @escaping @MainActor (UUID) -> Void, dequeue: @escaping @MainActor (UUID) -> Void,
                     continueQueue: @escaping @MainActor () -> Void, clearFailed: @escaping @MainActor (UUID) -> Void,
@@ -243,7 +243,7 @@ public final class NoteScreenModel {
         }
         switch effect {
         case .seekAndPlay(let time): seek(time)
-        case .transcribe(let kind): Task { follow(await ports.transcribe(noteID, kind)) }
+        case .transcribe(let intent): Task { follow(await ports.transcribe(noteID, intent)) }
         case .startOver: Task { follow(await ports.startOver(noteID)) }
         case .acknowledgeTrustAndPlay:
             ports.update(noteID) { $0.document?.trustAcknowledged = true }
@@ -372,7 +372,7 @@ public final class NoteScreenModel {
     /// Identify speakers: a speakers-only job; without consent the sheet gives way to the model download screen.
     public func identifySpeakers() async {
         guard readOnly == nil else { return }
-        follow(await ports.transcribe(noteID, .speakersOnly))
+        follow(await ports.transcribe(noteID, .enqueue(.speakersOnly)))
     }
 
     /// Versions: shows the version and closes the sheet.

@@ -8,6 +8,20 @@ public enum JobKind: String, Codable, CaseIterable, Hashable, Sendable {
     case speakersOnly
 }
 
+/// The explicit menu command creates a new request. Retry, Resume and a download
+/// confirmation continue the existing job, even when its stored kind is transcribeAgain.
+public enum TranscriptionIntent: Hashable, Sendable {
+    case newVersion
+    case enqueue(JobKind)
+
+    public var kind: JobKind {
+        switch self {
+        case .newVersion: .transcribeAgain
+        case .enqueue(let kind): kind
+        }
+    }
+}
+
 /// The state of a note's job (at most one per note). Persisted by raw value: never rename one.
 public enum JobState: String, Codable, CaseIterable, Hashable, Sendable {
     case queued, running, paused, failed, needsConsent

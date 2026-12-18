@@ -130,7 +130,7 @@ import Testing
         screen.dismissDialog()
         #expect(screen.bannerAction(.transcribeAgain, note: note, job: nil) == nil)
         #expect(screen.dialog == .transcribeFresh)
-        #expect(screen.confirmDialog() == .transcribe(.transcribeAgain))
+        #expect(screen.confirmDialog() == .transcribe(.newVersion))
         #expect(screen.dialog == nil)
     }
 
@@ -213,7 +213,7 @@ import Testing
         let paused = job(.paused, .transcribeAgain, doneMs: 1_000, for: note)
         #expect(TranscribeRow.of(note, job: paused) == .resumeOrStartOver)
         var screen = NoteScreenState()
-        #expect(screen.bannerAction(.resume, note: note, job: paused) == .transcribe(.transcribeAgain))
+        #expect(screen.bannerAction(.resume, note: note, job: paused) == .transcribe(.enqueue(.transcribeAgain)))
         #expect(screen.bannerAction(.startOver, note: note, job: paused) == nil)
         #expect(screen.dialog == .startOver)
         #expect(screen.confirmDialog() == .startOver)

@@ -166,6 +166,12 @@ public final class TranscriptionCoordinator {
     /// when nothing holds it. Without consent the job becomes "Ready to transcribe" and nothing is downloaded.
     @discardableResult
     public func transcribe(_ noteID: UUID, kind: JobKind = .transcribe, origin: StartOrigin = .screen) async -> TranscribeOutcome {
+        await transcribe(noteID, intent: .enqueue(kind), origin: origin)
+    }
+
+    @discardableResult
+    public func transcribe(_ noteID: UUID, intent: TranscriptionIntent, origin: StartOrigin = .screen) async -> TranscribeOutcome {
+        let kind = intent.kind
         if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
         await readiness.wait()
         // A job asked to stop may still be ending: this request waits for its outcome, so that outcome never
@@ -183,6 +189,9 @@ public final class TranscriptionCoordinator {
         let selectedRecognizer = parts.selectedRecognizer
         let style = (origin == .automatic && kind == .transcribe && note.status == .queued
                      ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
+        if intent == .newVersion {
+            return await requestNewVersion(noteID, selected: selectedRecognizer, style: style, origin: origin)
+        }
         let language = await language(for: noteID, kind: kind)
         let consent = await consent(for: noteID, selected: selectedRecognizer)
         if let failure = await consent.unavailability(kind, language ?? "") {

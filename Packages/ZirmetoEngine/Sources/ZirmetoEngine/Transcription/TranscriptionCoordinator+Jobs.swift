@@ -63,6 +63,44 @@ extension TranscriptionCoordinator {
         return spoken
     }
 
+    /// A user asking for another version makes a new request. An older failed job, pending download or
+    /// speakers-only request must never supply its model, consent, language, style or checkpoint to this one.
+    func requestNewVersion(_ noteID: UUID, selected: String?, style: TranscriptStyle, origin: StartOrigin) async -> TranscribeOutcome {
+        let language = settings.speechLanguage
+        let consent = parts.consentForRecognizer?(selected) ?? parts.consent
+        let previous = await parts.jobs.job(noteID)
+        switch previous?.state {
+        case .running, .queued, .paused: return .queued(changed: false)
+        case .failed, .needsConsent, nil: break
+        }
+        if let failure = await consent.unavailability(.transcribeAgain, language) {
+            return .refused(.speechUnavailable(failure))
+        }
+        let allowed = await consent.allows(.transcribeAgain, language)
+        let result: TranscribeOutcome = await lock.run {
+            // The download check can yield while another request wins or the note moves to Trash.
+            if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
+            guard let note = await parts.notes.note(noteID) else { return .refused(.noNote) }
+            if let refusal = EnqueueRules.refusal(for: note) { return .refused(refusal) }
+            guard await parts.jobs.job(noteID) == previous else { return .queued(changed: false) }
+            if previous != nil {
+                do { try await parts.checkpoints.discard(noteID) }
+                catch { return .refused(.queueUnavailable) }
+            }
+            guard await write({ try await $0.enqueue(noteID, kind: .transcribeAgain, language: language,
+                now: self.parts.clock.now, waitingForConsent: !allowed, recognizer: selected, replacingRequest: true,
+                transcriptStyle: style) }) != nil else { return .refused(.queueUnavailable) }
+            if allowed, EnqueueRules.clears(settings.queueHold, origin: origin, resume: false) { setHold(nil) }
+            trashed.remove(noteID)
+            await setFallbackFailure(noteID, nil)
+            await mirror(noteID, clearingFailure: true)
+            await refresh()
+            return allowed ? .queued(changed: true) : .needsConsent
+        }
+        if result == .queued(changed: true), settings.queueHold == nil { drain() }
+        return result
+    }
+
     func enqueue(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
         await enqueue(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
                       style: settings.newJobTranscriptStyle)
@@ -73,7 +111,7 @@ extension TranscriptionCoordinator {
         if let existing, existing.state == .queued || existing.state == .running { return .queued(changed: false) }
         let adopts = await adoptsSelectedRecognizer(existing, selected: selected)
         guard await write({ try await $0.enqueue(noteID, kind: kind, language: language, now: self.parts.clock.now,
-            recognizer: selected, replacingFailedRecognizer: adopts, transcriptStyle: style) }) != nil else {
+            recognizer: selected, replacingRequest: adopts, transcriptStyle: style) }) != nil else {
             return .queued(changed: false)
         }
         trashed.remove(noteID)
@@ -100,7 +138,7 @@ extension TranscriptionCoordinator {
         default:
             await write {
                 try await $0.enqueue(noteID, kind: kind, language: language, now: now, waitingForConsent: true,
-                                     recognizer: selected, replacingFailedRecognizer: adopts, transcriptStyle: style)
+                                     recognizer: selected, replacingRequest: adopts, transcriptStyle: style)
             }
             await beginTranscription(noteID, kind: kind, replacing: existing)
         }

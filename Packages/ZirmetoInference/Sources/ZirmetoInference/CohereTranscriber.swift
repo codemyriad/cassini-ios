@@ -223,8 +223,8 @@ public enum CohereFinalPipeline {
 ///
 /// Verifies the pinned GGUF weight SHA-256 (`ModelVerifier`) and pinned Silero VAD v6.3 SHA-256 (`WhistleVAD`),
 /// streams canonical 16 kHz mono float32 PCM (`WhistleAudioReader` + `WhistleResampler`) in bounded 1-second blocks
-/// through `WhistleSpeechGate` into a temporary PCM spool file, decodes each planned span once with null language /
-/// `VERBATIM` / word timestamps while persisting validated raw span results into the note's `work/` cache for
+/// through `WhistleSpeechGate` into a temporary PCM spool file, decodes each planned span once with automatic
+/// language detection, the job's frozen style and word timestamps, persists validated raw results in `work/` for
 /// pause/resume survival, and labels emitted text offline with hash-pinned `lid.176.ftz`.
 public struct CohereTranscriber: Transcribing {
     public struct Models: Sendable {

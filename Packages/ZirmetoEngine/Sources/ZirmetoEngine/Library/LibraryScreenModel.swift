@@ -25,7 +25,7 @@ public final class LibraryScreenModel {
         public var recording: @MainActor () -> RecordingState
         /// The note whose recorded audio is still being written.
         public var finishing: @MainActor () -> UUID?
-        public var transcribe: @MainActor (UUID, JobKind) async -> TranscribeOutcome
+        public var transcribe: @MainActor (UUID, TranscriptionIntent) async -> TranscribeOutcome
         public var startOver: @MainActor (UUID) async -> TranscribeOutcome
         /// Stop and keep progress.
         public var stop: @MainActor (UUID) -> Void
@@ -49,7 +49,7 @@ public final class LibraryScreenModel {
                     unavailable: @escaping @MainActor () -> Bool, processing: @escaping @MainActor () -> ProcessingState,
                     phase: @escaping @MainActor (UUID) -> JobPhase?, install: @escaping @MainActor () -> DownloadFact?,
                     recording: @escaping @MainActor () -> RecordingState, finishing: @escaping @MainActor () -> UUID?,
-                    transcribe: @escaping @MainActor (UUID, JobKind) async -> TranscribeOutcome,
+                    transcribe: @escaping @MainActor (UUID, TranscriptionIntent) async -> TranscribeOutcome,
                     startOver: @escaping @MainActor (UUID) async -> TranscribeOutcome,
                     stop: @escaping @MainActor (UUID) -> Void, dequeue: @escaping @MainActor (UUID) -> Void,
                     update: @escaping @MainActor (UUID, @escaping @Sendable (inout Note) -> Void) -> Void,
@@ -281,7 +281,7 @@ public final class LibraryScreenModel {
 
     /// Transcribe or Transcribe again: without consent the model download opens; a refusal says why.
     public func transcribe(_ id: UUID, kind: JobKind) async {
-        handle(await ports.transcribe(id, kind), for: id)
+        handle(await ports.transcribe(id, .enqueue(kind)), for: id)
     }
 
     /// A row of the actions menu (Android `LibraryViewModel.sheetAction`). Rename, Start over and a Transcribe again
@@ -295,7 +295,11 @@ public final class LibraryScreenModel {
         case .transcribe: await transcribe(id, kind: .transcribe)
         case .transcribeAgain:
             if LibraryMapping.transcribeAgainRefused(note) { return }
-            if LibraryMapping.needsFreshConfirmation(note) { dialog = .transcribeFresh(id) } else { await transcribe(id, kind: .transcribeAgain) }
+            if LibraryMapping.needsFreshConfirmation(note) {
+                dialog = .transcribeFresh(id)
+            } else {
+                handle(await ports.transcribe(id, .newVersion), for: id)
+            }
         case .stop: ports.stop(id)
         case .removeFromQueue: ports.dequeue(id)
         case .resume: await transcribe(id, kind: ports.processing().jobs[id]?.kind ?? .transcribe)
@@ -321,7 +325,7 @@ public final class LibraryScreenModel {
         switch dialog {
         case .rename, .setDateTime: break
         case .startOver(let id): handle(await ports.startOver(id), for: id)
-        case .transcribeFresh(let id): await transcribe(id, kind: .transcribeAgain)
+        case .transcribeFresh(let id): handle(await ports.transcribe(id, .newVersion), for: id)
         }
     }
 
