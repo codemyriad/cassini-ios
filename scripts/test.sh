@@ -825,7 +825,7 @@ check_strings() {
 # and retain the existing all-products build for arbitrary filters, multiple targets and other toolchains.
 swift_test_product() {
     case "${1:-}" in
-        ZirmetoCoreTests|ZirmetoNotebookTests|ZirmetoEngineTests|ZirmetoInferenceTests|ZirmetoAudioTests|ZirmetoSherpaTests|ZirmetoWhistleTests|ZirmetoCohereTests) ;;
+        ZirmetoCoreTests|ZirmetoNotebookTests|ZirmetoEngineTests|ZirmetoInferenceTests|ZirmetoAudioTests|ZirmetoSherpaTests|ZirmetoWhistleTests|ZirmetoCohereTests|ZirmetoLlamaTests) ;;
         *) return 0 ;;
     esac
     local help
@@ -1439,6 +1439,7 @@ swift_targets_for() {
         Packages/ZirmetoSherpa/Sources/*) echo "ZirmetoSherpaTests" ;;
         Packages/ZirmetoWhistle/Sources/*) echo "ZirmetoWhistleTests" ;;
         Packages/ZirmetoCohere/Sources/*|Sources/CCohereBridge/*) echo "ZirmetoCohereTests" ;;
+        Packages/ZirmetoLlama/Sources/*|Sources/CLlamaBridge/*) echo "ZirmetoLlamaTests" ;;
         Packages/*/Tests/*) echo "$1" | cut -d/ -f4 ;;
     esac
 }
