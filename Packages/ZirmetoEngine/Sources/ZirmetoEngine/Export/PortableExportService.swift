@@ -41,6 +41,11 @@ public struct PortableExportService: Sendable {
             if metadata.state != .plainAudio, !ArchiveContents.matchesImportedMoments(note, metadata) {
                 originalBytes = false
             }
+            // A switch between two empty versions changes no words or moments. The chosen default
+            // must still reach the archive. A rewrite verifies the source in full in export().
+            if note.showsStyledNoSpeechResult, let originalID = metadata.defaultId,
+               let chosen = note.versions?.first(where: { $0.id == note.selectedVersionID })?.portableID,
+               !chosen.utf8.elementsEqual(originalID.utf8) { originalBytes = false }
         } else if !originalBytes, note.document != nil {
             let document = try await CancellableFileWork.run { PortableTranscript.read(from: original) }
             if let document { originalBytes = ArchiveContents.matchesImportedDocument(note, document) }

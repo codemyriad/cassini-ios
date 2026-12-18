@@ -232,6 +232,24 @@ struct ExportServiceTests {
         #expect(Set(result.versions.compactMap(\.portableID)).count == 2)
         #expect(result.versions.map { $0.writingDown?.transcriptStyle } == [.verbatim, .clean])
         #expect(result.selected?.writingDown?.transcriptStyle == .clean)
+
+        // A reimport can switch between two empty, verified variants without changing the displayed text.
+        var imported = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Two silent results",
+            sha256: "", importedAt: Date(), audio: .init(filename: "empty.opus", duration: 10), document: result)
+        let earlier = try #require(imported.versions?.first { $0.writingDown?.transcriptStyle == .verbatim })
+        let service = PortableExportService(audio: FakeAudioProcessing(), provenance: FakeProvenance(),
+                                            unassignedLabel: "Unknown speaker")
+        for selected in [TranscriptStyle.clean, .verbatim] {
+            if selected == .verbatim { imported.selectVersion(earlier.id) }
+            #expect(imported.showsStyledNoSpeechResult)
+            let folder = base.appendingPathComponent("archive-\(selected)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let archive = try await service.archiveSnapshot(imported, original: output, playable: output, into: folder)
+            if selected == .clean { #expect(try Data(contentsOf: archive) == Data(contentsOf: output)) }
+            let reopened = try #require(PortableTranscript.read(from: archive))
+            #expect(reopened.selected?.writingDown?.transcriptStyle == selected)
+            #expect(Set(reopened.versions.compactMap { $0.writingDown?.transcriptStyle }) == [.clean, .verbatim])
+        }
     }
 
     @Test func emptyTranscriptWithoutAVersionCannotClaimAStyle() async throws {

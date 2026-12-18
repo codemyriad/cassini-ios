@@ -63,7 +63,7 @@ public enum ArchiveContents {
                   version.language == original.language else { return false }
         }
         let selected = note.versions?.first { $0.id == note.selectedVersionID }?.portableID
-        return selected == document.selected?.portableID
+        return selected.map { Data($0.utf8) } == document.selected?.portableID.map { Data($0.utf8) }
     }
 
     private static func sameSegments(_ lhs: [TranscriptSegment], _ rhs: [TranscriptSegment]) -> Bool {
