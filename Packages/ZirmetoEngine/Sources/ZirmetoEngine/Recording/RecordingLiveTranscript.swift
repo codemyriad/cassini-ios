@@ -22,6 +22,7 @@ public final class RecordingLiveTranscript {
     @ObservationIgnored private var namesTask: Task<Void, Never>?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     @ObservationIgnored private var generation: UInt64 = 0
+    @ObservationIgnored private var liveRecognizer: SpeechRecognizer?
 
     public init(drafts: DraftNamesStore? = nil) {
         self.drafts = drafts
@@ -37,6 +38,7 @@ public final class RecordingLiveTranscript {
         buildTask = nil
         generation &+= 1
         self.noteID = noteID
+        liveRecognizer = nil
         words = []
         draftNames = .empty
         transcript = .empty
@@ -44,14 +46,30 @@ public final class RecordingLiveTranscript {
         startObservingDraftNames(for: noteID)
     }
 
-    /// Publishes an updated snapshot of closed-segment words for `noteID`.
-    /// Ignores updates belonging to another recording and never shrinks the current word list.
-    public func update(noteID: UUID, words next: [DraftWord]) {
+    /// Word counts are comparable only within one model. A replacement model
+    /// may produce fewer words, even after processing more of the recording.
+    public func selectRecognizer(_ recognizer: SpeechRecognizer) {
+        guard noteID != nil, liveRecognizer != recognizer else { return }
+        liveRecognizer = recognizer
+        buildTask?.cancel()
+        buildTask = nil
+        generation &+= 1
+        words = []
+        transcript = .empty
+        pausedForPressure = false
+    }
+
+    /// Ignore older recordings, previous recognizers and shorter snapshots of the same draft.
+    public func update(noteID: UUID, words next: [DraftWord], recognizer: SpeechRecognizer? = nil) {
         if self.noteID == nil {
             self.noteID = noteID
             startObservingDraftNames(for: noteID)
         }
         guard self.noteID == noteID else { return }
+        if let recognizer {
+            guard liveRecognizer == nil || liveRecognizer == recognizer else { return }
+            liveRecognizer = recognizer
+        }
         guard next.count >= words.count else { return }
         guard next != words else { return }
         words = next
@@ -90,6 +108,7 @@ public final class RecordingLiveTranscript {
         buildTask = nil
         generation &+= 1
         noteID = nil
+        liveRecognizer = nil
         words = []
         draftNames = .empty
         transcript = .empty

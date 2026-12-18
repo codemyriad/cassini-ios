@@ -56,8 +56,14 @@ final class CohereFinalGoldenTests: XCTestCase {
         // Select Cohere, then remove it (D117) -> falls back to Whistle and deletes files on disk.
         store.refreshCohere()
         await store.settleVerification()
+        var choices: [SpeechRecognizer] = []
+        store.onChange = { [weak store] in
+            if let current = store?.displayRecognizer { choices.append(current) }
+        }
         store.choose(.cohereNano)
         XCTAssertEqual(store.displayRecognizer, .cohereNano)
+        store.choose(.cohereNano)
+        XCTAssertEqual(choices, [.cohereNano])
 
         let fellBackToWhistle = try await store.removeCohereNano()
         XCTAssertTrue(fellBackToWhistle)
@@ -194,6 +200,7 @@ final class CohereFinalGoldenTests: XCTestCase {
         let files = CohereFiles(model: modelURL)
         let config = CohereConfig(files, physicalCores: ProcessInfo.processInfo.processorCount, language: nil, preferMetal: false)
         let decoder = try CohereDecoder(config: config)
+        XCTAssertEqual(decoder.selectedBackend, "cpu")
         let track = CohereFinalPipeline.TrackInput(
             id: "track",
             speaker: "source",
@@ -213,7 +220,7 @@ final class CohereFinalGoldenTests: XCTestCase {
         let warmCache = CohereRawCache()
         let vadOut = try CohereFinalPipeline.run(
             tracks: [track],
-            modelIdentity: CohereTranscriber.modelIdentity,
+            modelIdentity: CohereTranscriber.cacheIdentity(decoder: decoder),
             makeVAD: {
                 let vad = try WhistleVAD(model: vadURL)
                 return { frame in try vad.probability(frame) }
@@ -227,7 +234,7 @@ final class CohereFinalGoldenTests: XCTestCase {
         // 2. Prove warm cache produces byte-for-byte identical output with 0 decoder calls
         let warmOut = try CohereFinalPipeline.run(
             tracks: [track],
-            modelIdentity: CohereTranscriber.modelIdentity,
+            modelIdentity: CohereTranscriber.cacheIdentity(decoder: decoder),
             makeVAD: {
                 let vad = try WhistleVAD(model: vadURL)
                 return { frame in try vad.probability(frame) }

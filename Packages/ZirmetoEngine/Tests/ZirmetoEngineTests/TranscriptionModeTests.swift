@@ -10,6 +10,7 @@ import ZirmetoNotebook
             var started: [(UUID, URL)] = []
             var stopped: [UUID] = []
             var preempts = 0
+            var discarded: [UUID] = []
             var checkpointNotes: Set<UUID> = []
         }
         let state = Mutex(State())
@@ -21,7 +22,13 @@ import ZirmetoNotebook
             state.withLock { $0.stopped.append(noteID) }
         }
         func preempt() async {
+            suspend()
+        }
+        func suspend() {
             state.withLock { $0.preempts += 1 }
+        }
+        func discardPrecomputedSpans(for noteID: UUID) {
+            state.withLock { $0.discarded.append(noteID) }
         }
         func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool {
             state.withLock { $0.checkpointNotes.contains(noteID) }
@@ -126,6 +133,15 @@ import ZirmetoNotebook
 
         // Pause yields immediately; resume restarts follower.
         controller.pause()
+        #expect(spy.state.withLock { $0.preempts } == 1)
+        controller.resume()
+        controller.handle(.routeLost)
+        #expect(controller.state.activeRecording?.pause == .routeLost)
+        #expect(spy.state.withLock { $0.preempts } == 2)
+        controller.resume()
+        controller.handle(.interrupted)
+        #expect(controller.state.activeRecording?.pause == .otherApp)
+        #expect(spy.state.withLock { $0.preempts } == 3)
         controller.resume()
         // Backgrounding yields immediately; returning restarts follower.
         controller.isAppActive = false
@@ -138,10 +154,32 @@ import ZirmetoNotebook
         await controller.settle()
 
         #expect(spy.state.withLock { $0.stopped } == [id])
-        #expect(spy.state.withLock { $0.preempts } >= 2)
+        #expect(spy.state.withLock { $0.preempts } == 4)
+        #expect(spy.state.withLock { $0.discarded }.isEmpty)
         #expect(h.handoff.handedOff == [id])
         let note = try #require(await h.note(id))
         #expect(note.audioFilename == "capture.caf", "capture.caf must stay intact for prefix-verified resume")
+    }
+
+    @Test func stoppingWithoutHandoffDiscardsLiveCohereSpans() async throws {
+        let spy = SpyPrecomputer()
+        let h = try RecordingHarness()
+        defer { h.tearDown() }
+        h.settings.transcriptionMode = .transcribeWhileRecording
+        let controller = RecordingController(parts: .init(
+            ready: {}, notes: h.notes, capture: h.capture, storage: h.storage, audio: h.audio,
+            settings: h.settings, handoff: h.handoff, clock: h.clock, defaultTitle: { _ in "Voice note" },
+            precompute: spy
+        ))
+        #expect(controller.start())
+        await controller.operations?.value
+        let id = try #require(controller.state.activeRecording?.noteID)
+        h.settings.transcriptionMode = .recordOnly
+        h.capture.elapsed = 12
+        controller.finish()
+        await controller.settle()
+        #expect(spy.state.withLock { $0.discarded } == [id])
+        #expect(h.handoff.handedOff.isEmpty)
     }
 
     @Test func noteWorkFoldersRecognizesValidPrefixAndTreatsStalePrecomputeAsMissing() async throws {

@@ -67,7 +67,7 @@ import Testing
         withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
     }
 
-    private static func installSparseModel(_ model: ModelDescriptor, in root: URL) throws {
+    static func installSparseModel(_ model: ModelDescriptor, in root: URL) throws {
         let dir = model.directory(in: root)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         for artifact in model.artifacts {
@@ -78,6 +78,245 @@ import Testing
             try handle.close()
         }
         try Data("notices".utf8).write(to: dir.appendingPathComponent(ModelDescriptor.noticeFile))
+    }
+
+    // MARK: - Cohere on a growing CAF
+
+    static func recordingCohere(root: URL, verified: Bool = true,
+                                backend: @escaping @Sendable () -> String = { "cpu" },
+                                onLoad: @escaping @Sendable () -> Void = {},
+                                onDecode: @escaping @Sendable ([Float]) throws -> Void = { _ in }) throws -> CohereTranscriber {
+        let verifier = ModelVerifier { _, _, _ in String(repeating: "0", count: 64) }
+        for model in [ModelCatalog.cohereNano, ModelCatalog.vad] {
+            try installSparseModel(model, in: root)
+            if verified { verifier.markVerified(model, in: root) }
+        }
+        let runtime = CohereSpeechRuntime(makeDecoder: { config in
+            onLoad()
+            return CohereTranscriberTests.FakeCohereDecoder(config: config, backend: backend()) { slice in
+                try onDecode(slice)
+                let greeting = slice.contains { $0 > 0.038 } ? "Buonasera" : "Buongiorno"
+                let words = [greeting, "a", "tutti", "oggi", "parliamo."]
+                return CohereRecognizedWords(text: words.joined(separator: " "), words: words.enumerated().map {
+                    let start = Int64($0.offset) * 100 + 50
+                    return CohereRawWord(text: $0.element, startMs: start, endMs: start + 80)
+                })
+            }
+        }, makeDetector: { _ in CohereTranscriberTests.FakeDetector() })
+        return CohereTranscriber(models: .init(root: root, verifier: verifier), runtime: runtime,
+                                 vadFactory: { _ in { $0.contains(where: { abs($0) > 0.01 }) ? 0.95 : 0.01 } },
+                                 availableMemory: { 2 << 30 }, physicalCores: { 4 })
+    }
+
+    private func cohereLane(prefix: Data?, final: Data, switchFromWhistle: Bool = false,
+                            liveBackend: String = "cpu", finalBackend: String = "cpu") async throws
+        -> (note: Note, live: [DraftWord], calls: [String]) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try NoteStore(root: root.appendingPathComponent("notes"))
+        var note = Note(title: "Cohere", audioFilename: "capture.caf")
+        note.duration = Double(final.count) / 96_000
+        try await store.save(note)
+        let url = store.audioURL(for: note)
+        let files = CheckpointFiles(notes: store)
+        let budget = NativeBudget()
+        let calls = Mutex<[String]>([])
+        let live = Mutex<[DraftWord]>([])
+        let backend = Mutex(liveBackend)
+        let transcriber = try Self.recordingCohere(root: root, backend: { backend.withLock { $0 } }, onDecode: { pcm in
+            calls.withLock { $0.append(CohereFinal.pcmSHA256(pcm)) }
+        })
+        if let prefix {
+            try Self.writeCAF(to: url, pcm: prefix, finalized: false)
+            let useCohere = Mutex(!switchFromWhistle)
+            let whistle = CAFPrefixPrecomputer.WhistleEngine(
+                acceptance: { WhistleCapability(arm64: true, operatingSystemSupported: true, cpuSupported: true,
+                                                bundleVerified: true, pipelineAccepted: true, deviceAccepted: true) },
+                backend: Self.deterministicWhistleBackend(), skipBundleVerification: true)
+            let follower = CAFPrefixPrecomputer(
+                checkpoints: files, budget: budget, mode: { .transcribeWhileRecording },
+                engine: { useCohere.withLock { $0 } ? .cohere(transcriber) : .whistle(whistle) },
+                pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
+                onLiveWords: { _, words, _ in live.withLock { $0 = words } }
+            )
+            if switchFromWhistle {
+                await follower.runOnce(noteID: note.id, captureURL: url)
+                try #require(follower.hasPrecomputeCheckpoint(for: note.id))
+                useCohere.withLock { $0 = true }
+                #expect(!follower.hasPrecomputeCheckpoint(for: note.id))
+            }
+            await follower.runOnce(noteID: note.id, captureURL: url)
+            #expect(follower.hasPrecomputeCheckpoint(for: note.id))
+            if !switchFromWhistle {
+                #expect(try files.load(note.id) == nil)
+                useCohere.withLock { $0 = false }
+                #expect(!follower.hasPrecomputeCheckpoint(for: note.id))
+                useCohere.withLock { $0 = true }
+            }
+            #expect(!budget.isHeld)
+            #expect(calls.withLock { $0.count } == 5)
+            // A pause/resume on the same writer cannot flush or re-decode the last open phrase.
+            await follower.runOnce(noteID: note.id, captureURL: url)
+            #expect(calls.withLock { $0.count } == 5)
+            await follower.stop(noteID: note.id)
+        }
+        calls.withLock { $0.removeAll() }
+        backend.withLock { $0 = finalBackend }
+        try Self.writeCAF(to: url, pcm: final, finalized: true)
+        let analyzer = DeterministicSpeakerAnalyzer(engines: DeterministicSpeakerEngines(), turns: [
+            SpeakerTurn(speakerID: "one", start: 0, end: 1.5),
+            SpeakerTurn(speakerID: "two", start: 1.5, end: 6)
+        ])
+        let provenance = ProvenanceFiles(notes: store)
+        let runner = TranscriptionJob(
+            notes: store, transcriber: transcriber, analyzer: analyzer, checkpoints: files,
+            provenance: provenance, host: TestJobHost(store: store, identifySpeakers: true) { _ in },
+            clock: SystemClock(), budget: budget, availableMemory: { 2 << 30 }
+        )
+        let job = Job(noteID: note.id, seq: 1, kind: .transcribe, state: .running, language: "", enqueuedAt: Date(),
+                      recognizer: SpeechRecognizer.cohereNano.rawValue)
+        let outcome = await runner.run(job, stop: StopSignal()) { _ in }
+        #expect(outcome == .done)
+        #expect(!FileManager.default.fileExists(atPath: files.directory(for: note.id).path))
+        let saved = try #require(await store.note(note.id))
+        let exported = try #require(provenance.provenance(for: saved))
+        #expect(exported.model == ModelCatalog.cohereNanoProvenanceModel)
+        #expect(exported.language == saved.language)
+        #expect(exported.recognitionProfile == CohereFinalProfile.default.rawValue)
+        #expect(exported.speakerDiarization?.speakerCount == 2)
+        #expect(exported.speakerDiarization?.turnCount == 2)
+        return (saved, live.withLock { $0 }, calls.withLock { $0 })
+    }
+
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func continueTakesTheLiveBudgetThroughSpeakerAnalysisAndReturnsItBeforeStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "zirmeto.live-priority.\(UUID())"
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        let notes = try NoteStore(root: root.appendingPathComponent("notes"))
+        try await notes.load()
+        let jobs = JobStore(repository: JobRepository(root: root))
+        let clock = FakeClock()
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!, clock: clock, defaultLanguage: "en")
+        let liveID = UUID(), liveURL = root.appendingPathComponent("live.caf")
+        let budget = NativeBudget(), blocked = Mutex(false), starts = Mutex(0)
+        let ready = LiveTranscriptionGuardTests.EventGate(), parked = LiveTranscriptionGuardTests.EventGate()
+        let resumed = LiveTranscriptionGuardTests.EventGate(), speakers = Mutex(false)
+        let transcriber = try Self.recordingCohere(root: root)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 },
+                            hasForegroundSavedJob: { blocked.withLock { $0 } }, isLowPowerModeEnabled: { false }),
+            pollInterval: .seconds(60), onLiveWords: { _, _, _ in ready.signal() },
+            onPressureStateChanged: { _, reason in if reason == .foregroundJob { parked.signal() } },
+            onBeginAudioWork: {
+                if starts.withLock({ $0 += 1; return $0 }) > 1 { resumed.signal() }
+            }
+        )
+        // Cohere's whole-file speaker pass checks model status after the word
+        // decoder released its budget and before acquiring it for analysis.
+        let analyzer = DeterministicSpeakerAnalyzer(engines: DeterministicSpeakerEngines(), beforeAnalysis: {
+            #expect(!budget.isHeld)
+            #expect(blocked.withLock { $0 })
+            pre.start(noteID: liveID, captureURL: liveURL)
+            await parked.wait()
+            #expect(!budget.isHeld)
+            #expect(starts.withLock { $0 } == 1)
+        })
+        let runner = TranscriptionJob(
+            notes: notes, transcriber: transcriber, analyzer: analyzer, checkpoints: CheckpointFiles(notes: notes),
+            provenance: ProvenanceFiles(notes: notes), host: TestJobHost(store: notes, identifySpeakers: true) { _ in
+                #expect(blocked.withLock { $0 })
+                speakers.withLock { $0 = true }
+            }, clock: clock, budget: budget, availableMemory: { 2 << 30 })
+        let coordinator = TranscriptionCoordinator(.init(
+            jobs: jobs, notes: notes, runner: runner, checkpoints: NoteWorkFolders(notes: notes),
+            consent: ModelConsent { _, _ in true }, notifier: FakeNotifier(), background: FakeBackgroundRunner(),
+            clock: clock, recognizer: SpeechRecognizer.cohereNano.rawValue,
+            onPreemptPrecompute: { await pre.preempt() }), settings: settings)
+        coordinator.onRecordingWorkBlocked = { active in
+            blocked.withLock { $0 = active }
+            pre.wake()
+        }
+        try await coordinator.reconcileOnStart()
+        var saved = Note(title: "Saved", audioFilename: "capture.caf")
+        saved.duration = 6
+        try await notes.save(saved)
+        try Self.writeCAF(to: notes.audioURL(for: saved), pcm: Self.make48kPCM16LE(seconds: 6), finalized: true)
+        settings.queueHold = .user
+        try await jobs.enqueue(saved.id, kind: .transcribe, language: "", now: clock.now,
+                               recognizer: SpeechRecognizer.cohereNano.rawValue)
+        try Self.writeCAF(to: liveURL, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        pre.start(noteID: liveID, captureURL: liveURL)
+        await ready.wait()
+        #expect(budget.isHeld)
+        coordinator.continueQueue()
+        await coordinator.awaitIdle()
+        #expect(await jobs.all().isEmpty)
+        #expect(speakers.withLock { $0 })
+        #expect(!blocked.withLock { $0 })
+        await resumed.wait()
+        #expect(budget.isHeld)
+        await pre.stop(noteID: liveID)
+        #expect(!budget.isHeld)
+    }
+
+    private func normalized(_ note: Note) -> [DraftWord] {
+        note.transcript.flatMap(\.draftWords).map {
+            var word = $0
+            word.speaker = String($0.speaker.split(separator: "_").last ?? "")
+            return word
+        }
+    }
+
+    @Test func metalAndItsCPUFallbackCannotReuseEachOthersSpans() async throws {
+        // The Metal preference is the same in every run. Only the backend
+        // that actually loaded changes, just as on native fallback.
+        let pcm = Self.make48kPCM16LE(seconds: 6)
+        let cold = try await cohereLane(prefix: nil, final: pcm)
+        for (live, final) in [("mtl0", "cpu"), ("cpu", "mtl0"), ("mtl0", "mtl0")] {
+            let warm = try await cohereLane(prefix: pcm, final: pcm, liveBackend: live, finalBackend: final)
+            #expect(warm.calls.count == (live == final ? 1 : 6))
+            #expect(normalized(warm.note) == normalized(cold.note))
+        }
+    }
+
+    @Test func switchingFromWhistleMustKeepTheNewCohereHitsThroughStop() async throws {
+        let pcm = Self.make48kPCM16LE(seconds: 6)
+        let warm = try await cohereLane(prefix: pcm, final: pcm, switchFromWhistle: true)
+        let cold = try await cohereLane(prefix: nil, final: pcm)
+        #expect(warm.calls == Array(cold.calls.suffix(1)))
+        #expect(normalized(warm.note) == normalized(cold.note))
+    }
+
+    @Test func cohereReplaysClosedSpansOnStopAndChecksRepairedAudioByContent() async throws {
+        let original = Self.make48kPCM16LE(seconds: 6)
+        let changedFirst = Self.make48kPCM16LE(seconds: 7).suffix(96_000)
+        let repaired = Data(changedFirst) + original[96_000..<(3 * 96_000)]
+        for final in [original, repaired] {
+            let cold = try await cohereLane(prefix: nil, final: final)
+            let warm = try await cohereLane(prefix: original, final: final)
+            #expect(warm.live.count == 25)
+            #expect(warm.live.allSatisfy { $0.speaker.isEmpty })
+            #expect(warm.calls.count < cold.calls.count)
+            if final == original {
+                #expect(cold.calls.count == 6)
+                #expect(warm.calls == Array(cold.calls.suffix(1)))
+            } else {
+                #expect(warm.calls.first == cold.calls.first)
+                #expect(warm.note.transcript.flatMap(\.draftWords).first?.text == "Buonasera")
+            }
+            #expect(normalized(warm.note) == normalized(cold.note))
+            #expect(Set(normalized(warm.note).map(\.speaker)) == ["one", "two"])
+            #expect(warm.note.language == cold.note.language)
+            #expect(warm.note.language == "it")
+            #expect(warm.note.recordingDetails?.writingDown?.recognitionProfile == CohereFinalProfile.default.rawValue)
+            #expect(warm.note.recordingDetails?.writingDown?.recognitionProfile == cold.note.recordingDetails?.writingDown?.recognitionProfile)
+        }
     }
 
     // MARK: - 1. LiveCAFReader + AVAudioConverter matches FileReader bit-for-bit
@@ -169,6 +408,10 @@ import Testing
         #expect(headProv.segmentation == baseProv.segmentation)
         #expect(headProv.language == baseProv.language)
         #expect(headProv.resumedFromMs == baseProv.resumedFromMs)
+        // Comparing two absent records would let a missing speaker handoff pass.
+        let diarization = try #require(baseProv.speakerDiarization)
+        #expect(diarization.speakerCount > 0 && diarization.turnCount > 0)
+        #expect(baseProv.speakerIdentification != nil)
         #expect(headProv.speakerDiarization?.speakerCount == baseProv.speakerDiarization?.speakerCount)
         #expect(headProv.speakerDiarization?.turnCount == baseProv.speakerDiarization?.turnCount)
         #expect(headProv.speakerIdentification?.speakersWithPrints == baseProv.speakerIdentification?.speakersWithPrints)
@@ -749,7 +992,7 @@ import Testing
         let finalNote = try #require(await store.note(note.id))
         return ParakeetLaneResult(
             note: finalNote,
-            provenance: provenance.load(note.id)?.provenance,
+            provenance: provenance.provenance(for: finalNote),
             appliedPrints: appliedPrints.withLock { $0 },
             precomputeCheckpointsSaved: savedCount.withLock { $0 },
             postStopDecodeCalls: postDecodes.withLock { $0 }
@@ -835,7 +1078,7 @@ import Testing
         return WhistleLaneResult(
             outcome: outcome,
             note: finalNote,
-            provenance: provenance.load(note.id)?.provenance,
+            provenance: provenance.provenance(for: finalNote),
             precomputeCheckpointsSaved: savedCount.withLock { $0 },
             postStopEarliestFrameRead: earliestRead.withLock { $0 ?? 0 }
         )
@@ -1041,14 +1284,19 @@ private struct DeterministicSpeakerEngines: SpeakerEngines {
 
 private struct DeterministicSpeakerAnalyzer: SpeakerAnalyzing {
     let engines: any SpeakerEngines
+    var turns: [SpeakerTurn] = []
+    var beforeAnalysis: (@Sendable () async -> Void)?
     var modelInstallBytes: Int64 { 0 }
-    func modelStatus() async -> ModelPartStatus { .ready }
+    func modelStatus() async -> ModelPartStatus {
+        await beforeAnalysis?()
+        return .ready
+    }
     func refreshModelStatus() async -> ModelPartStatus { .ready }
     func printsReady() async -> Bool { true }
     func installModels(progress: @escaping @Sendable (InstallProgress) -> Void) async throws {}
     func analyze(url: URL, words: [Word], allowDownload: Bool,
                  progress: @escaping @Sendable (SpeakerAnalysisEvent) -> Void) async throws -> SpeakerAnalysis {
-        SpeakerAnalysis(turns: [], prints: [])
+        SpeakerAnalysis(turns: turns, prints: [])
     }
     func streamingEngines() async -> (any SpeakerEngines)? { engines }
 }
@@ -1079,6 +1327,9 @@ private struct TestJobHost: TranscriptionJobHost {
         _ = try await store.mutate(noteID) { note in
             if let transcript = analysis.transcript {
                 note.transcript = transcript
+            } else if !analysis.turns.isEmpty {
+                let assigned = SpeakerAttribution.assign(note.transcript, turns: analysis.turns)
+                note.transcript = analysis.normalizeQuotes ? CohereFinal.normalizeQuotes(assigned) : assigned
             }
         }
     }
