@@ -98,6 +98,7 @@ public final class LocalLLMModelInstall: Sendable {
     private let root: URL
     private let storage: any StorageProbe
     private let online: @Sendable () -> Bool
+    private let ready: @Sendable () -> Bool
     private let onChange: @Sendable (State) -> Void
     private let installAction: ModelInstallAction
     private let fields = Mutex(Fields())
@@ -109,6 +110,7 @@ public final class LocalLLMModelInstall: Sendable {
         verifier: ModelVerifier = .shared,
         storage: any StorageProbe,
         online: @escaping @Sendable () -> Bool,
+        ready: @escaping @Sendable () -> Bool = { true },
         onChange: @escaping @Sendable (State) -> Void = { _ in }
     ) {
         let repository = ModelRepository(
@@ -122,6 +124,7 @@ public final class LocalLLMModelInstall: Sendable {
             root: root,
             storage: storage,
             online: online,
+            ready: ready,
             onChange: onChange,
             installAction: { descriptor, progress in
                 try await repository.installModel(descriptor, progress: progress)
@@ -134,6 +137,7 @@ public final class LocalLLMModelInstall: Sendable {
         root: URL,
         storage: any StorageProbe,
         online: @escaping @Sendable () -> Bool,
+        ready: @escaping @Sendable () -> Bool = { true },
         onChange: @escaping @Sendable (State) -> Void = { _ in },
         installAction: @escaping ModelInstallAction
     ) {
@@ -141,6 +145,7 @@ public final class LocalLLMModelInstall: Sendable {
         self.root = root
         self.storage = storage
         self.online = online
+        self.ready = ready
         self.onChange = onChange
         self.installAction = installAction
     }
@@ -208,13 +213,17 @@ public final class LocalLLMModelInstall: Sendable {
             publish(.idle, generation: generation)
             return
         }
+        guard ready() else {
+            publish(.failed(.failed), generation: generation)
+            return
+        }
         guard online() else {
             publish(.failed(.offline), generation: generation)
             return
         }
         let needed = Self.requiredFreeBytes(for: model, root: root)
         let available = storage.availableBytes(at: root)
-        if available < needed {
+        if available < needed || (model.id == ModelCatalog.titleRefinementDistID && available == .max) {
             publish(.failed(.noSpace), generation: generation)
             return
         }

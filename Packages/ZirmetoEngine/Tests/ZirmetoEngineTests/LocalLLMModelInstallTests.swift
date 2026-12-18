@@ -89,4 +89,104 @@ struct LocalLLMModelInstallTests {
         #expect(states.contains(.verifying))
         #expect(states.last == .idle)
     }
+
+    @Test func unreadyDeviceFailsClosedWithoutStartingDownloadOrProgress() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-unready-\(UUID().uuidString)", isDirectory: true)
+        let called = Mutex(false)
+        let observed = Mutex<[LocalLLMModelInstall.State]>([])
+
+        let install = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: 10_000_000_000),
+            online: { true },
+            ready: { false },
+            onChange: { state in observed.withLock { $0.append(state) } },
+            installAction: { _, _ in called.withLock { $0 = true } }
+        )
+
+        await install.start().value
+        #expect(install.state == .failed(.failed))
+        #expect(!called.withLock { $0 })
+        #expect(observed.withLock { $0 } == [.failed(.failed)])
+    }
+
+    @Test func unknownDiskSpaceFailsClosedOnTitleOnlyWithoutStartingDownloadOrProgress() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-unknown-disk-\(UUID().uuidString)", isDirectory: true)
+        let called = Mutex(false)
+        let observed = Mutex<[LocalLLMModelInstall.State]>([])
+
+        let install = LocalLLMModelInstall(
+            root: root,
+            storage: FakeStorage(availableBytes: .max),
+            online: { true },
+            ready: { true },
+            onChange: { state in observed.withLock { $0.append(state) } },
+            installAction: { _, _ in called.withLock { $0 = true } }
+        )
+
+        await install.start().value
+        #expect(install.state == .failed(.noSpace))
+        #expect(!called.withLock { $0 })
+        #expect(observed.withLock { $0 } == [.failed(.noSpace)])
+    }
+
+    @Test func retriesSuccessfullyAfterReadinessAndUnknownDiskPressureClear() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-retry-\(UUID().uuidString)", isDirectory: true)
+        let readyFlag = Mutex(false)
+        let storage = FakeStorage(availableBytes: .max)
+        let calls = Mutex(0)
+        let observed = Mutex<[LocalLLMModelInstall.State]>([])
+
+        let install = LocalLLMModelInstall(
+            root: root,
+            storage: storage,
+            online: { true },
+            ready: { readyFlag.withLock { $0 } },
+            onChange: { state in observed.withLock { $0.append(state) } },
+            installAction: { model, progress in
+                calls.withLock { $0 += 1 }
+                progress((model.downloadBytes + 1) / 2, false)
+                progress(model.downloadBytes, true)
+            }
+        )
+
+        await install.start().value
+        #expect(install.state == .failed(.failed))
+        #expect(calls.withLock { $0 } == 0)
+        #expect(observed.withLock { $0 } == [.failed(.failed)])
+
+        readyFlag.withLock { $0 = true }
+        await install.start().value
+        #expect(install.state == .failed(.noSpace))
+        #expect(calls.withLock { $0 } == 0)
+        #expect(observed.withLock { $0 } == [.failed(.failed), .failed(.noSpace)])
+
+        storage.set(availableBytes: 10_000_000_000)
+        await install.start().value
+        #expect(install.state == .idle)
+        #expect(calls.withLock { $0 } == 1)
+        let states = observed.withLock { $0 }
+        #expect(states.contains(.downloading(percent: 0)))
+        #expect(states.contains(.downloading(percent: 50)))
+        #expect(states.contains(.verifying))
+        #expect(states.last == .idle)
+    }
+
+    @Test func unknownDiskSpacePreservesUnrelatedModelInstall() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("llm-unrelated-disk-\(UUID().uuidString)", isDirectory: true)
+        let otherModel = ModelDescriptor("test-summary-model", "0", [Artifact("model.gguf", 1024, "0")])
+        let called = Mutex(false)
+
+        let install = LocalLLMModelInstall(
+            model: otherModel,
+            root: root,
+            storage: FakeStorage(availableBytes: .max),
+            online: { true },
+            installAction: { _, _ in called.withLock { $0 = true } }
+        )
+
+        await install.start().value
+        #expect(called.withLock { $0 })
+        #expect(install.state == .idle)
+    }
 }

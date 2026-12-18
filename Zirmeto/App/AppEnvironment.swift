@@ -207,6 +207,10 @@ import ZirmetoEngineTesting
             fetcher: directFetcher,
             storage: storage,
             online: { NetworkPath.shared.isOnline },
+            ready: {
+                LlamaRuntime.isAvailable
+                    && TitleRefinementPolicy.fitsTitleOnlyModel(availableMemoryBytes: TranscriptionJob.availableMemory())
+            },
             onChange: { state in
                 Task { @MainActor in
                     localLLMStoreRef.value?.updateInstallState(state)
