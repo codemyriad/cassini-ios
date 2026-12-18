@@ -166,11 +166,45 @@ public enum JSON: Equatable, Sendable {
         }
         mutating func hex4() throws -> UInt32 {
             try check(p + 4 <= bytes.count, "Invalid JSON escape")
-            guard let s = String(bytes: bytes[p..<p + 4], encoding: .ascii), fullMatch(s, "[0-9a-fA-F]{4}"),
-                  let v = UInt32(s, radix: 16) else { throw ZirmetoError("Invalid JSON escape") }
+            var value: UInt32 = 0
+            for byte in bytes[p..<p + 4] {
+                value <<= 4
+                switch byte {
+                case 48...57: value |= UInt32(byte - 48)
+                case 65...70: value |= UInt32(byte - 65 + 10)
+                case 97...102: value |= UInt32(byte - 97 + 10)
+                default: throw ZirmetoError("Invalid JSON escape")
+                }
+            }
             p += 4
-            return v
+            return value
         }
+
+        /// A word body has two timestamps per word. Check the JSON number grammar on
+        /// the original bytes without compiling a regular expression for each one.
+        /// Keep the spelling, including negative zero, exponents and large integers.
+        private static func validNumber(_ token: ArraySlice<UInt8>) -> Bool {
+            var rest = token
+            func digits() -> Bool {
+                let start = rest.startIndex
+                while let byte = rest.first, (48...57).contains(byte) { rest.removeFirst() }
+                return rest.startIndex != start
+            }
+            if rest.first == 0x2D { rest.removeFirst() } // -
+            if rest.first == 0x30 { rest.removeFirst() } // 0 cannot lead a longer integer
+            else if !digits() { return false }
+            if rest.first == 0x2E { // .
+                rest.removeFirst()
+                guard digits() else { return false }
+            }
+            if rest.first == 0x65 || rest.first == 0x45 { // e, E
+                rest.removeFirst()
+                if rest.first == 0x2B || rest.first == 0x2D { rest.removeFirst() }
+                guard digits() else { return false }
+            }
+            return rest.isEmpty
+        }
+
         mutating func string() throws -> String {
             space()
             try check(p < bytes.count && bytes[p] == 0x22, "Expected JSON string")
@@ -246,7 +280,7 @@ public enum JSON: Equatable, Sendable {
                 case "true": return .bool(true)
                 case "false": return .bool(false)
                 default:
-                    try check(fullMatch(token, "-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?"), "Invalid JSON token")
+                    try check(Self.validNumber(bytes[start..<p]), "Invalid JSON token")
                     return .number(token)
                 }
             }

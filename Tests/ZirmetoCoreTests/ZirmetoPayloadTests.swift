@@ -46,6 +46,32 @@ import Testing
 }
 
 @Suite struct JSONTests {
+    @Test func numbersKeepTheirExactSpellingAndConsumeTheWholeToken() throws {
+        let valid = ["0", "-0", "7", "123", "-0.0", "1.20E+03", "-1e-8", "0e0", "9007199254740993",
+                     "1" + String(repeating: "0", count: 300), "1e9999"]
+        for token in valid {
+            let text = #"{"n":\#(token)}"#
+            #expect(try JSON.parseObject(text).serialized() == text)
+        }
+        let invalid = ["", "-", "+0", "--1", "00", "-01", "0x10", "0.", ".1", "1.e1", "1.1.1",
+                       "1e", "1e-", "1e+", "1e1.1", "1e-+1", "1E2e3", "1 2", "1\t.0", "1e 1",
+                       "1\u{85}", "1\u{2028}", "1\u{2029}", "١", "NaN", "inf"]
+        for token in invalid {
+            #expect(throws: ZirmetoError.self, "\(token.debugDescription)") {
+                try JSON.parseObject(#"{"n":\#(token)}"#)
+            }
+        }
+    }
+
+    @Test func unicodeEscapesTakeExactlyFourHexDigitsAndValidatePairs() throws {
+        let decoded = try JSON.parseObject(#"{"s":"\u0000\u00Af\u20AC\ud83d\uDE03"}"#)
+        #expect(decoded["s"] == .string("\0¯€😃"))
+        for escape in [#"\u"#, #"\u00"#, #"\u+123"#, #"\u 123"#, #"\u0xyz"#, #"\uD800"#,
+                       #"\uDC00"#, #"\uD800\u0000"#, #"\uD800\uD800"#] {
+            #expect(throws: ZirmetoError.self, "\(escape)") { try JSON.parseObject(#"{"s":"\#(escape)"}"#) }
+        }
+    }
+
     /** "é" precomposed and decomposed are canonically equivalent but different bytes: different keys to the format. */
     @Test func keysAndStringsCompareByTheirBytes() throws {
         let object = try JSON.parseObject("{\"\u{E9}\":1,\"e\u{301}\":2}")
