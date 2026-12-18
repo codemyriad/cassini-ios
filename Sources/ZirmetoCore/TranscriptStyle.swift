@@ -64,7 +64,7 @@ package enum TranscriptStyleIndex {
     /// An iOS note has no complete Library write-down. Keep using the shared
     /// extension until a native writer has supplied the actual recording facts.
     package static func write(_ known: [Data: TranscriptStyle], x: inout JSONObject,
-                              defaultID: String, payloads: JSONObject) {
+                              defaultID: String, payloads: JSONObject, completedEmpty: Bool = false) {
         let local = native(x)
         let nativeDetails = local?["meeting"]?.object?["recordingDetails"]
         let useLocal = nativeDetails?.object?["writingDown"] != nil
@@ -113,6 +113,16 @@ package enum TranscriptStyleIndex {
             }
             if !domain.pairs.isEmpty { x[key] = .object(domain) }
             else if x[key]?.object != nil { x[key] = nil }
+        }
+        // Only a newly bound default proves completion. Resolve the old styles
+        // first so a failed run with the same empty digest cannot come back.
+        if completedEmpty, values[defaultID] != nil, var domain = native(x),
+           var meeting = domain["meeting"]?.object, var transcript = meeting["transcript"]?.object,
+           let status = transcript["status"]?.string, ["none", "queued", "running", "failed", "damaged"].contains(status) {
+            transcript["status"] = .string("done")
+            meeting["transcript"] = .object(transcript)
+            domain["meeting"] = .object(meeting)
+            x[library] = .object(domain)
         }
     }
 }

@@ -246,6 +246,11 @@ extension PortableTranscript {
         let transcript = Transcript(words(of: note), language: note.language)
         guard allowEmpty || !transcript.words.isEmpty else { throw PortableExportError.noTranscript }
         guard WordBodyBudget.fits(transcript.words, language: transcript.language) else { throw PortableExportError.tooLong }
+        var style = note.recordingDetails?.writingDown?.transcriptStyle
+        if transcript.words.isEmpty {
+            let selected = note.versions?.first { $0.id == note.selectedVersionID }
+            if !note.showsStyledNoSpeechResult || selected?.writingDown?.transcriptStyle != style { style = nil }
+        }
         let palette = Note.assignColourIndices(note.speakers ?? [], order: SpeakerColourOrder.earliest(transcript.words,
             id: { $0.speaker }, start: { Double($0.startMs) }))
         let labels = Dictionary(palette.map { ($0.byteID, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -277,7 +282,8 @@ extension PortableTranscript {
                     return .object(speaker)
                 })
             }
-            if var x = manifest["x"]?.object,
+            if ZirmetoDocument.canEditLibraryMetadata(in: manifest["x"]),
+               var x = manifest["x"]?.object,
                var cm = x["codemyriad.io"]?.object,
                var xMeeting = cm["meeting"]?.object,
                let xSpeakers = xMeeting["speakers"]?.array {
@@ -303,6 +309,13 @@ extension PortableTranscript {
             existing = updated
         } else if untrustedStates.contains(source.state) {
             carried = source
+        } else if source.state == .plainAudio, transcript.words.isEmpty, style != nil,
+                  let library = emptyRecordingLibrary(note) {
+            // Carry the actual recording's session only when D112 or D116 already
+            // requires a Library pocket. Ordinary recordings remain shared-only.
+            var recording = source
+            recording.manifest = JSONObject([("x", .object(JSONObject([("codemyriad.io", .object(library))])))])
+            carried = recording
         }
         let fits = try existing.map { try WordBodyBudget.fitsHeader(transcript, beside: $0) }
             ?? WordBodyBudget.fitsHeader(transcript, sealing: FileSource(opus), carrying: carried)
@@ -322,8 +335,36 @@ extension PortableTranscript {
                                           userStartedAt: note.userStartedAt,
                                           moments: exportedMoments,
                                           speakerLabelsByID: newLabels, speakerHintsByID: hints,
-                                          transcriptStyle: note.recordingDetails?.writingDown?.transcriptStyle,
-                                          target: destination).defaultId
+                                          transcriptStyle: style, target: destination).defaultId
+    }
+
+    /// D127 needs a complete schema 1 record to disambiguate an empty result from a
+    /// placeholder when Library metadata is present. Never invent a Received session,
+    /// upgrade a foreign pocket or fabricate the facts of a native write-down.
+    private static func emptyRecordingLibrary(_ note: Note) -> JSONObject? {
+        guard note.origin == .recorded || note.origin == .recovered,
+              note.versions?.first(where: { $0.id == note.selectedVersionID })?.isLocalTranscript == true,
+              !note.bookmarks.isEmpty || note.userStartedAt.map(ZirmetoDocument.isValidStartedAt) == true else { return nil }
+        // The catalogue date supplies a name prefix only. In particular a
+        // recovered note's creation time is not evidence of its recording start.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd--HH.mm-"
+        let prefix = formatter.string(from: note.createdAt)
+        let transcript = JSONObject([("status", .string("done")), ("reference", .null)])
+        let meeting = JSONObject([
+            ("version", .int(1)), ("title", NoteTitles.clean(note.title).map(JSON.string) ?? .null),
+            ("titleSource", .string(note.titleSource.rawValue)), ("speakers", .array([])),
+            ("transcript", .object(transcript)), ("etaMinutes", .null), ("error", .null),
+            ("quoteOverride", .null), ("received", .null)
+        ])
+        return JSONObject([
+            ("schema", .int(1)), ("sessionId", .string(note.id.uuidString)),
+            ("origin", .string("Recording")), ("revision", .int(1)), ("namePrefix", .string(prefix)),
+            ("meeting", .object(meeting))
+        ])
     }
 
     /// Serializes `note.bookmarks` into `D116` `x["codemyriad.io"].meeting.moments` objects: sorted ascending by `atMs`,

@@ -2,6 +2,23 @@ import Foundation
 
 /** Writing a document: a new seal over the audio, and relabel and retitle, which rewrite only the manifest. */
 extension ZirmetoDocument {
+    /// An older iOS export can have unversioned D112/D116 metadata. Never replace
+    /// opaque values or edit another schema's meeting while saving those fields.
+    package static func canEditLibraryMetadata(in x: JSON?) -> Bool {
+        guard let x else { return true }
+        guard let domains = x.object else { return false }
+        guard let value = domains["codemyriad.io"] else { return true }
+        guard let library = value.object,
+              library["meeting"] == nil || library["meeting"]?.object != nil else { return false }
+        if let schema = library["schema"] {
+            guard case .number("1") = schema else { return false }
+            return true
+        }
+        let meeting = library["meeting"]?.object
+        return meeting?["moments"]?.array != nil || library["passthrough"]?.object?["moments"]?.array != nil ||
+            meeting?["startedAtSource"] == .string("user") || meeting?["speakers"]?.array != nil
+    }
+
     /**
      * Adds a variant while retaining existing descriptors, bodies, extensions and unrelated tags. Without [existing],
      * a fresh seal carries [source]'s private and unknown manifest members, its meeting id and its meeting and
@@ -319,6 +336,7 @@ extension ZirmetoDocument {
         }
         manifest["provenance"] = .object(provenance)
         if existing == nil { for (key, value) in carriedMembers(of: source) { manifest[key] = value } }
+        let editable = canEditLibraryMetadata(in: manifest["x"])
         // D112 (L-87): a user-set recording time wins over every other start timestamp, travels in
         // x["codemyriad.io"].meeting.{startedAt, startedAtSource} and projects to meeting.{startedAt, recordedAtLocal, recordedAtUtc} and DATE.
         if let userStartedAt, isValidStartedAt(userStartedAt),
@@ -329,18 +347,20 @@ extension ZirmetoDocument {
                 updatedMeeting["recordedAtUtc"] = .string(instantText(parsedStart))
                 manifest["meeting"] = .object(updatedMeeting)
             }
-            var x = manifest["x"]?.object ?? JSONObject()
-            var codemyriad = x["codemyriad.io"]?.object ?? JSONObject()
-            var xMeeting = codemyriad["meeting"]?.object ?? JSONObject()
-            xMeeting["startedAt"] = .string(userStartedAt)
-            xMeeting["startedAtSource"] = .string("user")
-            codemyriad["meeting"] = .object(xMeeting)
-            x["codemyriad.io"] = .object(codemyriad)
-            manifest["x"] = .object(x)
+            if editable {
+                var x = manifest["x"]?.object ?? JSONObject()
+                var codemyriad = x["codemyriad.io"]?.object ?? JSONObject()
+                var xMeeting = codemyriad["meeting"]?.object ?? JSONObject()
+                xMeeting["startedAt"] = .string(userStartedAt)
+                xMeeting["startedAtSource"] = .string("user")
+                codemyriad["meeting"] = .object(xMeeting)
+                x["codemyriad.io"] = .object(codemyriad)
+                manifest["x"] = .object(x)
+            }
         }
         // D116 (D-1289): portable marked moments live in x["codemyriad.io"].meeting.moments, never in passthrough.
         // Absence stays absent; pre-D116 passthrough.moments is migrated into meeting.moments (and passthrough dropped if empty).
-        if let moments {
+        if editable, let moments {
             if !moments.isEmpty {
                 var x = manifest["x"]?.object ?? JSONObject()
                 var codemyriad = x["codemyriad.io"]?.object ?? JSONObject()
@@ -376,7 +396,11 @@ extension ZirmetoDocument {
         knownStyles[Data(id.utf8)] = transcriptStyle
         if manifest["x"]?.object != nil || (manifest["x"] == nil && !knownStyles.isEmpty) {
             var x = manifest["x"]?.object ?? JSONObject()
-            TranscriptStyleIndex.write(knownStyles, x: &x, defaultID: id, payloads: TranscriptStyleIndex.payloads(manifest))
+            let completedEmpty = transcriptStyle != nil && transcript.words.isEmpty && existing?.variants.allSatisfy {
+                $0.descriptor["format"] != .string(Transcript.format) || $0.transcript?.words.isEmpty == true
+            } == true
+            TranscriptStyleIndex.write(knownStyles, x: &x, defaultID: id, payloads: TranscriptStyleIndex.payloads(manifest),
+                                       completedEmpty: completedEmpty)
             manifest["x"] = x.pairs.isEmpty ? nil : .object(x)
         }
         var comments: Comments
