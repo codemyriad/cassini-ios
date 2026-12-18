@@ -275,6 +275,23 @@ import Testing
         }
     }
 
+    @Test func styleWritesPreserveOpaquePrivateData() throws {
+        let payloads = JSONObject([("t", .string(String(repeating: "a", count: 64)))])
+        let known: [Data: TranscriptStyle] = [Data("t".utf8): .clean]
+        for value in [JSON.null, .bool(false), .string("future"), .array([])] {
+            var x = JSONObject([("codemyriad.io", value), ("gocassini.com", value)])
+            let original = x
+            TranscriptStyleIndex.write(known, x: &x, defaultID: "t", payloads: payloads)
+            #expect(x == original)
+            let invalid = JSONObject([("writingDown", value)])
+            let shared = JSONObject([("recordingDetails", .object(invalid))])
+            x["gocassini.com"] = .object(shared)
+            TranscriptStyleIndex.write(known, x: &x, defaultID: "t", payloads: payloads)
+            #expect(x["gocassini.com"]?.object?["recordingDetails"]?.object?["writingDown"] == value)
+            #expect(TranscriptStyleIndex.read(x: x, defaultID: "t", payloads: payloads).isEmpty)
+        }
+    }
+
     @Test func portableTranscriptStyleWrites() throws {
         let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
         let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))

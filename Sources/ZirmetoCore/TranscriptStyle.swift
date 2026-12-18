@@ -71,14 +71,18 @@ package enum TranscriptStyleIndex {
         for key in [library, shared] {
             let isLocal = key == library
             if isLocal && local == nil { continue } // preserve unknown schemas opaquely
+            if x[key] != nil && x[key]?.object == nil { continue }
             let target = useLocal == isLocal
             var domain = x[key]?.object ?? JSONObject()
             domain[styles] = target && !values.pairs.isEmpty && payloads.pairs.count > 1 ? .object(values) : nil
             domain[bindings] = target && !hashes.pairs.isEmpty ? .object(hashes) : nil
-            var details = (isLocal ? domain["meeting"]?.object : domain)?["recordingDetails"]?.object ?? JSONObject()
+            let originalDetails = (isLocal ? domain["meeting"]?.object : domain)?["recordingDetails"]
+            var details = originalDetails?.object ?? JSONObject()
             var writing = details["writingDown"]?.object ?? JSONObject()
             let current = target ? values[defaultID] : nil
-            if current != nil || writing.has("transcriptStyle") || writing.has("transcriptId") {
+            if originalDetails == nil || originalDetails?.object != nil,
+               details["writingDown"] == nil || details["writingDown"]?.object != nil,
+               current != nil || writing.has("transcriptStyle") || writing.has("transcriptId") {
                 writing["transcriptId"] = current == nil ? nil : .string(defaultID)
                 writing["transcriptStyle"] = current
                 details["writingDown"] = writing.pairs.isEmpty ? nil : .object(writing)

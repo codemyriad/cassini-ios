@@ -374,7 +374,7 @@ extension ZirmetoDocument {
         }
         var knownStyles = existing?.transcriptStyles ?? [:]
         knownStyles[Data(id.utf8)] = transcriptStyle
-        if manifest["x"]?.object != nil || !knownStyles.isEmpty {
+        if manifest["x"]?.object != nil || (manifest["x"] == nil && !knownStyles.isEmpty) {
             var x = manifest["x"]?.object ?? JSONObject()
             TranscriptStyleIndex.write(knownStyles, x: &x, defaultID: id, payloads: TranscriptStyleIndex.payloads(manifest))
             manifest["x"] = x.pairs.isEmpty ? nil : .object(x)
