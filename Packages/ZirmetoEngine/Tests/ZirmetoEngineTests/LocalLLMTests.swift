@@ -739,4 +739,170 @@ Elena will share the Monday soak-test metrics in the release channel before gree
         #expect(stage1Empty.title.isEmpty)
         #expect(backend.recordedRequests.isEmpty)
     }
+
+    // MARK: - Standalone Title Refinement (`title-v2-standalone`, D-1530)
+
+    @Test func standaloneTitleRequestUsesTextOnlyThinkingOffAndUntrustedDataFields() async throws {
+        let input = StandaloneTitleInput(
+            draft: "Harbor rollout",
+            language: "en-US",
+            evidence: "We should review the Harbor rollout plan.\nThe Harbor rollout starts with battery suppliers."
+        )
+        let backend = StubLocalLLMBackend(modelName: "qwen3.5-0.8b-q4_k_m", responses: [
+            LocalLLMCompletionResponse(content: "Harbor Rollout Plan", finishReason: "stop", model: "qwen3.5-0.8b-q4_k_m"),
+        ])
+
+        let title = try await LocalLLMTitleEngine.generateStandaloneTitle(
+            backend: backend,
+            input: input,
+            speakers: ["Elena"],
+            ctxSize: 4096
+        )
+        #expect(title == "Harbor Rollout Plan")
+        #expect(backend.recordedRequests.count == 1)
+        let req = try #require(backend.recordedRequests.first)
+        #expect(req.messages.count == 2)
+        #expect(req.messages[0].role == .system)
+        #expect(req.messages[0].content == LocalLLMTitleEngine.standaloneTitleSystemPrompt)
+        #expect(req.messages[1].role == .user)
+        #expect(req.messages[1].content.contains("draft: Harbor rollout"))
+        #expect(req.messages[1].content.contains("language: en-US"))
+        #expect(req.messages[1].content.contains("We should review the Harbor rollout plan."))
+        #expect(req.thinkingBudget == 0)
+        #expect(req.chatTemplateKwargs == ["enable_thinking": false])
+        #expect(req.responseFormat == nil)
+        #expect(req.temperature == 0.0)
+    }
+
+    @Test func standaloneValidationRejectsInvalidThinkingRefusalTruncatedWrongLanguageGenericAndUngroundedOutputs() {
+        let input = StandaloneTitleInput(
+            draft: "Harbor rollout",
+            language: "en-US",
+            evidence: "We reviewed the Harbor rollout plan and battery suppliers."
+        )
+
+        // Truncated
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor Rollout Plan", input: input, finishReason: "length") == nil)
+        // Multiline
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor Rollout Plan\nSelected from evidence.", input: input) == nil)
+        // Thinking tags & plain thinking preambles (rejected before cleanup)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("<think>checking draft</think> Harbor Rollout Plan", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("<thought>draft</thought> Harbor Rollout Plan", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("[Start thinking] draft [End thinking] Harbor Rollout Plan", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Thinking Process: Harbor Rollout Plan", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Reasoning: Harbor Rollout Plan", input: input) == nil)
+        // Refusals
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Sorry, I cannot title the Harbor rollout", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("As an AI, Harbor rollout plan", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Mi dispiace, non posso creare un titolo", input: input) == nil)
+        // Invalid JSON / code fence wrappers
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle(#"{"best_title":"Harbor Rollout Plan"}"#, input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("```Harbor Rollout Plan```", input: input) == nil)
+        // Wrong language
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor rollout della battery", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("データベース移行計画", input: input) == nil)
+        // Generic / speaker-only
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Weekly Sync", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Elena Sync", input: input, speakers: ["Elena"]) == nil)
+        // Word count outside 2-6 words (Stage 1 tokenization)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor", input: input) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor rollout plan and battery suppliers review", input: input) == nil)
+        // Ungrounded word not in draft or evidence
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor Rollout Budget", input: input) == nil)
+        // Grounded in evidence, but shares no non-stop word with draft
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Battery Suppliers Plan", input: input) == nil)
+        // Valid grounded title passes
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Harbor Rollout Battery Plan", input: input) == "Harbor Rollout Battery Plan")
+    }
+
+    @Test func standaloneValidationHandlesAccentsDecomposedInputItalianWrongLanguageAndLiteralAI() {
+        let italianInput = StandaloneTitleInput(
+            draft: "qualità acqua",
+            language: "it-IT",
+            evidence: "Piano per la qualità dell’acqua e energia solare."
+        )
+        // NFD output matches NFC draft/evidence and normalizes to NFC.
+        #expect(
+            LocalLLMTitleEngine.validateStandaloneTitle("Piano qualita\u{300} dell’acqua", input: italianInput)
+                == "Piano qualità dell’acqua"
+        )
+        // Opposite-language English stop word rejected on Italian transcript.
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("The qualità acqua", input: italianInput) == nil)
+
+        // Literal "AI" counts as content when present in draft/evidence.
+        let aiInput = StandaloneTitleInput(
+            draft: "AI safety",
+            language: "en-US",
+            evidence: "We reviewed AI safety testing for the rollout."
+        )
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("AI Safety Testing", input: aiInput) == "AI Safety Testing")
+
+        // Lowercase Italian preposition "ai" is a stop word, not literal "AI" content.
+        let italianPrepInput = StandaloneTitleInput(
+            draft: "energia solare",
+            language: "it-IT",
+            evidence: "Parliamo ai clienti di energia solare."
+        )
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("AI energia solare", input: italianPrepInput) == nil)
+
+        // Literal "AI" stays content even when lowercase "ai" also appears as Italian filler in evidence.
+        let mixedAIInput = StandaloneTitleInput(
+            draft: "sicurezza AI",
+            language: "it-IT",
+            evidence: "Spieghiamo ai clienti la sicurezza AI e la sicurezza AI."
+        )
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Sicurezza AI clienti", input: mixedAIInput) == "Sicurezza AI clienti")
+        // Literal "AI" in English evidence does not authorize lowercase Italian preposition "ai".
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("ai Safety Testing", input: aiInput) == nil)
+    }
+
+    @Test func standaloneValidationRejectsRawMalformedOutputInventedNumbersDecisionsAndAmbiguousUndFiller() {
+        let atlas = StandaloneTitleInput(
+            draft: "Atlas Rollout",
+            language: "und",
+            evidence: "the Atlas Rollout and the Atlas Rollout"
+        )
+
+        // Raw malformed checks before sanitize: non-stop finishReason, leading/trailing/internal newlines, ellipses.
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout", input: atlas, finishReason: "length") == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout", input: atlas, finishReason: "error") == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout", input: atlas, finishReason: "") == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("\nAtlas Rollout", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout\n", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas\nRollout", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout\u{2026}", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout...", input: atlas) == nil)
+
+        // Ungrounded numbers and stop-list negatives / EN+IT decision words are rejected.
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout 9999", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout Approved", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout cancelled", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Not Atlas Rollout", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Non Atlas Rollout", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout Approvato", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout Rifiutato", input: atlas) == nil)
+
+        // Short `und` evidence with EN filler rejects opposite-language IT filler even when detectLanguage is nil.
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Il Atlas Rollout", input: atlas) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("The Atlas Rollout", input: atlas) == "The Atlas Rollout")
+
+        // Truly ambiguous `und` evidence rejects unsupported exclusive filler from either language.
+        let ambiguousUnd = StandaloneTitleInput(
+            draft: "Atlas Rollout",
+            language: "und",
+            evidence: "in Atlas Rollout in Atlas Rollout"
+        )
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Il Atlas Rollout", input: ambiguousUnd) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("The Atlas Rollout", input: ambiguousUnd) == nil)
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout", input: ambiguousUnd) == "Atlas Rollout")
+
+        // Legitimate grounded numbers and grounded decision words still pass.
+        let grounded = StandaloneTitleInput(
+            draft: "Atlas Rollout",
+            language: "en-US",
+            evidence: "We approved the Atlas Rollout 16 and reviewed Atlas Rollout 16."
+        )
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout 16", input: grounded) == "Atlas Rollout 16")
+        #expect(LocalLLMTitleEngine.validateStandaloneTitle("Atlas Rollout Approved", input: grounded) == "Atlas Rollout Approved")
+    }
 }

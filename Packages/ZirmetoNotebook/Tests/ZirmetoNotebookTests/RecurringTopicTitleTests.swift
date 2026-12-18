@@ -83,4 +83,112 @@ import Testing
         let long = try measureThreadCPU { RecurringTopicTitle.draft(passages: full) }.elapsed
         #expect(long < short * 5, "\(short) for 50k words, \(long) for 100k")
     }
+
+    @Test func analysisStripsPrefixesNormalizesNFCAndKeepsWholeTextThrough1200CodePoints() throws {
+        let passages = [
+            "[00:01] Elena: Piano per la qualita\u{300} acqua.",
+            "00:05 Marco: Rivediamo la qualità acqua domani."
+        ]
+        let analysis = try #require(RecurringTopicTitle.analyze(passages: passages))
+        let spoken = RecurringTopicTitle.spokenText(passages: passages)
+        #expect(analysis.draft == "qualità acqua")
+        #expect(spoken == "Piano per la qualità acqua.\nRivediamo la qualità acqua domani.")
+        #expect(analysis.evidence == spoken)
+    }
+
+    @Test func prefixStrippingMatchesOracleForEmojiNumericDate80ScalarLimitAndUnicodeBreaks() throws {
+        // Repeated emoji-labeled speaker must neither become a topic nor leak to evidence.
+        let emojiPassages = ["🎙 Alice Smith: blue", "🎙 Alice Smith: green"]
+        #expect(RecurringTopicTitle.draft(passages: emojiPassages) == nil)
+        #expect(RecurringTopicTitle.spokenText(passages: emojiPassages) == "blue\ngreen")
+
+        // Numeric, Date:, and emoji labels follow the oracle with no invented exception list.
+        let oraclePassages = [
+            "[00:01] 123: Harbor rollout plan.",
+            "Date: Harbor rollout review.",
+            "🎙 Speaker 2: Harbor rollout notes."
+        ]
+        let oracleAnalysis = try #require(RecurringTopicTitle.analyze(passages: oraclePassages))
+        #expect(oracleAnalysis.draft == "Harbor rollout")
+        #expect(oracleAnalysis.evidence == "Harbor rollout plan.\nHarbor rollout review.\nHarbor rollout notes.")
+
+        // 80-scalar limit counts Unicode scalars (including emoji surrogate pairs); 81 scalars stay intact.
+        let label80 = String(repeating: "🎙", count: 80)
+        let label81 = String(repeating: "🎙", count: 81)
+        #expect(RecurringTopicTitle.spokenText(passages: ["\(label80): alpha"]) == "alpha")
+        #expect(RecurringTopicTitle.spokenText(passages: ["\(label81): alpha"]) == "\(label81): alpha")
+
+        // Unicode line breaks and interior blank lines follow Python splitlines().
+        let multiline = "Alice: first line\u{2028}Bob: second line\r\n\r\nCarol: third line\n"
+        #expect(RecurringTopicTitle.spokenText(passages: [multiline]) == "first line\nsecond line\n\nthird line")
+    }
+
+    @Test func oneTopicEvidenceUsesCentered1200CodePointWindowClampedToBounds() throws {
+        let pad = String(repeating: "a", count: 1400)
+        let middlePassages = ["\(pad) Harbor rollout plan \(pad) Harbor rollout review."]
+        let middle = try #require(RecurringTopicTitle.analyze(passages: middlePassages))
+        let spoken = RecurringTopicTitle.spokenText(passages: middlePassages)
+        #expect(middle.draft == "Harbor rollout")
+        #expect(middle.evidence.unicodeScalars.count == 1200)
+        let matchRange = try #require(spoken.range(of: "Harbor rollout"))
+        let p = spoken.unicodeScalars.distance(from: spoken.unicodeScalars.startIndex, to: matchRange.lowerBound)
+        let total = spoken.unicodeScalars.count
+        let expectedStart = min(max(0, p - 600), total - 1200)
+        let scalars = Array(spoken.unicodeScalars)
+        #expect(middle.evidence == String(String.UnicodeScalarView(scalars[expectedStart..<(expectedStart + 1200)])))
+        #expect(middle.evidence.contains("Harbor rollout"))
+
+        // Near start -> clamped to 0.
+        let nearStart = try #require(RecurringTopicTitle.analyze(passages: [
+            "Harbor rollout \(pad) \(pad) Harbor rollout"
+        ]))
+        #expect(nearStart.evidence.unicodeScalars.count == 1200)
+        #expect(nearStart.evidence.hasPrefix("Harbor rollout"))
+
+        // Near end -> clamped to total - 1200.
+        let nearEnd = try #require(RecurringTopicTitle.analyze(passages: [
+            "\(pad) \(pad) Harbor rollout. Harbor rollout."
+        ]))
+        #expect(nearEnd.evidence.unicodeScalars.count == 1200)
+        #expect(nearEnd.evidence.hasSuffix("Harbor rollout. Harbor rollout."))
+    }
+
+    @Test func twoTopicEvidenceUses599CodePointWindowsJoinedWithLFInDraftOrder() throws {
+        let pad = String(repeating: "b", count: 900)
+        // "battery pack" appears earlier (2x); "solar panels" appears later (3x) so draft order is solar panels · battery pack.
+        let analysis = try #require(RecurringTopicTitle.analyze(passages: [
+            "Intro \(String(repeating: "x", count: 40)) battery pack \(pad) battery pack \(pad) solar panels \(pad) solar panels. solar panels."
+        ]))
+        #expect(analysis.draft == "solar panels · battery pack")
+        #expect(analysis.evidence.unicodeScalars.count == 1199)
+        let parts = analysis.evidence.split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(parts.count == 2)
+        #expect(parts[0].unicodeScalars.count == 599)
+        #expect(parts[1].unicodeScalars.count == 599)
+        #expect(parts[0].contains("solar panels"))
+        #expect(parts[1].contains("battery pack"))
+    }
+
+    @Test func evidenceCountsUnicodeCodePointsNotGraphemeClusters() throws {
+        // "q\u{307}" stays 2 Unicode code points in NFC.
+        let repeated = String(repeating: "q\u{307}", count: 700) // 1,400 code points, 700 grapheme clusters
+        let passages = ["Harbor rollout \(repeated) Harbor rollout"]
+        let analysis = try #require(RecurringTopicTitle.analyze(passages: passages))
+        #expect(RecurringTopicTitle.spokenText(passages: passages).unicodeScalars.count > 1200)
+        #expect(analysis.evidence.unicodeScalars.count == 1200)
+    }
+
+    @Test func stageOneNonStopKeysPreserveLiteralAIAndResolveElisions() {
+        #expect(RecurringTopicTitle.wordCount(in: "Piano dell’energia solare per AI") == 5)
+        #expect(RecurringTopicTitle.nonStopKeys(in: "Piano dell’energia solare per AI e ai clienti") == [
+            "piano", "energia", "solare", "ai", "clienti"
+        ])
+        #expect(RecurringTopicTitle.inferredFillerLanguage(in: "the Atlas Rollout and the Atlas Rollout") == "en")
+        #expect(RecurringTopicTitle.inferredFillerLanguage(in: "in Atlas Rollout in Atlas Rollout") == nil)
+        #expect(RecurringTopicTitle.hasOppositeLanguageStopWord(
+            in: "Il Atlas Rollout",
+            targetLanguage: nil,
+            evidence: "in Atlas Rollout in Atlas Rollout"
+        ))
+    }
 }

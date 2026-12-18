@@ -258,8 +258,8 @@ import ZirmetoEngineTesting
             guard descriptor.ready(in: modelRoot),
                   ModelVerifier.shared.isChecked(descriptor, in: modelRoot) else { return [] }
             let availableMemory = TranscriptionJob.availableMemory()
-            // Require at least ~1.2 GiB headroom for qwen3.5-0.8b-q4_k_m weights + q8_0 KV cache + runtime.
-            let fits = availableMemory == nil || (availableMemory ?? 0) >= 1_200_000_000
+            // Require known 1.2 GB (decimal) headroom for qwen3.5-0.8b-q4_k_m weights + q8_0 KV cache + runtime.
+            let fits = TitleRefinementPolicy.fitsTitleOnlyModel(availableMemoryBytes: availableMemory)
             let modelPath = descriptor.path(in: modelRoot, ModelCatalog.titleRefinementFilename)
             let modelName = descriptor.pin
             return [

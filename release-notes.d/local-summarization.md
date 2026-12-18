@@ -1,3 +1,3 @@
 kind: new
 ---
-On-device meeting summarization and optional local title-refinement model management in Settings.
+You can now download or remove an optional on-device model in Settings to refine automatic note titles.

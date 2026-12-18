@@ -11,6 +11,21 @@ public enum RecurringTopicTitle {
     static let separator = " · "
     static let minimumCount = 2
     static let minimumFillerPercent = 40
+    public static let evidenceMaxCodePoints = 1200
+    static let twoTopicWindowCodePoints = 599
+
+    /// Single-source Stage 1 recurring-topic analysis used for both instant drafts and Stage 2 standalone refinement.
+    public struct Analysis: Equatable, Sendable {
+        /// The Stage 1 recurring-topic draft string (`"Topic A"` or `"Topic A · Topic B"`).
+        public let draft: String
+        /// Bounded evidence (at most 1,200 Unicode code points) built from the NFC prefix-stripped spoken text.
+        public let evidence: String
+
+        public init(draft: String, evidence: String) {
+            self.draft = draft
+            self.evidence = evidence
+        }
+    }
 
     /// Whether the filler of `tag`'s language is known. `tag` is BCP-47.
     public static func supports(language tag: String) -> Bool {
@@ -28,12 +43,17 @@ public enum RecurringTopicTitle {
         tag.trimmingCharacters(in: .whitespacesAndNewlines).prefix { $0 != "-" && $0 != "_" }.lowercased()
     }
 
+    /// NFC prefix-stripped spoken text joined with LF (`\n`).
+    static func spokenText(passages: some Sequence<String>) -> String {
+        spokenLines(from: passages).joined(separator: "\n")
+    }
+
     /// Whether enough of the words are English or Italian filler to take them for those languages. Every word counts,
-    /// before elisions and short words are dealt with; the acronym "AI" is no evidence of Italian.
+    /// after prefix removal and before elisions and length filtering; the acronym "AI" is no evidence of Italian.
     public static func hasKnownFiller(passages: some Sequence<String>) -> Bool {
         var total = 0, hits = 0
-        for passage in passages {
-            forEachToken(passage) { token in
+        for line in spokenLines(from: passages) {
+            forEachToken(inNormalized: line) { token, _ in
                 guard let word = token else { return }
                 total += 1
                 if word != "AI", filler.contains(word.lowercased()) { hits += 1 }
@@ -44,8 +64,128 @@ public enum RecurringTopicTitle {
 
     /// The draft for `passages`, the spoken text alone: no speaker labels and no times. A pair never spans two passages.
     public static func draft(passages: some Sequence<String>) -> String? {
-        let found = topics(in: passages)
-        return found.isEmpty ? nil : found.joined(separator: separator)
+        let text = spokenText(passages: passages)
+        guard !text.isEmpty else { return nil }
+        let found = winningTopics(inNormalizedText: text)
+        return found.isEmpty ? nil : found.map(\.surface).joined(separator: separator)
+    }
+
+    /// Stage 1 analysis for `passages`: recurring-topic draft and bounded standalone evidence (<= 1,200 Unicode
+    /// code points). Returns `nil` when no recurring topic pair qualifies.
+    public static func analyze(passages: some Sequence<String>) -> Analysis? {
+        let text = spokenText(passages: passages)
+        guard !text.isEmpty else { return nil }
+        let found = winningTopics(inNormalizedText: text)
+        guard !found.isEmpty else { return nil }
+        let draft = found.map(\.surface).joined(separator: separator)
+        let evidence = buildEvidence(from: text, topics: found)
+        return Analysis(draft: draft, evidence: evidence)
+    }
+
+    /// Counts words using the Stage 1 tokenizer on NFC-normalized text.
+    public static func wordCount(in text: String) -> Int {
+        var count = 0
+        forEachToken(text) { token, _ in
+            if token != nil { count += 1 }
+        }
+        return count
+    }
+
+    /// NFC lowercase keys of every non-stop word in `text`, using Stage 1 tokenization,
+    /// Italian elision rules, and stop lists (literal `"AI"` counts as content).
+    public static func nonStopKeys(in text: String) -> [String] {
+        var keys: [String] = []
+        forEachToken(text) { token, _ in
+            guard var word = token else { return }
+            if let rest = withoutElision(word) { word = rest }
+            let key = word.lowercased()
+            if word == "AI" || !filler.contains(key) {
+                keys.append(key)
+            }
+        }
+        return keys
+    }
+
+    /// NFC lowercase keys of all Stage 1 tokens in `text` (including elision remainders).
+    public static func tokenKeys(in text: String) -> Set<String> {
+        var keys: Set<String> = []
+        forEachToken(text) { token, _ in
+            guard let word = token else { return }
+            keys.insert(word.lowercased())
+            if let rest = withoutElision(word) {
+                keys.insert(rest.lowercased())
+            }
+        }
+        return keys
+    }
+
+    /// Infers `"en"` or `"it"` when `text` has strictly more exclusive filler tokens from one of those languages.
+    /// Returns `nil` when neither language has more exclusive filler tokens (including ties or zero hits).
+    public static func inferredFillerLanguage(in text: String) -> String? {
+        var en = 0, it = 0
+        forEachToken(text) { token, _ in
+            guard let word = token, word != "AI" else { return }
+            let key = word.lowercased()
+            if let mark = word.unicodeScalars.firstIndex(where: isApostrophe),
+               elisions.contains(word[..<mark].lowercased()) {
+                it += 1
+                return
+            }
+            if englishOnlyFiller.contains(key) { en += 1 }
+            else if italianOnlyFiller.contains(key) { it += 1 }
+        }
+        if en > it { return "en" }
+        if it > en { return "it" }
+        return nil
+    }
+
+    /// Returns true when `text` contains a stop word belonging exclusively to a language other than `targetLanguage`
+    /// (or to either `en`/`it` exclusively when `targetLanguage` is `nil`, for ambiguous `und` evidence)
+    /// that is not present as filler in `evidence`.
+    public static func hasOppositeLanguageStopWord(in text: String, targetLanguage: String?, evidence: String) -> Bool {
+        let code = targetLanguage.map(primarySubtag)
+        let forbidden: Set<String>
+        let forbidItalianElision: Bool
+        switch code {
+        case "en":
+            forbidden = italianOnlyFiller
+            forbidItalianElision = true
+        case "it":
+            forbidden = englishOnlyFiller
+            forbidItalianElision = false
+        case nil:
+            forbidden = englishOnlyFiller.union(italianOnlyFiller)
+            forbidItalianElision = true
+        default:
+            return false
+        }
+        let evidenceKeys = fillerTokenKeys(in: evidence)
+        var mismatch = false
+        forEachToken(text) { token, _ in
+            guard !mismatch, let word = token else { return }
+            let key = word.lowercased()
+            if forbidItalianElision, let mark = word.unicodeScalars.firstIndex(where: isApostrophe),
+               elisions.contains(word[..<mark].lowercased()), !evidenceKeys.contains(key) {
+                mismatch = true
+                return
+            }
+            if word != "AI", forbidden.contains(key), !evidenceKeys.contains(key) {
+                mismatch = true
+            }
+        }
+        return mismatch
+    }
+
+    private static func fillerTokenKeys(in text: String) -> Set<String> {
+        var keys: Set<String> = []
+        forEachToken(text) { token, _ in
+            guard let word = token, word != "AI" else { return }
+            keys.insert(word.lowercased())
+            if let rest = withoutElision(word) {
+                keys.insert(rest.lowercased())
+            }
+        }
+        return keys
     }
 
     private struct Pair {
@@ -53,36 +193,135 @@ public enum RecurringTopicTitle {
         let first: String
         let second: String
         let order: Int
+        let firstOffset: Int
         var count = 1
     }
 
     /// The most frequent pair said at least twice, and the next one that shares no word with it; the first said wins
     /// a tie. Each keeps its first spelling.
     static func topics(in passages: some Sequence<String>) -> [String] {
+        let text = spokenText(passages: passages)
+        guard !text.isEmpty else { return [] }
+        return winningTopics(inNormalizedText: text).map(\.surface)
+    }
+
+    private static func winningTopics(inNormalizedText text: String) -> [Pair] {
         var pairs: [String: Pair] = [:]
-        for passage in passages {
-            var previous: (text: String, key: String)?
-            forEachToken(passage) { token in
-                guard var word = token else { previous = nil; return }
-                if let rest = withoutElision(word) { previous = nil; word = rest }
-                let key = word.lowercased()
-                guard isContent(word, key: key) else { previous = nil; return }
-                if let previous, previous.key != key {
-                    let pairKey = previous.key + " " + key
-                    if pairs[pairKey] != nil {
-                        pairs[pairKey]?.count += 1
-                    } else {
-                        pairs[pairKey] = Pair(surface: previous.text + " " + word, first: previous.key, second: key,
-                                              order: pairs.count)
-                    }
-                }
-                previous = (word, key)
+        var previous: (text: String, key: String, startOffset: Int)?
+        forEachToken(inNormalized: text) { token, startOffset in
+            guard var word = token else { previous = nil; return }
+            var wordStart = startOffset
+            if let rest = withoutElision(word) {
+                previous = nil
+                wordStart += word.unicodeScalars.count - rest.unicodeScalars.count
+                word = rest
             }
+            let key = word.lowercased()
+            guard isContent(word, key: key) else { previous = nil; return }
+            if let previous, previous.key != key {
+                let pairKey = previous.key + " " + key
+                if pairs[pairKey] != nil {
+                    pairs[pairKey]?.count += 1
+                } else {
+                    pairs[pairKey] = Pair(surface: previous.text + " " + word, first: previous.key, second: key,
+                                          order: pairs.count, firstOffset: previous.startOffset)
+                }
+            }
+            previous = (word, key, wordStart)
         }
         guard let best = mostFrequent(pairs.values) else { return [] }
         let used: Set<String> = [best.first, best.second]
         let other = mostFrequent(pairs.values.lazy.filter { !used.contains($0.first) && !used.contains($0.second) })
-        return [best.surface] + (other.map { [$0.surface] } ?? [])
+        return other.map { [best, $0] } ?? [best]
+    }
+
+    private static func buildEvidence(from text: String, topics: [Pair]) -> String {
+        let scalars = text.unicodeScalars
+        let total = scalars.count
+        guard total > evidenceMaxCodePoints else { return text }
+        let windowLength = topics.count == 1 ? evidenceMaxCodePoints : twoTopicWindowCodePoints
+        let half = windowLength / 2
+        let maxStart = total - windowLength
+        let windows = topics.prefix(2).map { topic -> String in
+            let startOffset = min(max(0, topic.firstOffset - half), maxStart)
+            let startIndex = scalars.index(scalars.startIndex, offsetBy: startOffset)
+            let endIndex = scalars.index(startIndex, offsetBy: windowLength)
+            return String(scalars[startIndex..<endIndex])
+        }
+        return windows.joined(separator: "\n")
+    }
+
+    /// Exact match for the shared `vectors/titles/verify.py` `PREFIX` oracle.
+    private static let prefixRegex: NSRegularExpression = {
+        try! NSRegularExpression(pattern: #"^(?:\[[^\]\n]*\]\s*)*(?:\d{1,2}:\d\d(?::\d\d)?\s+)?(?:[^:\n]{1,80}:\s+)?"#)
+    }()
+
+    private static func spokenLines(from passages: some Sequence<String>) -> [String] {
+        var lines: [String] = []
+        for passage in passages {
+            let nfc = passage.precomposedStringWithCanonicalMapping
+            for rawLine in splitLines(nfc) {
+                lines.append(stripLinePrefix(rawLine))
+            }
+        }
+        return lines
+    }
+
+    private static func isLineBreak(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x000A, 0x000B, 0x000C, 0x000D, 0x001C, 0x001D, 0x001E, 0x0085, 0x2028, 0x2029: true
+        default: false
+        }
+    }
+
+    /// Splits `text` on Unicode line boundaries like Python's `str.splitlines()`, preserving interior blank lines.
+    private static func splitLines(_ text: String) -> [Substring] {
+        let scalars = text.unicodeScalars
+        var lines: [Substring] = []
+        var lineStart = scalars.startIndex
+        var cursor = lineStart
+        while cursor < scalars.endIndex {
+            let scalar = scalars[cursor]
+            if isLineBreak(scalar) {
+                lines.append(Substring(scalars[lineStart..<cursor]))
+                cursor = scalars.index(after: cursor)
+                if scalar == "\r", cursor < scalars.endIndex, scalars[cursor] == "\n" {
+                    cursor = scalars.index(after: cursor)
+                }
+                lineStart = cursor
+            } else {
+                cursor = scalars.index(after: cursor)
+            }
+        }
+        if lineStart < scalars.endIndex {
+            lines.append(Substring(scalars[lineStart..<scalars.endIndex]))
+        }
+        return lines
+    }
+
+    /// Trims a single NFC line and strips leading bracket tags, optional clock, and optional speaker label per `PREFIX`.
+    private static func stripLinePrefix(_ nfcLine: Substring) -> String {
+        let scalars = nfcLine.unicodeScalars
+        var start = scalars.startIndex
+        var end = scalars.endIndex
+        while start < end, scalars[start].properties.isWhitespace {
+            start = scalars.index(after: start)
+        }
+        while end > start {
+            let before = scalars.index(before: end)
+            guard scalars[before].properties.isWhitespace else { break }
+            end = before
+        }
+        guard start < end else { return "" }
+        let trimmed = String(scalars[start..<end])
+        let range = NSRange(trimmed.startIndex..., in: trimmed)
+        if let match = prefixRegex.firstMatch(in: trimmed, options: .anchored, range: range),
+           match.range.length > 0,
+           let swiftRange = Range(match.range, in: trimmed)
+        {
+            return String(trimmed[swiftRange.upperBound...])
+        }
+        return trimmed
     }
 
     private static func mostFrequent(_ pairs: some Sequence<Pair>) -> Pair? {
@@ -95,27 +334,39 @@ public enum RecurringTopicTitle {
         return best
     }
 
-    /// Calls `body` with each word (letters with their combining marks, joined by inner hyphens and apostrophes), and
-    /// with nil for anything else that is not a space: punctuation, digits, a mark without a letter and line breaks end
-    /// a phrase.
-    private static func forEachToken(_ text: String, _ body: (String?) -> Void) {
-        let scalars = text.precomposedStringWithCanonicalMapping.unicodeScalars
+    /// Calls `body` with each word (letters with their combining marks, joined by inner hyphens and apostrophes) and
+    /// its Unicode scalar start offset, and with nil for anything else that is not a space: punctuation, digits, a mark
+    /// without a letter and line breaks end a phrase.
+    private static func forEachToken(_ text: String, _ body: (String?, Int) -> Void) {
+        forEachToken(inNormalized: text.precomposedStringWithCanonicalMapping, body)
+    }
+
+    private static func forEachToken(inNormalized text: String, _ body: (String?, Int) -> Void) {
+        let scalars = text.unicodeScalars
         var index = scalars.startIndex
+        var offset = 0
         while index < scalars.endIndex {
             guard isLetter(scalars[index]) else {
                 let scalar = scalars[index]
-                if !scalar.properties.isWhitespace || scalar == "\n" || scalar == "\r" { body(nil) }
+                if !scalar.properties.isWhitespace || isLineBreak(scalar) { body(nil, offset) }
                 index = scalars.index(after: index)
+                offset += 1
                 continue
             }
             let start = index
+            let startOffset = offset
             while index < scalars.endIndex {
-                if isLetter(scalars[index]) || isMark(scalars[index]) { index = scalars.index(after: index); continue }
+                if isLetter(scalars[index]) || isMark(scalars[index]) {
+                    index = scalars.index(after: index)
+                    offset += 1
+                    continue
+                }
                 let next = scalars.index(after: index)
                 guard isJoiner(scalars[index]), next < scalars.endIndex, isLetter(scalars[next]) else { break }
                 index = next
+                offset += 1
             }
-            body(String(scalars[start..<index]))
+            body(String(scalars[start..<index]), startOffset)
         }
     }
 
@@ -158,7 +409,11 @@ public enum RecurringTopicTitle {
 
     /// Function words, conversational filler and generic meeting words of both languages; people switch between them
     /// within a sentence, so each list applies to both. The lists of d1528 at `1513e09`.
-    private static let filler: Set<String> = Set((english + " " + italian).split(whereSeparator: \.isWhitespace).map(String.init))
+    private static let englishFiller: Set<String> = Set(english.split(whereSeparator: \.isWhitespace).map(String.init))
+    private static let italianFiller: Set<String> = Set(italian.split(whereSeparator: \.isWhitespace).map(String.init))
+    private static let englishOnlyFiller: Set<String> = englishFiller.subtracting(italianFiller)
+    private static let italianOnlyFiller: Set<String> = italianFiller.subtracting(englishFiller)
+    private static let filler: Set<String> = englishFiller.union(italianFiller)
 
     private static let english = """
         a about above across actually after again against agree agreed ah ain all already alright also although

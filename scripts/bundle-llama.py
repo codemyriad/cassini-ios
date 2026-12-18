@@ -8,8 +8,11 @@ simulator with CPU), compiles `Llama/zirmeto_llama_runtime.cpp`, links them into
 checks `vtool -show-build` for `minos 18.0`, and signs the framework.
 """
 import argparse
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -18,6 +21,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +62,40 @@ def source_stamp() -> str:
     return hashed.hexdigest()[:12]
 
 
+def retry_delay(header: str, fallback: int) -> int:
+    if re.fullmatch(r"[0-9]+", header):
+        # Return a value above the budget for arbitrarily long Retry-After headers.
+        digits = header.lstrip("0") or "0"
+        return int(digits) if len(digits) <= 2 else 100
+    try:
+        when = parsedate_to_datetime(header)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        return max(0, math.ceil(when.timestamp() - time.time()))
+    except (ValueError, OverflowError, TypeError, OSError):
+        return fallback
+
+
+def open_archive(url: str):
+    """Recover from short HTTP 429 responses without holding the build lock indefinitely."""
+    backoff = iter((15, 60))
+    remaining = 90
+    while True:
+        try:
+            return urllib.request.urlopen(url, timeout=180)
+        except urllib.error.HTTPError as error:
+            fallback = next(backoff, None)
+            if error.code != 429 or fallback is None:
+                raise
+            delay = retry_delay((error.headers or {}).get("Retry-After", "").strip(), fallback)
+            if delay > remaining:
+                raise
+            error.close()
+            remaining -= delay
+            print(f"Llama source rate limited (HTTP 429), retrying in {delay}s", flush=True)
+            time.sleep(delay)
+
+
 def fetch_source(cache: Path, offline: bool = False) -> Path:
     pin = PINS["archive"]
     archive = cache / pin["name"]
@@ -68,7 +107,7 @@ def fetch_source(cache: Path, offline: bool = False) -> Path:
         archive.parent.mkdir(parents=True, exist_ok=True)
         temporary = archive.with_suffix(archive.suffix + ".part")
         try:
-            with urllib.request.urlopen(pin["url"], timeout=180) as source, temporary.open("wb") as target:
+            with open_archive(pin["url"]) as source, temporary.open("wb") as target:
                 copied = 0
                 for block in iter(lambda: source.read(1024 * 1024), b""):
                     copied += len(block)
