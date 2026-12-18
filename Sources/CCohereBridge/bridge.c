@@ -9,6 +9,7 @@
 typedef void (*fn_model_load_params_init)(struct transcribe_model_load_params *);
 typedef transcribe_status (*fn_model_load_file)(const char *, const struct transcribe_model_load_params *, struct transcribe_model **);
 typedef void (*fn_model_free)(struct transcribe_model *);
+typedef const char * (*fn_model_backend)(const struct transcribe_model *);
 typedef void (*fn_session_params_init)(struct transcribe_session_params *);
 typedef transcribe_status (*fn_session_init)(struct transcribe_model *, const struct transcribe_session_params *, struct transcribe_session **);
 typedef void (*fn_session_free)(struct transcribe_session *);
@@ -28,6 +29,7 @@ struct zirmeto_cohere_context {
     fn_model_load_params_init model_load_params_init;
     fn_model_load_file model_load_file;
     fn_model_free model_free;
+    fn_model_backend model_backend;
     fn_session_params_init session_params_init;
     fn_session_init session_init;
     fn_session_free session_free;
@@ -48,6 +50,7 @@ static bool resolve_symbols(struct zirmeto_cohere_context * ctx) {
     LOAD_SYM(model_load_params_init, transcribe_model_load_params_init);
     LOAD_SYM(model_load_file, transcribe_model_load_file);
     LOAD_SYM(model_free, transcribe_model_free);
+    LOAD_SYM(model_backend, transcribe_model_backend);
     LOAD_SYM(session_params_init, transcribe_session_params_init);
     LOAD_SYM(session_init, transcribe_session_init);
     LOAD_SYM(session_free, transcribe_session_free);
@@ -127,6 +130,10 @@ int zirmeto_cohere_open(const char * library_path,
 
     *out_ctx = ctx;
     return TRANSCRIBE_OK;
+}
+
+const char * zirmeto_cohere_backend(const zirmeto_cohere_context * ctx) {
+    return ctx && ctx->model ? ctx->model_backend(ctx->model) : NULL;
 }
 
 int zirmeto_cohere_run(zirmeto_cohere_context * ctx,

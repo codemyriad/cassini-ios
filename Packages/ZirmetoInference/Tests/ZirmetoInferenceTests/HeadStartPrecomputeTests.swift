@@ -83,6 +83,7 @@ import Testing
     // MARK: - Cohere on a growing CAF
 
     static func recordingCohere(root: URL, verified: Bool = true,
+                                backend: @escaping @Sendable () -> String = { "cpu" },
                                 onLoad: @escaping @Sendable () -> Void = {},
                                 onDecode: @escaping @Sendable ([Float]) throws -> Void = { _ in }) throws -> CohereTranscriber {
         let verifier = ModelVerifier { _, _, _ in String(repeating: "0", count: 64) }
@@ -92,7 +93,7 @@ import Testing
         }
         let runtime = CohereSpeechRuntime(makeDecoder: { config in
             onLoad()
-            return CohereTranscriberTests.FakeCohereDecoder(config: config) { slice in
+            return CohereTranscriberTests.FakeCohereDecoder(config: config, backend: backend()) { slice in
                 try onDecode(slice)
                 let greeting = slice.contains { $0 > 0.038 } ? "Buonasera" : "Buongiorno"
                 let words = [greeting, "a", "tutti", "oggi", "parliamo."]
@@ -107,7 +108,9 @@ import Testing
                                  availableMemory: { 2 << 30 }, physicalCores: { 4 })
     }
 
-    private func cohereLane(prefix: Data?, final: Data, switchFromWhistle: Bool = false) async throws -> (note: Note, live: [DraftWord], calls: [String]) {
+    private func cohereLane(prefix: Data?, final: Data, switchFromWhistle: Bool = false,
+                            liveBackend: String = "cpu", finalBackend: String = "cpu") async throws
+        -> (note: Note, live: [DraftWord], calls: [String]) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try NoteStore(root: root.appendingPathComponent("notes"))
@@ -119,7 +122,8 @@ import Testing
         let budget = NativeBudget()
         let calls = Mutex<[String]>([])
         let live = Mutex<[DraftWord]>([])
-        let transcriber = try Self.recordingCohere(root: root, onDecode: { pcm in
+        let backend = Mutex(liveBackend)
+        let transcriber = try Self.recordingCohere(root: root, backend: { backend.withLock { $0 } }, onDecode: { pcm in
             calls.withLock { $0.append(CohereFinal.pcmSHA256(pcm)) }
         })
         if let prefix {
@@ -157,6 +161,7 @@ import Testing
             await follower.stop(noteID: note.id)
         }
         calls.withLock { $0.removeAll() }
+        backend.withLock { $0 = finalBackend }
         try Self.writeCAF(to: url, pcm: final, finalized: true)
         let analyzer = DeterministicSpeakerAnalyzer(engines: DeterministicSpeakerEngines(), turns: [
             SpeakerTurn(speakerID: "one", start: 0, end: 1.5),
@@ -257,6 +262,18 @@ import Testing
             var word = $0
             word.speaker = String($0.speaker.split(separator: "_").last ?? "")
             return word
+        }
+    }
+
+    @Test func metalAndItsCPUFallbackCannotReuseEachOthersSpans() async throws {
+        // The Metal preference is the same in every run. Only the backend
+        // that actually loaded changes, just as on native fallback.
+        let pcm = Self.make48kPCM16LE(seconds: 6)
+        let cold = try await cohereLane(prefix: nil, final: pcm)
+        for (live, final) in [("mtl0", "cpu"), ("cpu", "mtl0"), ("mtl0", "mtl0")] {
+            let warm = try await cohereLane(prefix: pcm, final: pcm, liveBackend: live, finalBackend: final)
+            #expect(warm.calls.count == (live == final ? 2 : 6))
+            #expect(normalized(warm.note) == normalized(cold.note))
         }
     }
 

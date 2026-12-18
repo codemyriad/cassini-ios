@@ -12,6 +12,14 @@ SPEC.loader.exec_module(bundle_cohere)
 
 
 class BundleCohereTests(unittest.TestCase):
+    def test_framework_exports_every_symbol_loaded_by_the_bridge(self) -> None:
+        import re
+
+        source = (ROOT / "Sources/CCohereBridge/bridge.c").read_text()
+        symbols = re.findall(r"LOAD_SYM\(\w+, (transcribe_\w+)\);", source)
+        self.assertIn("transcribe_model_backend", symbols)
+        self.assertEqual(set(symbols), set(bundle_cohere.EXPORTS))
+
     def test_pinned_auto_cjk_patch_verifies(self) -> None:
         patches = bundle_cohere.verified_patches()
         names = [pin["name"] for _, pin in patches]

@@ -18,6 +18,7 @@ final class CohereRecordingSession {
     private let modelIdentity: String
     private let makeDecoder: () throws -> any CohereDecoding
     private var decoder: (any CohereDecoding)?
+    private(set) var hasDecoded = false
 
     init(rate: Int, probability: @escaping ([Float]) throws -> Float, cache: any CohereRawCaching,
          modelIdentity: String, makeDecoder: @escaping () throws -> any CohereDecoding) throws {
@@ -50,18 +51,23 @@ final class CohereRecordingSession {
             }
             // Silero applies the high-pass only to its own input. Decode the pristine FIR samples.
             let slice = Array(retained[first..<last])
-            let key = CohereRawCacheKey(modelIdentity: modelIdentity, pcm: slice)
+            // Until the first closed phrase there is no need to open a model.
+            // Never assume a Metal preference means Metal actually loaded.
+            if decoder == nil {
+                try check(false)
+                decoder = try makeDecoder()
+            }
+            try check(true)
+            guard let decoder else { throw JobFailure.model }
+            let identity = CohereTranscriber.cacheIdentity(modelIdentity, decoder: decoder)
+            let key = CohereRawCacheKey(modelIdentity: identity, pcm: slice)
             let raw: CohereRecognizedWords
             if let cached = cache.get(key), CohereRawCache.isValid(cached, key: key) {
                 raw = cached
             } else {
-                if decoder == nil {
-                    try check(false)
-                    decoder = try makeDecoder()
-                }
                 try check(true)
-                guard let decoder else { throw JobFailure.model }
                 raw = try decoder.decode(slice, language: nil)
+                hasDecoded = true
                 try check(true)
                 guard CohereRawCache.isValid(raw, key: key) else { continue }
                 cache.set(raw, for: key)
@@ -86,7 +92,7 @@ final class CohereRecordingWorker: Sendable {
     private let session = Mutex<CohereRecordingSession?>(nil)
 
     func consume(_ frames: [Float], start: @escaping @Sendable () throws -> CohereRecordingSession,
-                 check: @escaping @Sendable (Bool) throws -> Void) async throws -> (words: [DraftWord], loaded: Bool) {
+                 check: @escaping @Sendable (Bool) throws -> Void) async throws -> (words: [DraftWord], loaded: Bool, decoded: Bool) {
         try await InferenceThread.recording.run { [self] in
             try session.withLock { state in
                 if state == nil {
@@ -94,7 +100,7 @@ final class CohereRecordingWorker: Sendable {
                     state = try start()
                 }
                 guard let state else { throw JobFailure.model }
-                return (try state.consume(frames, check: check), state.loaded)
+                return (try state.consume(frames, check: check), state.loaded, state.hasDecoded)
             }
         }
     }

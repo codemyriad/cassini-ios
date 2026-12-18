@@ -12,6 +12,7 @@ import ZirmetoWhistle
 
 @Suite struct CohereTranscriberTests {
     final class FakeCohereDecoder: CohereDecoding, @unchecked Sendable {
+        let selectedBackend: String
         let receivedThreads: Int32
         let receivedLanguage: String?
         let decodeLanguages = Mutex<[String?]>([])
@@ -19,12 +20,14 @@ import ZirmetoWhistle
         private let handler: @Sendable ([Float]) throws -> CohereRecognizedWords
 
         init(config: CohereConfig, result: CohereRecognizedWords) {
+            self.selectedBackend = "cpu"
             self.receivedThreads = config.numThreads
             self.receivedLanguage = config.language
             self.handler = { _ in result }
         }
 
-        init(config: CohereConfig, handler: @escaping @Sendable ([Float]) throws -> CohereRecognizedWords) {
+        init(config: CohereConfig, backend: String = "cpu", handler: @escaping @Sendable ([Float]) throws -> CohereRecognizedWords) {
+            self.selectedBackend = backend
             self.receivedThreads = config.numThreads
             self.receivedLanguage = config.language
             self.handler = handler

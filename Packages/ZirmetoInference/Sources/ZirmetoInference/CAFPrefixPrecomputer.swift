@@ -661,7 +661,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         }
                         // After resuming a long recording, replay cached words as one snapshot. Rebuilding
                         // the entire board for every old phrase makes catch-up quadratic.
-                        if words.count > publishedCount, loaded || safe - cursor < UInt64(rate) {
+                        if words.count > publishedCount, step.decoded || safe - cursor < UInt64(rate) {
                             onLiveWords?(noteID, words, .cohereNano)
                             publishedCount = words.count
                         }
