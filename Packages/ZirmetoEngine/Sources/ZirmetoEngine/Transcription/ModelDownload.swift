@@ -18,16 +18,23 @@ public struct ModelDownloadPlan: Hashable, Sendable {
     public var speakersOnly: Bool
     /// The download shown next to each missing part; Apple's speech assets have none.
     public var downloadBytes: [ModelPart: Int64]
+    /// Remaining compressed bytes still needed for each missing part after subtracting reusable `.part` data.
+    public var remainingBytes: [ModelPart: Int64]
+    /// The speech recognizer this plan downloads for when `.speech` is missing.
+    public var recognizer: SpeechRecognizer
     /// Presentation separates the two speaker models without changing the install/consent group.
     public var displayParts: [ModelPart]
     public var displayBytes: [ModelPart: Int64]
 
     public init(missing: [ModelPart], requiredFreeBytes: Int64, speakersOnly: Bool = false,
-                downloadBytes: [ModelPart: Int64] = [:]) {
+                downloadBytes: [ModelPart: Int64] = [:], remainingBytes: [ModelPart: Int64]? = nil,
+                recognizer: SpeechRecognizer = .appleSpeech) {
         self.missing = ModelPart.allCases.filter(missing.contains)
         self.requiredFreeBytes = requiredFreeBytes
         self.speakersOnly = speakersOnly
         self.downloadBytes = downloadBytes.filter { missing.contains($0.key) }
+        self.remainingBytes = (remainingBytes ?? downloadBytes).filter { missing.contains($0.key) }
+        self.recognizer = recognizer
         self.displayParts = self.missing
         self.displayBytes = self.downloadBytes
     }
@@ -52,7 +59,7 @@ public struct ModelDownloadPlan: Hashable, Sendable {
     public static func plan(speech: ModelPartStatus, speakers: ModelPartStatus, forNote: Bool, identifySpeakers: Bool,
                             speakersOnly: Bool = false, speakersInstallBytes: Int64, speechInstallBytes: Int64 = Self.speechInstallBytes,
                             recognizer: SpeechRecognizer = .appleSpeech, catalog: ModelPlan? = nil,
-                            requestedPart: ModelPart? = nil) -> ModelDownloadPlan {
+                            requestedPart: ModelPart? = nil, root: URL? = nil) -> ModelDownloadPlan {
         var missing: [ModelPart] = []
         // A standalone row requests its own install group. Diarization and voice recognition
         // share the speaker bundle, as the Settings voices row says.
@@ -63,22 +70,32 @@ public struct ModelDownloadPlan: Hashable, Sendable {
            requested == nil || requested != .speech { missing.append(.speakers) }
         var plan = ModelDownloadPlan(missing: missing, requiredFreeBytes:
             (missing.contains(.speech) ? speechInstallBytes : 0) + (missing.contains(.speakers) ? speakersInstallBytes : 0),
-            speakersOnly: speakersOnly)
+            speakersOnly: speakersOnly, recognizer: recognizer)
         guard let catalog else { return plan }
         let parakeet = recognizer == .parakeet
         // The catalog's items of each missing part; the speakers row stands for both speaker models.
         func items(_ part: ModelPart) -> [ModelPlan.Item] {
             catalog.missing.filter { part == .speakers ? SpeakerModels.parts.contains($0.part) : $0.part == part }
         }
+        func remainingFor(_ models: [ModelDescriptor]) -> Int64 {
+            guard let root else { return models.reduce(0) { $0 + $1.downloadBytes } }
+            return models.reduce(0) { $0 + $1.remainingDownloadBytes(in: root) }
+        }
         for part in plan.missing where part != .speech || parakeet {
             if part == .speech {
-                // The speech part is missing exactly while Ultra is.
+                // The speech part is missing exactly while Ultra is (the speech detector is best-effort and has no row).
                 plan.downloadBytes[part] = fullDownloadBytes(.speech)
+                if let root {
+                    plan.remainingBytes[part] = ModelPart.speech.primary.remainingDownloadBytes(in: root)
+                } else {
+                    plan.remainingBytes[part] = fullDownloadBytes(.speech)
+                }
                 continue
             }
             let found = items(part)
             let models = found.isEmpty ? Self.models(of: part) : found.flatMap(\.models)
             plan.downloadBytes[part] = models.reduce(0) { $0 + $1.downloadBytes }
+            plan.remainingBytes[part] = remainingFor(models)
         }
         if parakeet, plan.missing.contains(.speech) {
             let all = plan.missing.flatMap(items)
@@ -123,6 +140,15 @@ public struct ModelDownloadPlan: Hashable, Sendable {
     public var totalDownloadBytes: Int64? {
         guard !missing.isEmpty, missing.allSatisfy({ downloadBytes[$0] != nil }) else { return nil }
         return missing.reduce(0) { $0 + (downloadBytes[$1] ?? 0) }
+    }
+
+    /// Compressed bytes still needed across missing parts after subtracting reusable partial downloads; nil when a part
+    /// has unknown transfer size (Apple Speech).
+    public var remainingDownloadBytes: Int64? {
+        guard !missing.isEmpty, missing.allSatisfy({ remainingBytes[$0] != nil || downloadBytes[$0] != nil }) else {
+            return nil
+        }
+        return missing.reduce(0) { $0 + (remainingBytes[$1] ?? downloadBytes[$1] ?? 0) }
     }
 
     /// iOS does not tell the speech assets' size before they are downloaded, so the space check uses an estimate for
@@ -176,8 +202,10 @@ extension ModelDownloadPorts {
 public final class ModelDownloadModel {
     public enum Effect: Hashable, Sendable {
         case close
-        /// "Where the models come from · Privacy".
+        /// "Model credits and file details" (technical page).
         case openLicenses
+        /// "What can I download?" (offline model guide).
+        case openGuide
     }
 
     public let noteID: UUID?
@@ -256,6 +284,8 @@ public final class ModelDownloadModel {
     }
 
     public func openSources() { if !busy, !closing { onEffect(.openLicenses) } }
+
+    public func openGuide() { if !busy, !closing { onEffect(.openGuide) } }
 
     /// The modal left while an asynchronous plan/space/permission lookup was pending.
     public func disappeared() { closing = true }

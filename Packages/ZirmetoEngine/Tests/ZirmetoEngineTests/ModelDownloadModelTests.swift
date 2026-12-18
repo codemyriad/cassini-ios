@@ -399,4 +399,46 @@ import ZirmetoNotebook
         #expect(ModelDownloadPlan(missing: [.speakers], speakersInstallBytes: 54_000_000).requiredFreeBytes == 54_000_000,
                 "the screen asks for what the installer checks")
     }
+
+    @Test func openGuideEmitsEffectWithoutMutatingConsentOrClosing() async {
+        let effects = Effects()
+        let model = await model(effects: effects)
+        model.openGuide()
+        #expect(effects.list == [.openGuide])
+        #expect(ports.consents.isEmpty && ports.transcribed.isEmpty && ports.downloads.isEmpty && ports.declines == 0)
+        #expect(model.plan != nil)
+    }
+
+    @Test func remainingDownloadBytesReflectsPartialStagingAndNilForAppleSpeech() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = ModelCatalog.diarization.staging(in: root)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        let download = try #require(ModelCatalog.diarizationModel.download)
+        try Data(repeating: 0x01, count: 1024).write(to: stage.appendingPathComponent("\(download.sha256).part"))
+
+        let plan = ModelDownloadPlan.plan(
+            speech: .ready,
+            speakers: .notDownloaded,
+            forNote: true,
+            identifySpeakers: true,
+            speakersInstallBytes: 54_000_000,
+            recognizer: .parakeet,
+            catalog: ModelPlan.of(root: root),
+            root: root
+        )
+        #expect(plan.remainingDownloadBytes == ModelCatalog.speakerBytes + ModelCatalog.voiceprintBytes - 1024)
+
+        let apple = ModelDownloadPlan.plan(
+            speech: .notDownloaded,
+            speakers: .notDownloaded,
+            forNote: true,
+            identifySpeakers: true,
+            speakersInstallBytes: 54_000_000,
+            recognizer: .appleSpeech,
+            catalog: ModelPlan.of(root: root),
+            root: root
+        )
+        #expect(apple.remainingDownloadBytes == nil)
+    }
 }

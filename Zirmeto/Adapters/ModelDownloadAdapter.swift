@@ -31,8 +31,10 @@ import ZirmetoNotebook
     func plan(for noteID: UUID?, part: ModelPart?) async -> ModelDownloadPlan {
         if speechOnly {
             let plan = ModelPlan((await Self.catalog(at: models)).missing.filter { $0.part == .speech })
+            let remaining = await Self.remainingBytes(for: plan, at: models)
             return ModelDownloadPlan(missing: plan.parts, requiredFreeBytes: plan.requiredFreeBytes,
-                                     downloadBytes: plan.downloadBytes)
+                                     downloadBytes: plan.downloadBytes, remainingBytes: remaining,
+                                     recognizer: .parakeet)
         }
         let context: SpeechDownloadContext?
         if let noteID { context = await processing.coordinator?.modelDownloadContext(for: noteID) }
@@ -51,7 +53,8 @@ import ZirmetoNotebook
                                       speakers: await analyzer.modelStatus(), forNote: noteID != nil,
                                       identifySpeakers: settings.identifySpeakers, speakersOnly: speakersOnly,
                                       speakersInstallBytes: sizes.speakers, speechInstallBytes: sizes.speech,
-                                      recognizer: speech.recognizer, catalog: await Self.catalog(at: models), requestedPart: part)
+                                      recognizer: speech.recognizer, catalog: await Self.catalog(at: models),
+                                      requestedPart: part, root: models)
     }
 
     func speechLanguage(for noteID: UUID?) async -> String? {
@@ -75,6 +78,9 @@ import ZirmetoNotebook
     }
 
     @concurrent private static func catalog(at root: URL) async -> ModelPlan { ModelPlan.of(root: root) }
+    @concurrent private static func remainingBytes(for plan: ModelPlan, at root: URL) async -> [ModelPart: Int64] {
+        plan.missing.reduce(into: [:]) { $0[$1.part] = $1.remainingDownloadBytes(in: root) }
+    }
     @concurrent private static func available(storage: any StorageProbe, root: URL) async -> Int64 {
         storage.availableBytes(at: root)
     }
