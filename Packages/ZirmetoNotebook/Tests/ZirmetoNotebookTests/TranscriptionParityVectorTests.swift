@@ -247,6 +247,68 @@ import Testing
 
     // MARK: - Stage 3c: cohere-policy-vectors.json
 
+    @Test func importedEmptyResultStates() throws {
+        let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
+        let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))
+        let body = Transcript([], language: "und")
+        let first = try PortableFixtures.document([], title: "Test", language: "und")
+        let second = try ZirmetoDocument.create(first, transcript: body, title: "Test",
+                                                processing: JSONObject(), existing: ZirmetoDocument.read(first))
+        let base = ZirmetoDocument.read(second)
+        let primary = try #require(base.defaultId)
+        let alternate = try #require(base.variants.first(where: { $0.id != primary })?.id)
+        let cases = try root.array("emptyResultCases")
+        #expect(cases.count == 17)
+        for row in cases {
+            let item = try #require(row.object)
+            let name = try item.string("id")
+            let expected = try item.object("expected")
+            let complete = try expected.string("state") == "completedNoSpeech"
+            let metadata = try item.object("x").serialized()
+                .replacingOccurrences(of: #""t1""#, with: JSON.string(primary).serialized())
+                .replacingOccurrences(of: #""t2""#, with: JSON.string(alternate).serialized())
+            var document = base
+            document.manifest?["x"] = .object(try JSON.parseObject(metadata))
+            let portable = try #require(PortableTranscript(document))
+            var note = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Test", sha256: "",
+                                         importedAt: Date(), audio: .init(filename: "test.opus", duration: 1), document: portable)
+            #expect(!ImportedNote.wantsTranscription(note), "\(name)")
+            if try item.string("selectedId") == "t2" {
+                let id = try #require(note.versions?.first(where: { $0.portableID == alternate })?.id)
+                note.selectVersion(id)
+            }
+            note = try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(note))
+            #expect(note.status == (complete ? .ready : .audioOnly), "\(name)")
+            #expect(!ImportedNote.wantsTranscription(note), "\(name)")
+            #expect(note.recordingDetails?.writingDown?.transcriptStyle?.rawValue == expected["style"]?.string, "\(name)")
+            let status = RowStatus.of(RowFacts(note, jobState: nil, activeNoteID: nil))
+            #expect(status == (complete ? .transcribed : .audioOnly), "\(name)")
+            #expect(RowStatus.of(RowFacts(note, jobState: .queued, activeNoteID: nil)) == .queued)
+            let mode = NoteMode.of(note, job: nil)
+            #expect(mode == (complete ? .reading : .audioOnly), "\(name)")
+            #expect(note.saysNoSpeech(in: mode) == complete, "\(name)")
+            #expect(TranscribeRow.of(note, job: nil) == (complete ? .transcribeAgain : .transcribe), "\(name)")
+            if !complete {
+                #expect(LibraryMapping.transcribeAction(note, job: nil, voiceModelReady: false) == .transcribe)
+                // Earlier builds persisted .ready for every readable document.
+                note.status = .ready
+                #expect(RowStatus.of(RowFacts(note, jobState: nil, activeNoteID: nil)) == .audioOnly)
+                #expect(NoteMode.of(note, job: nil) == .audioOnly)
+            }
+            #expect(note.hasDocument && note.versionCount == 2)
+            if name == "sibling-only" {
+                let id = try #require(note.selectedVersionID)
+                let sibling = try #require(note.versions?.first(where: { $0.id != id }))
+                note.selectVersion(sibling.id)
+                #expect(note.saysNoSpeech(in: NoteMode.of(note, job: nil)))
+                #expect(note.status == .ready)
+                note.selectVersion(id)
+                #expect(note.status == .audioOnly)
+                #expect(NoteMode.of(note, job: nil) == .audioOnly)
+            }
+        }
+    }
+
     @Test func portableTranscriptStyleBindings() throws {
         let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
         let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))

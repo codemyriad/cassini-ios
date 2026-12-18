@@ -340,7 +340,9 @@ struct ExportServiceTests {
         #expect(result.selected?.writingDown?.transcriptStyle == nil)
         let imported = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Audio", sha256: "", importedAt: Date(),
                                          audio: .init(filename: "empty.opus", duration: 10), document: result)
-        #expect(ImportedNote.wantsTranscription(imported), "Plain audio exported with an empty body can still transcribe")
+        #expect(!ImportedNote.wantsTranscription(imported))
+        #expect(NoteMode.of(imported, job: nil) == .audioOnly)
+        #expect(TranscribeRow.of(imported, job: nil) == .transcribe)
         let unstyled = TranscriptVersion(kind: .transcription, segments: [], speakers: [])
         note.versions = [unstyled]
         note.selectedVersionID = unstyled.id

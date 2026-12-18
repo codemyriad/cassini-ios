@@ -25,7 +25,7 @@ public struct RowFacts: Hashable, Sendable {
     /// The facts of `note` with its job's state, while `activeNoteID` is being recorded. A note with a transcript is a
     /// readable document, unless it was imported from one Zirmeto could not read; one with neither is plain audio.
     public init(_ note: Note, jobState: JobState?, activeNoteID: UUID?) {
-        let stored = note.document?.state
+        let stored = note.showsImportedPlaceholder ? nil : note.document?.state
         let documentState: DocumentState? = note.hasShownTranscript && (stored == nil || stored == .plainAudio) ? .ok : stored
         let kind: AudioKind = switch note.audio {
         case .live: .liveCapture

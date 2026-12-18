@@ -25,7 +25,7 @@ public enum TranscribeRow: Hashable, Sendable {
         case .failed?, .needsConsent?, nil: break
         }
         guard note.audio.isPlayable else { return nil }
-        guard note.hasDocument else { return .transcribe }
+        guard note.hasDocument && !note.showsImportedPlaceholder else { return .transcribe }
         return note.refusesNewVersion ? .transcribeAgainUnavailable : .transcribeAgain
     }
 }

@@ -118,10 +118,14 @@ extension Note {
     }
 
     public mutating func selectVersion(_ id: UUID) {
+        let wasPlaceholder = showsImportedPlaceholder
         saveCurrentVersion(.previous)
         guard let version = versions?.first(where: { $0.id == id }) else { return }
         transcript = version.segments; speakers = version.speakers; language = version.language; selectedVersionID = id
         setWritingDown(version.writingDown)
+        if (wasPlaceholder || showsImportedPlaceholder) && (status == .ready || status == .audioOnly) {
+            status = showsImportedPlaceholder ? .audioOnly : .ready
+        }
     }
 
     /// The version numbers a merge shows: the one shown now and the one it adds ("This adds version 3; version 2
@@ -134,6 +138,16 @@ extension Note {
 
     /// The id of the selected version when it holds the transcript and speakers shown.
     public var shownVersionID: UUID? { shownVersionIndex.flatMap { versions?[$0].id } }
+
+    /// A recorder can write a valid document before it has transcribed anything.
+    /// Keep its version available to the menu and exporter, including after a
+    /// later local run. Only the original imported versions describe that file.
+    var showsImportedPlaceholder: Bool {
+        guard transcript.isEmpty, document?.state == .ok, document?.unavailableVariants.isEmpty == true,
+              let index = shownVersionIndex, let versions, versions[index].kind == .imported,
+              versions[index].portableID?.isEmpty == false, !showsStyledNoSpeechResult else { return false }
+        return !versions.contains { $0.kind == .imported && !$0.segments.isEmpty }
+    }
 
     /// Only a selected decoder result or a verified imported variant can establish a styled no-speech result.
     package var showsStyledNoSpeechResult: Bool {

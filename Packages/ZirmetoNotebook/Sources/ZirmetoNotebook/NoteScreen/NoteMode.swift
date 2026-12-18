@@ -21,7 +21,7 @@ public enum NoteMode: Hashable, Sendable {
     /// The mode for `note` with its `job` (nil without one); `ahead` counts the jobs that run before a queued one.
     /// First match wins: unplayable, queued, processing, paused, failed, reading, audio only.
     public static func of(_ note: Note, job: Job?, ahead: Int = 0) -> NoteMode {
-        let document = note.hasDocument
+        let document = note.hasDocument && !note.showsImportedPlaceholder
         if case .unplayable = note.audio { return .unplayable }
         switch job?.state {
         case .queued?: return .queued(ahead: ahead, overDocument: document)
@@ -87,7 +87,9 @@ extension NoteMode {
 
 extension Note {
     /// A retry changes the queue status while the selected result remains available in the reader and Library.
-    var hasShownTranscript: Bool { !transcript.isEmpty || status == .ready || showsStyledNoSpeechResult }
+    var hasShownTranscript: Bool {
+        !transcript.isEmpty || (status == .ready && !showsImportedPlaceholder) || showsStyledNoSpeechResult
+    }
 
     /// The note has a transcript to read, was transcribed and found no words, or came from a Zirmeto document (whose
     /// transcript may be unreadable): it opens in reading mode (Android's DOCUMENT audio kind).
@@ -96,7 +98,7 @@ extension Note {
     /// "No speech" shows only for a transcript that was read and has no words: not for a draft, and not for a
     /// document whose transcript cannot be read.
     public func saysNoSpeech(in mode: NoteMode) -> Bool {
-        guard mode.showsReading, !mode.showsDraft, transcript.isEmpty else { return false }
+        guard mode.showsReading, !mode.showsDraft, transcript.isEmpty, !showsImportedPlaceholder else { return false }
         switch document?.state {
         case .unreadable?, .invalidMetadata?, .unknownFormat?: return false
         default: return true

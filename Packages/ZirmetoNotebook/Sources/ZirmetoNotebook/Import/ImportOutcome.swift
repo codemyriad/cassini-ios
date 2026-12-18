@@ -72,14 +72,16 @@ public enum ImportedNote {
             note.versions = document.versions
             note.selectedVersionID = document.selectedVersionID
             note.setWritingDown(document.selected?.writingDown)
-            note.status = .ready
+            note.status = note.showsImportedPlaceholder ? .audioOnly : .ready
         }
         return note
     }
 
-    /// Whether a just imported note may be queued for transcription on its own: never when it brought a transcript
-    /// it can show, nor for a document in a newer format, nor when its audio does not play.
+    /// Opening a verified document is read-only, even when its only version is an empty
+    /// recording placeholder. Plain audio imports retain the user's automatic setting.
     public static func wantsTranscription(_ note: Note) -> Bool {
-        note.transcript.isEmpty && !note.showsStyledNoSpeechResult && note.audio.isPlayable && note.document?.state != .unknownFormat
+        if note.document?.state == .ok && note.showsImportedVersion { return false }
+        return note.transcript.isEmpty && !note.showsStyledNoSpeechResult && note.audio.isPlayable &&
+            note.document?.state != .unknownFormat
     }
 }
