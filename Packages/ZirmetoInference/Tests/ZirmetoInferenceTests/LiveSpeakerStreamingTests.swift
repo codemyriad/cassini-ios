@@ -332,7 +332,7 @@ import Testing
                 physicalMemory: { 6 << 30 }
             ),
             safetyMarginFrames: 4_800,
-            onLiveWords: { _, words in liveWords.withLock { $0 = words } }
+            onLiveWords: { _, words, _ in liveWords.withLock { $0 = words } }
         )
 
         await pre.runOnce(noteID: note.id, captureURL: cafURL)
@@ -422,7 +422,7 @@ import Testing
                 physicalMemory: { 6 << 30 }
             ),
             safetyMarginFrames: 4_800,
-            onLiveWords: { _, words in liveWords.withLock { $0 = words } }
+            onLiveWords: { _, words, _ in liveWords.withLock { $0 = words } }
         )
 
         await pre.runOnce(noteID: note.id, captureURL: cafURL)
@@ -504,7 +504,7 @@ import Testing
                 physicalMemory: { 6 << 30 }
             ),
             safetyMarginFrames: 4_800,
-            onLiveWords: { _, words in liveWords.withLock { $0 = words } }
+            onLiveWords: { _, words, _ in liveWords.withLock { $0 = words } }
         )
 
         await pre.runOnce(noteID: note.id, captureURL: cafURL)

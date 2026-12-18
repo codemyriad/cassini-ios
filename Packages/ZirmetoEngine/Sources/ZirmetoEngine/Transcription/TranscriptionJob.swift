@@ -217,7 +217,13 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                 let isPrecompute = checkpoint?.isPrecompute == true
                     || (error as? CheckpointLoadError)?.isPrecompute == true
                 if isPrecompute {
-                    try? checkpoints.discard(job.noteID)
+                    // Whistle or Parakeet can have written a cursor earlier in
+                    // this recording. Cohere checks every span against the final PCM.
+                    if recognizer == .cohereNano {
+                        try? checkpoints.discardPrecomputeCursor(job.noteID)
+                    } else {
+                        try? checkpoints.discard(job.noteID)
+                    }
                     drafts?.release(job.noteID)
                     checkpoint = nil
                 } else {

@@ -40,6 +40,7 @@ import ZirmetoNotebook
     init(root: URL? = nil, suite: String? = nil, clock: FakeClock = FakeClock(), checkpoints: FakeCheckpoints = FakeCheckpoints(),
          recognizer: String? = nil, recognizerChoice: (@MainActor @Sendable () -> String?)? = nil, consentForRecognizer: (@MainActor @Sendable (String?) -> ModelConsent)? = nil,
          fallbackRecognizer: (@MainActor @Sendable (Job, JobFailure) async -> String?)? = nil,
+         onPreemptPrecompute: (@MainActor @Sendable () async -> Void)? = nil,
          onBeginAudioWork: (@Sendable () async -> Void)? = nil,
          onEndAudioWork: (@Sendable () async -> Void)? = nil,
          work: ((NoteStore) -> any JobCheckpoints)? = nil) throws {
@@ -57,6 +58,7 @@ import ZirmetoNotebook
             consent: ModelConsent(unavailability: { kind, _ in kind == .speakersOnly ? nil : consent.failure }) { _, _ in consent.allowed }, notifier: notifier, background: background, clock: clock,
             progress: progress, recognizer: recognizer, recognizerChoice: recognizerChoice, consentForRecognizer: consentForRecognizer,
             fallbackRecognizer: fallbackRecognizer,
+            onPreemptPrecompute: onPreemptPrecompute,
             onBeginAudioWork: onBeginAudioWork,
             onEndAudioWork: onEndAudioWork)
         coordinator = TranscriptionCoordinator(parts, settings: settings)

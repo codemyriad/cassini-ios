@@ -1,11 +1,12 @@
 import Foundation
 import Synchronization
 
-/// One dedicated thread at `.userInitiated` that runs native inference, one body at a time and never on the Swift
+/// One dedicated thread that runs native inference, one body at a time and never on the Swift
 /// cooperative pool: a decode blocks its thread for seconds, and the native objects stay on the thread that made them.
 final class InferenceThread: Sendable {
     /// The process's speech thread: one decode runs at a time, whatever job asks.
     static let speech = InferenceThread(name: "Zirmeto speech")
+    static let recording = InferenceThread(name: "Zirmeto recording transcription", qualityOfService: .utility)
 
     /// The bodies waiting to run; the thread holds it, not the `InferenceThread`.
     private final class Queue: Sendable {
@@ -15,7 +16,7 @@ final class InferenceThread: Sendable {
 
     private let queue = Queue()
 
-    init(name: String) {
+    init(name: String, qualityOfService: QualityOfService = .userInitiated) {
         let thread = Thread { [queue] in
             while true {
                 queue.wake.wait()
@@ -24,7 +25,7 @@ final class InferenceThread: Sendable {
             }
         }
         thread.name = name
-        thread.qualityOfService = .userInitiated
+        thread.qualityOfService = qualityOfService
         // The decode rules recurse little, but the native runtime's own frames are deep.
         thread.stackSize = 8 << 20
         thread.start()

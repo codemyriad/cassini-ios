@@ -159,19 +159,15 @@ public enum CohereFinalPipeline {
             let upper = max(lower, min(span.endSample, track.pcmCount))
             guard upper > lower else { return [] }
             let pcm = try track.readSlice(lower..<upper)
-            let key = CohereRawCacheKey(
-                modelIdentity: modelIdentity,
-                pcmSha256: CohereFinal.pcmSHA256(pcm),
-                sampleCount: pcm.count
-            )
+            let key = CohereRawCacheKey(modelIdentity: modelIdentity, pcm: pcm)
             let raw: CohereRecognizedWords
-            if let cached = rawCache?.get(key) {
+            if let cached = rawCache?.get(key), CohereRawCache.isValid(cached, key: key) {
                 raw = cached
                 cacheHits += 1
             } else {
                 raw = try decode(pcm)
                 decoderCalls += 1
-                rawCache?.set(raw, for: key)
+                if !raw.partial { rawCache?.set(raw, for: key) }
             }
             let placed = CohereFinal.placeWords(
                 raw: raw,
@@ -301,14 +297,20 @@ public struct CohereTranscriber: Transcribing {
     /// Default persistent raw cache inside the note's `work/` directory (cleaned up automatically when
     /// `TranscriptionJob` finishes or discards `work/`).
     public static func defaultRawCache(forAudioURL audioURL: URL) -> any CohereRawCaching {
-        let workDir = audioURL.deletingLastPathComponent().appendingPathComponent("work", isDirectory: true)
-        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent("cohere-raw-cache.jsonl"))
+        let workDir = audioURL.deletingLastPathComponent().appendingPathComponent(CheckpointFiles.directoryName, isDirectory: true)
+        return CohereDiskRawCache(fileURL: workDir.appendingPathComponent(CohereDiskRawCache.filename))
     }
 
     /// Model + runtime identity pinned by weight SHA-256 and alignment patch revision (never just display name)
     /// for raw cache keys. Changing the alignment patch invalidates cached raw runs from the unpatched runtime.
     public static var modelIdentity: String {
         "\(ModelCatalog.cohereNanoProvenanceModel);transcribe.cpp@fcdf11ce;align=auto-cjk-1"
+    }
+
+    /// Metal and CPU can return different words and timings for identical PCM.
+    /// Resolve this once per loaded model, after native fallback has happened.
+    public static func cacheIdentity(_ base: String = modelIdentity, decoder: any CohereDecoding) -> String {
+        "\(base);backend=\(decoder.selectedBackend)"
     }
 
     private let models: Models
@@ -369,6 +371,26 @@ public struct CohereTranscriber: Transcribing {
     }
 
     public var recognizer: SpeechRecognizer { .cohereNano }
+
+    // Recording never installs or verifies a new weight. A selection that is still being checked can wait for Stop.
+    var recordingAssetsReady: Bool {
+        models.speechReady && models.detectorReady && models.verifier.isChecked(ModelCatalog.cohereNano, in: models.root)
+    }
+
+    func recordingSession(url: URL, rate: Int, cancel: CancelFlag) throws -> CohereRecordingSession {
+        guard recordingAssetsReady, let vad = try models.checked(cancel: cancel) else { throw JobFailure.model }
+        try cancel.check()
+        return try CohereRecordingSession(
+            rate: rate, probability: vadFactory(vad), cache: rawCacheFactory(url),
+            modelIdentity: Self.modelIdentity,
+            makeDecoder: {
+                guard recordingAssetsReady else { throw JobFailure.model }
+                let files = CohereFiles(root: models.root)
+                guard files.present() else { throw JobFailure.model }
+                return try runtime.makeDecoder(CohereConfig(files, physicalCores: physicalCores(), language: nil, preferMetal: preferMetal))
+            }
+        )
+    }
 
     public func segmentation() async -> String? {
         "cohere-final:\(CohereFinalProfile.default.rawValue);fir97-hpf100-silero6.3-gate"
@@ -461,26 +483,36 @@ extension CohereTranscriber {
             )
             events(.progress(done: 0, total: duration))
 
-            var decoder: (any CohereDecoding)?
+            let decoder: (any CohereDecoding)?
+            let identity: String
+            if spans.isEmpty {
+                decoder = nil
+                identity = CohereTranscriber.modelIdentity
+            } else {
+                try cancel.check()
+                guard CohereMemory.allows(availableBytes: availableMemory(), loaded: false) else {
+                    throw JobFailure.memory
+                }
+                let config = CohereConfig(files, physicalCores: physicalCores, language: nil, preferMetal: preferMetal)
+                do {
+                    let loaded = try runtime.makeDecoder(config)
+                    identity = CohereTranscriber.cacheIdentity(decoder: loaded)
+                    decoder = loaded
+                } catch {
+                    throw JobFailure.model
+                }
+            }
             var inferenceNanoseconds: UInt64 = 0
             func decodeMs() -> Int64 { Int64(inferenceNanoseconds / 1_000_000) }
 
             let decodeSlice: ([Float]) throws -> CohereRecognizedWords = { samples in
                 try cancel.check()
-                guard CohereMemory.allows(availableBytes: availableMemory(), loaded: decoder != nil) else {
+                guard let decoder else { throw JobFailure.model }
+                guard CohereMemory.allows(availableBytes: availableMemory(), loaded: true) else {
                     throw JobFailure.memory
                 }
-                if decoder == nil {
-                    do {
-                        // Contract §3: ALWAYS null language, VERBATIM, word timestamps.
-                        let config = CohereConfig(files, physicalCores: physicalCores, language: nil, preferMetal: preferMetal)
-                        decoder = try runtime.makeDecoder(config)
-                    } catch {
-                        throw JobFailure.model
-                    }
-                }
                 let began = nanoTime()
-                let recognized = try decoder!.decode(samples, language: nil)
+                let recognized = try decoder.decode(samples, language: nil)
                 inferenceNanoseconds += nanoTime() - began
                 // Validate timestamps/timings strictly.
                 _ = try CohereWords.decodedWords(recognized)
@@ -499,7 +531,7 @@ extension CohereTranscriber {
             )
             let output = try CohereFinalPipeline.run(
                 tracks: [track],
-                modelIdentity: CohereTranscriber.modelIdentity,
+                modelIdentity: identity,
                 makeVAD: makeVAD,
                 decode: decodeSlice,
                 rawCache: rawCache,

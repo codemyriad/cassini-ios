@@ -34,6 +34,9 @@ int zirmeto_cohere_open(const char * library_path,
                         bool prefer_metal,
                         zirmeto_cohere_context ** out_ctx);
 
+/// Backend bound to the loaded model, including native fallback. Borrowed until close.
+const char * zirmeto_cohere_backend(const zirmeto_cohere_context * ctx);
+
 /// Runs one 16 kHz mono float32 PCM segment through the session with word timestamps and verbatim style.
 /// Serialized internally with a mutex per context. Treats TRANSCRIBE_OK (0), OUTPUT_TRUNCATED (18),
 /// and OUTPUT_REPETITION (19) as result-bearing (setting `out_result->partial = true` for 18/19).
