@@ -255,6 +255,7 @@ import ZirmetoWhistle
     }
 
     func shows(_ placement: ParakeetSuggestionPlacement) -> Bool {
+        guard preference != .cohereNano else { return false }
         if placement == .afterWhistle && afterWhistleVisible {
             return !suggestion.dismissed && policy.canSuggestParakeet
         }

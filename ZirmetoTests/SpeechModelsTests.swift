@@ -214,6 +214,28 @@ import ZirmetoWhistle
         XCTAssertEqual(checks.withLock { $0 }, 0)
     }
 
+    func testWhistleSuggestionDoesNotAskSomeoneUsingCohereToChangeModels() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "zirmeto.d127.\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SpeechModelsStore(
+            root: root, defaults: defaults, storage: FakeStorage(), whistle: accepted,
+            parakeetLinked: true, platform: .iOS26, physicalMemory: 6 << 30,
+            availableMemory: { 2 << 30 }, installed: { false }, verified: { false }, verify: { false },
+            cohereLinked: true, cohereInstalled: { true }, cohereVerified: { true }, verifyCohere: { true })
+        store.refreshCohere()
+        await store.settleVerification()
+        store.completed(Job(noteID: UUID(), seq: 1, kind: .transcribe, enqueuedAt: Date(), recognizer: "whistle"),
+                        outcome: .done)
+        XCTAssertTrue(store.shows(.afterWhistle))
+        store.choose(.cohereNano)
+        XCTAssertEqual(store.displayRecognizer, .cohereNano)
+        XCTAssertFalse(store.shows(.settings))
+        XCTAssertFalse(store.shows(.afterWhistle))
+        store.choose(.whistle)
+        XCTAssertTrue(store.shows(.afterWhistle))
+    }
+
     func testSpeechUpgradePlanDoesNotSmuggleInTheSpeakerModels() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "zirmeto.d78.\(UUID())", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
