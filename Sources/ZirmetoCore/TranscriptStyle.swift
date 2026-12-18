@@ -35,12 +35,15 @@ package enum TranscriptStyleIndex {
     }
 
     package static func read(x: JSONObject, defaultID: String?, payloads: JSONObject,
-                             allTimedBodiesEmpty: Bool = false) -> [Data: TranscriptStyle] {
+                             allTimedBodiesEmpty: Bool = false,
+                             preservingAlternates: Bool = false) -> [Data: TranscriptStyle] {
         let local = native(x)
-        // D12 also uses empty words for unfinished jobs. In that case even a
-        // familiar-looking legacy style cannot establish that a job finished.
-        if allTimedBodiesEmpty, x[library] != nil,
-           local?["meeting"]?.object?["transcript"]?.object?["status"]?.string != "done" { return [:] }
+        // D12. Unfinished empty files show no styles. When adding a version,
+        // preserve bound alternates but never revive the unfinished default,
+        // even if the new result has the same digest.
+        let unfinished = allTimedBodiesEmpty && x[library] != nil &&
+            local?["meeting"]?.object?["transcript"]?.object?["status"]?.string != "done"
+        if unfinished && (!preservingAlternates || local == nil) { return [:] }
         let details = local?["meeting"]?.object?["recordingDetails"]?.object
         let portable = x[shared]?.object
         let useShared = details?["writingDown"] == nil && portable?[bindings] != nil
@@ -51,6 +54,7 @@ package enum TranscriptStyleIndex {
         for (id, value) in payloads.pairs {
             guard valid(value.string) else { continue }
             let current = sameBytes(id, defaultID)
+            if unfinished && current { continue }
             if bound {
                 guard sameBytes(domain[bindings]?.object?[id]?.string, value.string),
                       !current || sameBytes(writing?["transcriptId"]?.string, id) else { continue }
@@ -130,12 +134,14 @@ package enum TranscriptStyleIndex {
 }
 
 extension ZirmetoDocument {
-    package var transcriptStyles: [Data: TranscriptStyle] {
+    package var transcriptStyles: [Data: TranscriptStyle] { transcriptStyles(preservingAlternates: false) }
+
+    func transcriptStyles(preservingAlternates: Bool) -> [Data: TranscriptStyle] {
         guard let manifest, let x = manifest["x"]?.object else { return [:] }
         let timed = variants.filter { $0.descriptor["format"] == .string(Transcript.format) }
         let empty = !timed.isEmpty && timed.allSatisfy { $0.transcript?.words.isEmpty == true }
         if empty && state != .ok { return [:] }
         return TranscriptStyleIndex.read(x: x, defaultID: defaultId, payloads: TranscriptStyleIndex.payloads(manifest),
-                                         allTimedBodiesEmpty: empty)
+                                         allTimedBodiesEmpty: empty, preservingAlternates: preservingAlternates)
     }
 }

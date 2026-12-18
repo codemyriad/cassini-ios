@@ -67,16 +67,120 @@ struct PortableEmptyResultTests {
         return source
     }
 
-    @Test(arguments: ["failed", "queued", "running"])
-    func aNewEmptyResultCompletesOnlyItsOwnVersion(previousStatus: String) throws {
-        let dir = try PortableFixtures.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        var library = try JSON.parseObject("""
+    private func emptyLibrary() throws -> JSONObject {
+        try JSON.parseObject("""
             {"schema":1,"sessionId":"461cd52d-abe7-4e16-b90d-523992da283e","origin":"Recording",
              "revision":7,"namePrefix":"2026-11-23--14.36-","meeting":{"version":1,"title":"Earlier",
              "titleSource":"user","speakers":[],"transcript":{"status":"failed","reference":null,"extra":42},
              "etaMinutes":null,"error":null,"quoteOverride":null,"received":null}}
             """)
+    }
+
+    private func emptyPair(at source: URL, status: String, native: Bool) throws -> (ZirmetoDocument, Note) {
+        let raw = source.deletingLastPathComponent().appendingPathComponent("raw.opus")
+        let body = Transcript([], language: "und")
+        let first = try ZirmetoDocument.create(PortableFixtures.silence(), transcript: body, title: "Test",
+                                               processing: JSONObject(), transcriptStyle: .verbatim)
+        let second = try ZirmetoDocument.create(first, transcript: body, title: "Test", processing: JSONObject(),
+                                                existing: ZirmetoDocument.read(first), transcriptStyle: .clean)
+        try Data(second).write(to: raw)
+        var doc = ZirmetoDocument.read(second)
+        let oldDefault = try #require(doc.defaultId)
+        let alternate = try #require(doc.variants.first?.id)
+        let claims = try #require(doc.manifest?["x"]?.object?["gocassini.com"]?.object)
+        var bindings = try claims.object("transcriptStylePayloads")
+        let hash = try #require(bindings[alternate])
+        #expect(bindings[oldDefault] == hash)
+        // A bad alternate digest must never be repaired just because the words match.
+        if status == "queued" { bindings[alternate] = .string(String(repeating: "0", count: 64)) }
+        var library = try emptyLibrary()
+        var meeting = try library.object("meeting")
+        var state = try meeting.object("transcript")
+        state["status"] = status == "missing" ? nil : .string(status)
+        meeting["transcript"] = .object(state)
+        var writing = try JSON.parseObject("""
+            {"wallDurationMs":1200,"resumed":false,"future":9007199254740993,
+             "speakerSeparation":{"status":"skipped","reason":"unavailable"}}
+            """)
+        writing["transcriptId"] = .string(oldDefault)
+        writing["transcriptStyle"] = .string("clean")
+        var shared = JSONObject()
+        let details = JSON.object(JSONObject([("writingDown", .object(writing))]))
+        if native { meeting["recordingDetails"] = details } else { shared["recordingDetails"] = details }
+        library["meeting"] = .object(meeting)
+        var x = JSONObject([("codemyriad.io", .object(library)), ("gocassini.com", .object(shared))])
+        let key = native ? "codemyriad.io" : "gocassini.com"
+        var domain = try x.object(key)
+        domain["transcriptStyles"] = claims["transcriptStyles"]
+        domain["transcriptStylePayloads"] = .object(bindings)
+        x[key] = .object(domain)
+        doc.manifest?["x"] = .object(x)
+        let original = try ZirmetoDocument.retitle(raw, existing: doc, title: "Earlier", target: source)
+        let imported = try #require(PortableTranscript.read(from: source))
+        let note = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Earlier", sha256: "", importedAt: Date(),
+                                     audio: .init(filename: source.lastPathComponent, duration: 1), document: imported)
+        return (original, note)
+    }
+
+    @Test(arguments: ["running", "failed", "missing", "done", "queued"], [false, true])
+    func exportingEmptyPlaceholdersPreservesOnlyBoundAlternates(status: String, native: Bool) throws {
+        let dir = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("original.opus")
+        let (doc, note) = try emptyPair(at: source, status: status, native: native)
+        let before = try Data(contentsOf: source)
+        let oldDefault = try #require(doc.defaultId)
+        let alternate = try #require(doc.variants.first?.id)
+        let hash = try #require(doc.variants.first?.descriptor["payloadRef"]?.object?["sha256"])
+        let state = doc.manifest?["x"]?.object?["codemyriad.io"]?.object?["meeting"]?.object?["transcript"]
+        let key = native ? "codemyriad.io" : "gocassini.com"
+        let done = status == "done"
+        #expect(note.status == (done ? .ready : .audioOnly))
+        let output = try export(ExportSheetState.portableSnapshot(note), source, to: dir.appendingPathComponent("copy.opus"))
+        let current = try #require(output.defaultId)
+        let result = try #require(output.manifest?["x"]?.object)
+        let saved = try result.object(key)
+        let owner = native ? try saved.object("meeting") : saved
+        let metadata = try #require(owner["recordingDetails"]?.object?["writingDown"]?.object)
+        #expect(result["codemyriad.io"]?.object?["meeting"]?.object?["transcript"] == state)
+        #expect(metadata["future"] == .number("9007199254740993"))
+        #expect(metadata["transcriptId"] == (done ? .string(current) : nil))
+        #expect(metadata["transcriptStyle"] == (done ? .string("clean") : nil))
+        for id in [oldDefault, current] {
+            #expect(saved["transcriptStyles"]?.object?[id] == (done ? .string("clean") : nil))
+            #expect(saved["transcriptStylePayloads"]?.object?[id] == (done ? hash : nil))
+        }
+        #expect(saved["transcriptStyles"]?.object?[alternate] == (status == "queued" ? nil : .string("verbatim")))
+        #expect(saved["transcriptStylePayloads"]?.object?[alternate] == (status == "queued" ? nil : hash))
+        #expect(output.variants.prefix(2).map(\.body) == doc.variants.map(\.body))
+        #expect(PortableTranscript(output)?.selected?.writingDown?.transcriptStyle == (done ? .clean : nil))
+        #expect(try Data(contentsOf: source) == before)
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func aRetryPreservesTheBoundAlternateButNotTheFailedDefault(native: Bool, hasWords: Bool) throws {
+        let dir = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("original.opus")
+        let (doc, imported) = try emptyPair(at: source, status: "failed", native: native)
+        #expect(imported.status == .audioOnly)
+        #expect(imported.versions?.allSatisfy { $0.writingDown == nil } == true)
+        var note = imported
+        if hasWords { note.transcript = [TranscriptSegment(text: "Hello", start: 0, end: 0.1)] }
+        note.saveTranscriptionVersion(id: UUID(), date: note.createdAt, writingDown: .init(transcriptStyle: .clean))
+        note.status = .ready
+        let output = try export(ExportSheetState.portableSnapshot(note), source, to: dir.appendingPathComponent("retry.opus"))
+        let saved = try #require(PortableTranscript(output))
+        #expect(saved.versions.map { $0.writingDown?.transcriptStyle } == [.verbatim, nil, .clean])
+        #expect(saved.segments.isEmpty == !hasWords)
+        #expect(output.variants.prefix(2).map(\.body) == doc.variants.map(\.body))
+    }
+
+    @Test(arguments: ["failed", "queued", "running"])
+    func aNewEmptyResultCompletesOnlyItsOwnVersion(previousStatus: String) throws {
+        let dir = try PortableFixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var library = try emptyLibrary()
         var previous = try library.object("meeting")
         var state = try previous.object("transcript")
         state["status"] = .string(previousStatus)

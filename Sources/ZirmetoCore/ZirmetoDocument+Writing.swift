@@ -392,7 +392,7 @@ extension ZirmetoDocument {
                 }
             }
         }
-        var knownStyles = existing?.transcriptStyles ?? [:]
+        var knownStyles = existing?.transcriptStyles(preservingAlternates: true) ?? [:]
         knownStyles[Data(id.utf8)] = transcriptStyle
         if manifest["x"]?.object != nil || (manifest["x"] == nil && !knownStyles.isEmpty) {
             var x = manifest["x"]?.object ?? JSONObject()
