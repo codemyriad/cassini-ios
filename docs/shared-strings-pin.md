@@ -1,7 +1,7 @@
 # Shared string source
 
 The current global shared catalog pin (updated in D-1591) is `codemyriad/cassini-ux`
-`e4808a183ad8fa726d0002183a73678c8fe73a67`, `strings/strings.json`, SHA-256
+`21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12`, `strings/strings.json`, SHA-256
 `0ee19a19afb9cb2f68d379e12f1d8d73866faae3fc6a2e1ce03d0c78e2e6a4e6`.
 `contracts/shared-strings/UPSTREAM.json` is the global source pin and points to the complete, byte-identical catalog in
 `Packages/ZirmetoNotebook/Tests/ZirmetoNotebookTests/Resources/status-badges/strings/strings.json`; `contracts/wave5-strings/UPSTREAM.json`

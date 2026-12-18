@@ -4,6 +4,36 @@ import Testing
 import ZirmetoCore
 @testable import ZirmetoNotebook
 
+@Test func anEmptyPlaceholderCannotClaimAnUnfinishedOrUnboundResult() throws {
+    let words = Transcript([], language: "und")
+    #expect(words.json() == #"{"format":"cassini.words.v1","language":"und","wordCount":0,"items":[]}"#)
+    let file = try ZirmetoDocument.create(PortableFixtures.silence(), transcript: words,
+                                         title: "Test", processing: JSONObject(), existing: nil, transcriptStyle: .clean)
+    let verified = ZirmetoDocument.read(file)
+    #expect(PortableTranscript(verified)?.selected?.writingDown?.transcriptStyle == .clean)
+    let cases: [(String, Bool, TranscriptStyle?)] = [
+        ("done", true, .clean), ("failed", true, nil), ("running", true, nil), ("done", false, nil)
+    ]
+    for (status, bound, expected) in cases {
+        var doc = verified
+        var x = try #require(doc.manifest?["x"]?.object)
+        let source = try x.object("gocassini.com")
+        var native = try JSON.parseObject("""
+            {"schema":1,"meeting":{"transcript":{"status":"\(status)"},"recordingDetails":{"writingDown":{"transcriptStyle":"clean"}}}}
+            """)
+        if bound {
+            var meeting = try native.object("meeting")
+            meeting["recordingDetails"] = source["recordingDetails"]
+            native["meeting"] = .object(meeting)
+            native["transcriptStylePayloads"] = source["transcriptStylePayloads"]
+        }
+        x["codemyriad.io"] = .object(native)
+        doc.manifest?["x"] = .object(x)
+        let selected = try #require(PortableTranscript(doc)?.selected)
+        #expect(selected.writingDown?.transcriptStyle == expected)
+    }
+}
+
 @Test func identicalWordsInDifferentStylesKeepTheirOwnVersionsAndDetails() throws {
     let words = Transcript([Word("s", 0, 100, "Hello.")], language: "en")
     var file = try PortableFixtures.silence()

@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "firstRun.hero.subtitle.ipad": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.hero.subtitle.ipad.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.hero.subtitle.ipad.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "firstRun.hero.subtitle.iphone": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.hero.subtitle.iphone.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.hero.subtitle.iphone.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "firstRun.hero.title": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.hero.title.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.hero.title.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128,7 +128,7 @@
       }
     },
     "firstRun.privacy.backups.ios": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.privacy.backups.ios.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.privacy.backups.ios.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -170,7 +170,7 @@
       }
     },
     "firstRun.privacy.ipad": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.privacy.ipad.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.privacy.ipad.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -212,7 +212,7 @@
       }
     },
     "firstRun.privacy.iphone": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, firstRun.privacy.iphone.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, firstRun.privacy.iphone.",
       "extractionState": "manual",
       "localizations": {
         "en": {

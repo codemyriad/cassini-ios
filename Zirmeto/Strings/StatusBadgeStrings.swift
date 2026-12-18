@@ -1,4 +1,4 @@
-// Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67; do not edit.
+// Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12; do not edit.
 import Foundation
 
 /// Literal call sites keep Xcode extraction and the compiled catalog in agreement.

@@ -656,7 +656,7 @@
       }
     },
     "Zirmeto stops recognising all %lld saved voices and deletes the voiceprints from every meeting. Names already in your meetings stay.": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, android.savedVoices.forgetEveryone.body.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, android.savedVoices.forgetEveryone.body.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -841,7 +841,7 @@
       }
     },
     "Deletes the voiceprints of every meeting. Names already in your meetings stay.": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, ios.savedVoices.forgetAllData.body.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, ios.savedVoices.forgetAllData.body.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2115,7 +2115,7 @@
       }
     },
     "People in this meeting": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, ios.speakers.peopleInMeeting.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, ios.speakers.peopleInMeeting.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -2662,7 +2662,7 @@
       }
     },
     "The meeting could not be saved. Nothing was changed.": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, ios.speakers.meetingSaveFailed.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, ios.speakers.meetingSaveFailed.",
       "extractionState": "manual",
       "localizations": {
         "en": {

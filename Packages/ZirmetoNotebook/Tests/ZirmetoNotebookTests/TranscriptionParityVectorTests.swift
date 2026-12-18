@@ -250,6 +250,17 @@ import Testing
     @Test func portableTranscriptStyleBindings() throws {
         let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
         let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))
+        let empty = try root.array("emptyResultCases")
+        #expect(empty.count == 17)
+        for row in empty {
+            let item = try #require(row.object)
+            let expected = try item.object("expected"), selected = try #require(item["selectedId"]?.string)
+            let values = TranscriptStyleIndex.read(x: try item.object("x"), defaultID: item["defaultId"]?.string,
+                                                   payloads: try item.object("payloads"), allTimedBodiesEmpty: true)
+            let actual = values[Data(selected.utf8)]
+            #expect(actual?.rawValue == expected["style"]?.string, "\(item["id"]?.string ?? "")")
+            #expect((actual == nil ? "none" : "completedNoSpeech") == expected["state"]?.string)
+        }
         for key in ["portableCases", "portableFileCases"] {
             let rows = try root.array(key)
             #expect(rows.count == (key == "portableCases" ? 5 : 14))

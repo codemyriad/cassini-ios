@@ -34,14 +34,19 @@ package enum TranscriptStyleIndex {
         return result
     }
 
-    package static func read(x: JSONObject, defaultID: String?, payloads: JSONObject) -> [Data: TranscriptStyle] {
+    package static func read(x: JSONObject, defaultID: String?, payloads: JSONObject,
+                             allTimedBodiesEmpty: Bool = false) -> [Data: TranscriptStyle] {
         let local = native(x)
+        // D12 also uses empty words for unfinished jobs. In that case even a
+        // familiar-looking legacy style cannot establish that a job finished.
+        if allTimedBodiesEmpty, x[library] != nil,
+           local?["meeting"]?.object?["transcript"]?.object?["status"]?.string != "done" { return [:] }
         let details = local?["meeting"]?.object?["recordingDetails"]?.object
         let portable = x[shared]?.object
         let useShared = details?["writingDown"] == nil && portable?[bindings] != nil
         guard let domain = useShared ? portable : local else { return [:] }
         let writing = (useShared ? domain["recordingDetails"]?.object : details)?["writingDown"]?.object
-        let bound = useShared || domain.has(bindings) || writing?["transcriptId"] != nil
+        let bound = allTimedBodiesEmpty || useShared || domain.has(bindings) || writing?["transcriptId"] != nil
         var result = [Data: TranscriptStyle]()
         for (id, value) in payloads.pairs {
             guard valid(value.string) else { continue }
@@ -115,6 +120,10 @@ package enum TranscriptStyleIndex {
 extension ZirmetoDocument {
     package var transcriptStyles: [Data: TranscriptStyle] {
         guard let manifest, let x = manifest["x"]?.object else { return [:] }
-        return TranscriptStyleIndex.read(x: x, defaultID: defaultId, payloads: TranscriptStyleIndex.payloads(manifest))
+        let timed = variants.filter { $0.descriptor["format"] == .string(Transcript.format) }
+        let empty = !timed.isEmpty && timed.allSatisfy { $0.transcript?.words.isEmpty == true }
+        if empty && state != .ok { return [:] }
+        return TranscriptStyleIndex.read(x: x, defaultID: defaultId, payloads: TranscriptStyleIndex.payloads(manifest),
+                                         allTimedBodiesEmpty: empty)
     }
 }

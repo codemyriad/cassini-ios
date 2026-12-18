@@ -33,7 +33,7 @@ webhooks, screenshot refresh hashes and external worker clones before retiring a
 |---|---|---|
 | codemyriad/cassini-ios | codemyriad/zirmeto-ios | origin, app source link, CI, simulator-gate, screenshots, daily-testflight, release API, screenshot-refresh/apps.json |
 | codemyriad/cassini-format | codemyriad/zirmeto-format | actions/checkout@v7 in ci.yml, simulator-gate.yml and screenshots.yml at 32f37a6200c88bdd4d23c1f44497f1761f3401da, sibling checkout, conformance, schema and Python reader |
-| codemyriad/cassini-ux | codemyriad/zirmeto-ux | brand fetch, UPSTREAM.json receipts, generators, tests and screenshot utilities, shared revision e4808a183ad8fa726d0002183a73678c8fe73a67, model tiers 60778129f138a148c622dc8569ca57b2a0ff8f00 |
+| codemyriad/cassini-ux | codemyriad/zirmeto-ux | brand fetch, UPSTREAM.json receipts, generators, tests and screenshot utilities, shared revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, model tiers 60778129f138a148c622dc8569ca57b2a0ff8f00 |
 | codemyriad/cassini-android | codemyriad/zirmeto-android | rebuild branch, comparison docs, runtime parity and screenshot refresh |
 | codemyriad/cassini-mac | codemyriad/zirmeto-mac | screenshot refresh and platform references |
 | codemyriad/cassini-gnome | codemyriad/zirmeto-gnome | screenshot refresh |

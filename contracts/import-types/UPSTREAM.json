@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "e4808a183ad8fa726d0002183a73678c8fe73a67",
+  "commit": "21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12",
   "path": "contract/import-types.json",
   "sha256": "1c8fe70930c4781b0f0ae8a2095288103b09792601262fd8064204c57216d456",
   "validator_path": "contract/validate_import_types.py",

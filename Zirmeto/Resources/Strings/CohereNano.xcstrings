@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "models.cohereNano.description.short": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.description.short.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, models.cohereNano.description.short.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "models.cohereNano.name": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.name.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, models.cohereNano.name.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "models.cohereNano.nowDefault": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.nowDefault.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, models.cohereNano.nowDefault.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128,7 +128,7 @@
       }
     },
     "models.cohereNano.tradeoffNote": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.tradeoffNote.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, models.cohereNano.tradeoffNote.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -170,7 +170,7 @@
       }
     },
     "settings.transcriptStyle": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, settings.transcriptStyle.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -212,7 +212,7 @@
       }
     },
     "settings.transcriptStyle.clean": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.clean.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, settings.transcriptStyle.clean.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -254,7 +254,7 @@
       }
     },
     "settings.transcriptStyle.help": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.help.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, settings.transcriptStyle.help.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -296,7 +296,7 @@
       }
     },
     "settings.transcriptStyle.upgrade": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.upgrade.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, settings.transcriptStyle.upgrade.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -338,7 +338,7 @@
       }
     },
     "settings.transcriptStyle.verbatim": {
-      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.verbatim.",
+      "comment": "Generated from shared UX revision 21df6fe4fbe51fd1e718fc25a6cf46d52ca98c12, settings.transcriptStyle.verbatim.",
       "extractionState": "manual",
       "localizations": {
         "en": {
