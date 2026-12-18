@@ -54,6 +54,18 @@ public actor JobStore {
 
     public func job(_ noteID: UUID) -> Job? { jobs[noteID] }
 
+    /// Reserve a non-runnable replacement before removing an old draft. The previous job may
+    /// already have been removed if cleanup failed after a successful transcription.
+    func stageNewVersion(_ noteID: UUID, language: String, now: Date, recognizer: String?,
+                         transcriptStyle: TranscriptStyle) throws -> Job {
+        var job = Job(noteID: noteID, seq: jobs[noteID]?.seq ?? nextSeq, kind: .transcribeAgain,
+                      state: .failed, failure: .save, language: language, enqueuedAt: now,
+                      recognizer: recognizer, transcriptStyle: transcriptStyle)
+        job.needsWorkReset = true
+        try write([job])
+        return job
+    }
+
     /// Puts the note's job at the back of the queue. A queued or running job is left as it is; any other job goes to
     /// the back with no failure, pause reason or automatic attempts, keeping the numbers of its saved progress. A nil
     /// `language` keeps the job's language.

@@ -5,6 +5,85 @@ import ZirmetoEngineTesting
 import ZirmetoNotebook
 
 @MainActor @Suite(.serialized) struct RecognizerRetryTests {
+    @Test func aNewVersionCannotResumeACompletedCheckpointLeftAfterTheJobWasRemoved() async throws {
+        let cohere = SpeechRecognizer.cohereNano
+        let h = try QueueHarness(recognizer: cohere.rawValue, work: { NoteWorkFolders(notes: $0) })
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.queueHold = .system
+        h.settings.chooseTranscriptStyle(.clean)
+        let files = CheckpointFiles(notes: h.notes)
+        for allowed in [true, false] {
+            h.consented = allowed
+            let id = try await h.note("Document")
+            let audio = h.notes.directory(for: id).appendingPathComponent("audio.m4a")
+            try Data([1, 2]).write(to: audio)
+            let words = [TranscriptSegment(text: "Previous words", start: 0, end: 1)]
+            let version = UUID()
+            try await h.notes.mutate(id) {
+                $0.transcript = words
+                $0.saveCurrentVersion(.transcription, id: version)
+                $0.status = .ready
+            }
+            let model = cohere.checkpointModel(language: h.settings.speechLanguage)
+            var old = CheckpointState(source: "audio.m4a", signature: CheckpointState.signature(of: audio),
+                                      model: model, segments: words, doneMs: 4000, totalMs: 4000, elapsedMs: 100,
+                                      wordsComplete: true, transcriptStyle: .clean)
+            old.transcriptVersionID = version
+            try files.save(old, for: id)
+            let saved = try #require(try files.load(id))
+            try saved.validate(.init(source: old.source, signature: old.signature, model: model, transcriptStyle: .clean))
+            #expect(await h.job(id) == nil)
+            let outcome = await h.coordinator.transcribe(id, intent: .newVersion)
+            #expect(outcome == (allowed ? .queued(changed: true) : .needsConsent))
+            #expect(!files.exists(id))
+            #expect(await h.notes.note(id)?.selectedVersionID == version)
+            let request = try #require(await h.job(id))
+            #expect(request.state == (allowed ? .queued : .needsConsent))
+            #expect(request.needsWorkReset == nil && request.doneMs == 0)
+        }
+    }
+
+    @Test func aNewVersionDoesNotClaimTheRecordersPrecomputedWorkDuringStop() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.queueHold = .system
+        h.settings.chooseTranscriptStyle(.clean)
+        let id = try await h.note("Recording")
+        let progress = CheckpointStatus.saved(doneMs: 200, totalMs: 1000, words: 1)
+        h.checkpoints.save(id, progress)
+        try await h.notes.mutate(id) { $0.audio = .live; $0.status = .recording }
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .refused(.recording))
+        h.coordinator.beginFinalizing(id)
+        try await h.notes.mutate(id) {
+            $0.audio = .plain
+            $0.status = .queued
+            $0.captureTranscriptStyle = .verbatim
+        }
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .refused(.recording))
+        h.coordinator.endFinalizing(id)
+        // Audio is ready, but the automatic request may still be awaiting consent checks.
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .queued(changed: false))
+        #expect(await h.job(id) == nil)
+        #expect(await h.coordinator.handOff(id) == .queued)
+        #expect(await h.job(id)?.effectiveTranscriptStyle == .verbatim)
+        #expect(await h.checkpoints.status(of: id) == progress)
+        #expect(!h.checkpoints.discarded.contains(id))
+    }
+
+    @Test func anUndeletableOrphanCannotBecomeRunnable() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue,
+                                 work: { _ in UndeletableDraft() })
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.queueHold = .system
+        let id = try await h.note("Document")
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .refused(.queueUnavailable))
+        #expect(await h.job(id) == nil)
+        #expect(try JobRepository(root: h.root).load().isEmpty)
+    }
+
     @Test func aFailedQueueWriteDoesNotDeleteThePreviousDraftOrItsStyle() async throws {
         let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
         defer { h.tearDown() }
@@ -17,6 +96,8 @@ import ZirmetoNotebook
         let progress = CheckpointStatus.saved(doneMs: 200, totalMs: 1000, words: 1)
         h.checkpoints.save(id, progress, language: "en-US", recognizer: "whistle")
         h.checkpoints.addNames(id)
+        let orphan = try await h.note("Orphan")
+        h.checkpoints.save(orphan, progress, language: "en-US", recognizer: "whistle")
         let files = FileManager.default
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: h.root.path)
         defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: h.root.path) }
@@ -25,6 +106,10 @@ import ZirmetoNotebook
         #expect(try JobRepository(root: h.root).load() == [previous])
         #expect(await h.checkpoints.status(of: id) == progress)
         #expect(!h.checkpoints.discarded.contains(id))
+        #expect(await h.coordinator.transcribe(orphan, intent: .newVersion) == .refused(.queueUnavailable))
+        #expect(await h.job(orphan) == nil)
+        #expect(await h.checkpoints.status(of: orphan) == progress)
+        #expect(!h.checkpoints.discarded.contains(orphan))
     }
 
     @Test func interruptedReplacementNeverRunsAnOldDraftEvenIfTheModelAndLanguageMatch() async throws {

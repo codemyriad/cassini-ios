@@ -84,19 +84,27 @@ extension TranscriptionCoordinator {
             if let refusal = admissionRefusal(noteID) { return .refused(refusal) }
             guard let note = await parts.notes.note(noteID) else { return .refused(.noNote) }
             if let refusal = EnqueueRules.refusal(for: note) { return .refused(refusal) }
+            // Stop still owns its precomputed work between audioReady and the automatic enqueue.
+            if previous == nil, note.status == .queued, note.captureTranscriptStyle != nil {
+                return .queued(changed: false)
+            }
+            let orphanedDraft = previous == nil ? await parts.checkpoints.holdsDraft(noteID) : false
             guard await parts.jobs.job(noteID) == previous else { return .queued(changed: false) }
-            if let previous {
+            if previous != nil || orphanedDraft {
                 // Persist the replacement *before* removing a saved draft. A failed initial write
                 // leaves the old job, words and draft intact. If killed between these two writes,
                 // the new job is visibly failed, never runnable with the previous job's checkpoint.
-                var staged = Job(noteID: noteID, seq: previous.seq, kind: .transcribeAgain, state: .failed,
-                                 failure: .save, language: language, enqueuedAt: parts.clock.now,
-                                 recognizer: selected, transcriptStyle: style)
-                staged.needsWorkReset = true
-                guard await write({ try await $0.replace([staged]) }) != nil else { return .refused(.queueUnavailable) }
+                guard let staged = await write({ try await $0.stageNewVersion(noteID, language: language,
+                    now: self.parts.clock.now, recognizer: selected, transcriptStyle: style) }) else {
+                    return .refused(.queueUnavailable)
+                }
                 guard await resetPreviousWork(staged) else {
-                    await write { try await $0.replace([previous]) }
-                    await mirror(noteID)
+                    if let previous {
+                        await write { try await $0.replace([previous]) }
+                        await mirror(noteID)
+                    } else if await write({ try await $0.remove(noteID) }) == nil {
+                        await mirror(noteID)
+                    }
                     await refresh()
                     return .refused(.queueUnavailable)
                 }
