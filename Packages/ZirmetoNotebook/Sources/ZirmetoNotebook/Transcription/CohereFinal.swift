@@ -442,6 +442,10 @@ public struct CohereRawCacheKey: Codable, Hashable, Sendable {
         self.pcmSha256 = pcmSha256
         self.sampleCount = sampleCount
     }
+
+    public init(modelIdentity: String, pcm: [Float]) {
+        self.init(modelIdentity: modelIdentity, pcmSha256: CohereFinal.pcmSHA256(pcm), sampleCount: pcm.count)
+    }
 }
 
 /// Raw PCM-keyed recognition cache. A hit replaces ONLY the native decoder call; placement, presence filtering,
@@ -475,12 +479,14 @@ public final class CohereRawCache: CohereRawCaching, @unchecked Sendable {
     }
 
     public static func isValid(_ value: CohereRecognizedWords, key: CohereRawCacheKey) -> Bool {
-        guard !key.modelIdentity.isEmpty, key.pcmSha256.count == 64, key.sampleCount > 0 else { return false }
+        guard !value.partial, !key.modelIdentity.isEmpty, key.pcmSha256.count == 64, key.sampleCount > 0 else { return false }
         for word in value.words {
-            if word.startMs < 0 || word.endMs < word.startMs { return false }
+            if word.startMs < 0 || word.endMs < word.startMs || word.endMs > Int64(Int32.max) { return false }
         }
         let hasText = !value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasText && value.words.isEmpty { return false }
+        if hasText && !value.words.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return false
+        }
         return true
     }
 }
@@ -492,6 +498,16 @@ public final class CohereRawCache: CohereRawCaching, @unchecked Sendable {
 /// remains authoritative. Creating `work/` uses `withIntermediateDirectories: false` (matching `CheckpointFiles.save`)
 /// so an in-flight decode never resurrects a deleted note directory.
 public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
+    public static let filename = "cohere-raw-cache.jsonl"
+    // Both the on-disk log and its in-memory index are optional. Once full, leave later work to the final pass.
+    public static let maximumBytes = 16 << 20
+
+    public static func hasData(at url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, let count = values.fileSize else { return false }
+        return (1...maximumBytes).contains(count)
+    }
+
     private struct StoredLine: Codable {
         static let currentVersion = 1
         var version: Int = currentVersion
@@ -506,7 +522,7 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
     public init(fileURL: URL) {
         self.fileURL = fileURL
         var loaded: [CohereRawCacheKey: CohereRecognizedWords] = [:]
-        if let data = try? Data(contentsOf: fileURL) {
+        if Self.hasData(at: fileURL), let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe) {
             let decoder = JSONDecoder()
             let newline = UInt8(ascii: "\n")
             var start = data.startIndex
@@ -532,7 +548,6 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
 
     public func set(_ value: CohereRecognizedWords, for key: CohereRawCacheKey) {
         guard CohereRawCache.isValid(value, key: key) else { return }
-        cache.set(value, for: key)
         append(key: key, value: value)
     }
 
@@ -540,9 +555,10 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
         writeLock.withLock { _ in
             let dir = fileURL.deletingLastPathComponent()
             let fm = FileManager.default
+            let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
             if !fm.fileExists(atPath: dir.path) {
                 do {
-                    try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+                    try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: protection)
                 } catch {
                     return
                 }
@@ -550,12 +566,14 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
             guard var encoded = try? JSONEncoder().encode(StoredLine(key: key, value: value)) else { return }
             encoded.append(UInt8(ascii: "\n"))
             if !fm.fileExists(atPath: fileURL.path) {
-                guard fm.createFile(atPath: fileURL.path, contents: nil) else { return }
+                guard fm.createFile(atPath: fileURL.path, contents: nil, attributes: protection) else { return }
             }
             guard let handle = try? FileHandle(forUpdating: fileURL) else { return }
             defer { try? handle.close() }
             do {
                 let endOffset = try handle.seekToEnd()
+                guard endOffset < UInt64(Self.maximumBytes),
+                      encoded.count + 1 <= Self.maximumBytes - Int(endOffset) else { return }
                 if endOffset > 0 {
                     try handle.seek(toOffset: endOffset - 1)
                     let lastByte = try handle.read(upToCount: 1)
@@ -567,6 +585,7 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
                     }
                 }
                 try handle.write(contentsOf: encoded)
+                cache.set(value, for: key)
             } catch {
                 // Best-effort cache write; cold decode remains authoritative.
             }

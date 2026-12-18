@@ -178,6 +178,8 @@ public struct CohereConfig: Hashable, Sendable {
 /// One native Cohere Transcribe 2 Nano recognizer (`ZirmetoCohere`'s `CohereDecoder`). Not thread-safe: owned by
 /// the inference thread that creates and releases it.
 public protocol CohereDecoding: AnyObject {
+    /// Actual native backend after model loading, which can differ from the requested preference.
+    var selectedBackend: String { get }
     /// Decodes 16 kHz mono float32 PCM samples in one call, returning 10 ms word timestamps and punctuation.
     func decode(_ samples: [Float], language: String?) throws -> CohereRecognizedWords
 }

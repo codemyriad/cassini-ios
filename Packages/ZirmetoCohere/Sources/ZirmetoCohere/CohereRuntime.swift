@@ -68,6 +68,7 @@ public enum CohereRuntime {
 public final class CohereDecoder: CohereDecoding, @unchecked Sendable {
     private static let logger = Logger(subsystem: "io.codemyriad.zirmeto", category: "CohereDecoder")
     private let context: OpaquePointer
+    public let selectedBackend: String
 
     public init(config: CohereConfig, libraryURL: URL? = CohereRuntime.libraryURL()) throws {
         try CohereRuntime.ensureTelemetryDisabled()
@@ -90,6 +91,12 @@ public final class CohereDecoder: CohereDecoding, @unchecked Sendable {
         guard status == 0, let ctx else {
             throw CohereRuntimeError.loadFailed(status)
         }
+        guard let backend = zirmeto_cohere_backend(ctx).flatMap({ String(validatingCString: $0) }),
+              !backend.isEmpty else {
+            zirmeto_cohere_close(ctx)
+            throw CohereRuntimeError.unavailable
+        }
+        self.selectedBackend = backend.lowercased()
         self.context = ctx
     }
 

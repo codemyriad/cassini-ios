@@ -45,8 +45,7 @@ public final class TranscriptionCoordinator {
         public var progress: JobProgress?
         /// Optional producer time, captured before events enter the asynchronous delivery queue.
         public var eventUptimeMs: (@Sendable () -> Int64)?
-        /// Optional preemption hook invoked before starting a manual/saved-audio job or trashing a note,
-        /// so any recording-time CAF precomputer yields `NativeBudget` immediately.
+        /// Drains the recording-time CAF worker before any saved job starts or model files are removed.
         public var onPreemptPrecompute: (@MainActor @Sendable () async -> Void)?
         /// Optional audio-work preemption lease callbacks (e.g. `SemanticSearchService.beginPreemption` /
         /// `endPreemption`), held for the entire lifetime of each running transcription/diarization job so
@@ -96,6 +95,11 @@ public final class TranscriptionCoordinator {
     @ObservationIgnored let readiness = OneShot()
     @ObservationIgnored var active: Active?
     @ObservationIgnored var drainTask: Task<Void, Never>?
+    /// Saved work takes precedence through the gaps between decoder calls,
+    /// speaker analysis and consecutive jobs. Model deletion also needs it.
+    @ObservationIgnored public var onRecordingWorkBlocked: (@MainActor @Sendable (Bool) -> Void)?
+    enum RecordingBlocker { case queue, modelRemoval }
+    @ObservationIgnored var recordingBlockers = Set<RecordingBlocker>()
     @ObservationIgnored var rerun = false
     @ObservationIgnored var visible = false
     /// The background time of the drain loop, held from its first claim until the queue is empty or held; nil once
@@ -187,7 +191,6 @@ public final class TranscriptionCoordinator {
         }
         let resume = await parts.jobs.job(noteID)?.state == .paused
         if EnqueueRules.clears(settings.queueHold, origin: origin, resume: resume) { setHold(nil) }
-        await parts.onPreemptPrecompute?()
         let outcome = await lock.run { await enqueue(noteID, kind: kind, language: language, selected: selectedRecognizer) }
         if case .queued = outcome, settings.queueHold == nil { drain() }
         return outcome

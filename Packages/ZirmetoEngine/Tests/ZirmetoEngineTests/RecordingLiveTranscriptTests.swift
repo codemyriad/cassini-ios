@@ -9,6 +9,24 @@ import ZirmetoNotebook
         func request() async -> Bool { access == .granted }
     }
 
+    @Test func changingModelsAcceptsAShorterDraftAndIgnoresLateWordsFromTheOldModel() async {
+        let board = RecordingLiveTranscript(), id = UUID()
+        let old = [DraftWord(speaker: "", startMs: 0, endMs: 100, text: "Uh"),
+                   DraftWord(speaker: "", startMs: 100, endMs: 400, text: "Hello")]
+        let new = [DraftWord(speaker: "", startMs: 0, endMs: 400, text: "Hello.")]
+        board.begin(noteID: id)
+        board.update(noteID: id, words: old, recognizer: .whistle)
+        board.selectRecognizer(.whistle)
+        #expect(board.words == old)
+        board.selectRecognizer(.cohereNano)
+        #expect(board.isEmpty)
+        board.update(noteID: id, words: new, recognizer: .cohereNano)
+        board.update(noteID: id, words: old, recognizer: .whistle)
+        await board.settle()
+        #expect(board.words == new)
+        #expect(board.transcript.turns.map(\.text) == ["Hello."])
+    }
+
     @Test func liveTranscriptIsMonotonicPerNoteAndBuildsDraftOffMainActor() async {
         let board = RecordingLiveTranscript()
         let firstID = UUID()

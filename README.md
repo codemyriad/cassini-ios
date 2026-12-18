@@ -81,7 +81,8 @@ records their exact revisions.
   resume it.
 - **Automatic titles.** A recording left with its default title gets one from the topics that recur in it (English and
   Italian) once it is transcribed, made on the device without a download. Typed and imported titles are never replaced.
-- **Safe capture.** Audio is captured as 48 kHz PCM (CAF), which survives a crash, and compressed to M4A at Stop. If
+- **Safe capture.** Audio is captured as 48 kHz PCM (CAF), which survives a crash. Stop keeps the CAF when transcription
+  has work to reuse, since AAC compression changes the samples. Other recordings are compressed to M4A at Stop. If
   compression fails, the original stays playable. The recording stops and saves before storage runs out, with a
   warning about 15 minutes before. At launch, recordings that were interrupted are repaired and listed as recovered.
 - **Import** Opus/Ogg (`.opus`, `.ogg`), MP3, M4A, WAV and native FLAC from Files (several files at once) or with "Open in Zirmeto"
@@ -91,7 +92,14 @@ records their exact revisions.
 - **Transcribe on the device** with the bundled Whistle model at once, or with Parakeet Ultra after a one-time download
   of about 531 MB (Ultra, its speech detector and the speaker models, from Zirmeto's model host) on devices with
   4 GB of memory or more (those that report at least 3.25 GiB). By default, Zirmeto precomputes transcription while
-  recording (D111) so the transcript finishes shortly after Stop; you can also transcribe after Stop or on demand. A Parakeet run that cannot get the memory it needs or
+  recording (D111) so the transcript finishes shortly after Stop. You can also transcribe after Stop or on demand.
+  When you choose an installed Cohere Transcribe 2 Nano, the foreground recorder can show completed phrases before Stop.
+  iOS follows the growing PCM capture, while Android follows committed Opus audio. The iOS follower keeps up to 16 MiB
+  of protected raw results per note. The final pass scans the saved audio again, reuses only exact matches, finishes
+  open or missing phrases and assigns speakers and language. The first closed phrase opens the model to check
+  whether Metal or CPU actually loaded. A backend change requires fresh recognition. Power, memory and temperature
+  limits can pause live work. Saved recordings and model removal take priority over live recognition.
+  A Parakeet run that cannot get the memory it needs or
   cannot load its model before it has saved any progress is run again with Whistle, for that note only; one that
   has saved progress or speaker names fails and keeps them. On iOS 26 or later, where neither Whistle nor a verified Parakeet can run, Zirmeto uses Apple's
   `SpeechAnalyzer` after a model download for the speech language you choose; iOS 18 has no Apple speech, so a device
