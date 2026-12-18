@@ -5,6 +5,28 @@ import ZirmetoEngineTesting
 import ZirmetoNotebook
 
 @MainActor @Suite(.serialized) struct RecognizerRetryTests {
+    @Test func aFreshRetrySwitchingToCohereUsesTheNewStyleButAResumeKeepsItsOwn() async throws {
+        let cohere = SpeechRecognizer.cohereNano.rawValue
+        let h = try QueueHarness(recognizer: cohere)
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        h.settings.chooseTranscriptStyle(.clean)
+        for resumed in [true, false] {
+            let id = try await h.note("Recording")
+            try await h.jobs.enqueue(id, kind: .transcribe, language: "en-US", now: h.clock.now,
+                                      recognizer: resumed ? cohere : "whistle", transcriptStyle: .verbatim)
+            try await h.jobs.transition(id, now: h.clock.now) {
+                $0.state = .failed
+                $0.failure = .model
+            }
+            if resumed { h.checkpoints.save(id, .saved(doneMs: 200, totalMs: 1000, words: 1)) }
+            #expect(await h.coordinator.transcribe(id) == .queued(changed: true))
+            let job = try #require(await h.job(id))
+            #expect(job.recognizer == cohere)
+            #expect(job.effectiveTranscriptStyle == (resumed ? .verbatim : .clean))
+        }
+    }
+
     @Test func freshFailedRetryUsesSelectedModelAndItsConsent() async throws {
         for previous in [nil, "appleSpeech"] as [String?] {
             let h = try QueueHarness(recognizer: "whistle", consentForRecognizer: { recognizer in

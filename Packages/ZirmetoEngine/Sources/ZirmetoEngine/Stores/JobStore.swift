@@ -67,11 +67,13 @@ public actor JobStore {
         var job = jobs[noteID]?.requeued(seq: nextSeq, kind: kind, language: language, now: now)
             ?? Job(noteID: noteID, seq: nextSeq, kind: kind, language: language ?? "", enqueuedAt: now,
                    recognizer: recognizer, transcriptStyle: transcriptStyle)
-        if kind == .transcribeAgain, jobs[noteID]?.state == .failed {
-            job.transcriptStyle = transcriptStyle
-        }
-        if replacingFailedRecognizer, jobs[noteID]?.state == .failed {
-            job.recognizer = recognizer; job.doneMs = 0; job.totalMs = nil; job.words = 0
+        if jobs[noteID]?.state == .failed {
+            // A fresh attempt with another engine has no resumable work.
+            // A pause, a checkpoint resume and an in-job fallback keep the original style.
+            if kind == .transcribeAgain || replacingFailedRecognizer { job.transcriptStyle = transcriptStyle }
+            if replacingFailedRecognizer {
+                job.recognizer = recognizer; job.doneMs = 0; job.totalMs = nil; job.words = 0
+            }
         }
         if waitingForConsent { job.state = .needsConsent }
         try write([job])
