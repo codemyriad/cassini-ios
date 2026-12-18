@@ -71,6 +71,7 @@ public enum ImportedNote {
             note.speakers = document.speakers
             note.versions = document.versions
             note.selectedVersionID = document.selectedVersionID
+            note.setWritingDown(document.selected?.writingDown)
             note.status = .ready
         }
         return note

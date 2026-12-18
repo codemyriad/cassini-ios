@@ -42,6 +42,9 @@ public struct CheckpointState: Hashable, Sendable {
     public var resumedFromMs: Int64
     /// Every word is final: a resumed run goes straight to the speaker step.
     public var wordsComplete: Bool
+    /// Assigned as words become final, before they are visible. A resume must tell an
+    /// already committed version from an older run which happened to say the same words.
+    public var transcriptVersionID: UUID?
     /// Where a Parakeet run goes on from (`IncrementalTranscript`'s window); nil for Apple Speech.
     public var recognition: RecognitionCheckpoint?
     /// The streaming speakers of a Parakeet run (Android's `diarizer`, `speakerPrefix`, `speakerFailure`,
@@ -51,6 +54,7 @@ public struct CheckpointState: Hashable, Sendable {
     public var reportedLanguage: String?
     /// Canonical Cohere final transcription profile (`cohere-vad-final-v1`) when applicable.
     public var recognitionProfile: String?
+    public var transcriptStyle: TranscriptStyle?
     /// Whistle DSP state at the same commit boundary as the segments.
     public var whistle: WhistleCheckpoint?
     /// Origin of this checkpoint (`.precompute` for recording-time precomputation; nil/omitted defaults to `.batch`).
@@ -67,13 +71,14 @@ public struct CheckpointState: Hashable, Sendable {
                 totalMs: Int64, elapsedMs: Int64, inferenceMs: Int64 = 0, resumedFromMs: Int64 = 0,
                 wordsComplete: Bool = false, recognition: RecognitionCheckpoint? = nil, speakers: SpeakerCheckpoint? = nil,
                 origin: CheckpointOrigin? = nil, recognitionSampleCount: Int64? = nil,
-                committedPrefix: CommittedPrefix? = nil) {
+                committedPrefix: CommittedPrefix? = nil, transcriptStyle: TranscriptStyle? = nil) {
         self.source = source; self.signature = signature; self.model = model; self.segments = segments
         self.doneMs = doneMs; self.totalMs = totalMs; self.elapsedMs = elapsedMs; self.inferenceMs = inferenceMs
         self.resumedFromMs = resumedFromMs; self.wordsComplete = wordsComplete; self.recognition = recognition
         self.speakers = speakers
         self.reportedLanguage = nil
         self.recognitionProfile = nil
+        self.transcriptStyle = transcriptStyle
         self.whistle = nil
         self.origin = origin
         self.recognitionSampleCount = recognitionSampleCount
@@ -94,9 +99,12 @@ public struct CheckpointState: Hashable, Sendable {
         public var source: String
         public var signature: String
         public var model: String
+        public var transcriptStyle: TranscriptStyle?
         /// Optional finalized-file prefix expectation used when whole-file `signature` differs after recording stops.
         public var prefix: PrefixExpectation?
-        public init(source: String, signature: String, model: String, prefix: PrefixExpectation? = nil) {
+        public init(source: String, signature: String, model: String, prefix: PrefixExpectation? = nil,
+                    transcriptStyle: TranscriptStyle? = nil) {
+            self.transcriptStyle = transcriptStyle
             self.source = source; self.signature = signature; self.model = model; self.prefix = prefix
         }
     }
@@ -107,6 +115,7 @@ public struct CheckpointState: Hashable, Sendable {
         case source
         case signature
         case model
+        case style
         case counters
         case wordsPastDone
         case recognition
@@ -117,6 +126,9 @@ public struct CheckpointState: Hashable, Sendable {
     public func validate(_ expected: Expected) throws(Mismatch) {
         guard source == expected.source else { throw .source }
         guard model == expected.model else { throw .model }
+        if CohereFinal.usesTranscriptStyle(model) {
+            guard let transcriptStyle, transcriptStyle == expected.transcriptStyle else { throw .style }
+        }
         let limit = Int64(Limits.maxTranscribeDuration * 1000)
         if signature != expected.signature {
             guard let prefix = committedPrefix,
@@ -255,7 +267,7 @@ public struct RecognitionCheckpoint: Codable, Hashable, Sendable {
 extension CheckpointState: Codable {
     private enum CodingKeys: String, CodingKey {
         case version, source, signature, model, segments, doneMs, totalMs, elapsedMs, inferenceMs, resumedFromMs
-        case wordsComplete, recognition, speakers, reportedLanguage, recognitionProfile, whistle
+        case wordsComplete, transcriptVersionID, recognition, speakers, reportedLanguage, recognitionProfile, transcriptStyle, whistle
         case origin, recognitionSampleCount, committedPrefix
     }
 
@@ -273,10 +285,13 @@ extension CheckpointState: Codable {
         inferenceMs = try c.decode(Int64.self, forKey: .inferenceMs)
         resumedFromMs = try c.decode(Int64.self, forKey: .resumedFromMs)
         wordsComplete = try c.decode(Bool.self, forKey: .wordsComplete)
+        transcriptVersionID = try c.decodeIfPresent(UUID.self, forKey: .transcriptVersionID)
         recognition = try c.decodeIfPresent(RecognitionCheckpoint.self, forKey: .recognition)
         speakers = try c.decodeIfPresent(SpeakerCheckpoint.self, forKey: .speakers)
         reportedLanguage = try c.decodeIfPresent(String.self, forKey: .reportedLanguage)
         recognitionProfile = try c.decodeIfPresent(String.self, forKey: .recognitionProfile)
+        // An unknown style makes this work ineligible for reuse, not a broken job file.
+        transcriptStyle = try? c.decode(TranscriptStyle.self, forKey: .transcriptStyle)
         whistle = try c.decodeIfPresent(WhistleCheckpoint.self, forKey: .whistle)
         origin = try c.decodeIfPresent(CheckpointOrigin.self, forKey: .origin)
         recognitionSampleCount = try c.decodeIfPresent(Int64.self, forKey: .recognitionSampleCount)
@@ -296,10 +311,12 @@ extension CheckpointState: Codable {
         try c.encode(inferenceMs, forKey: .inferenceMs)
         try c.encode(resumedFromMs, forKey: .resumedFromMs)
         try c.encode(wordsComplete, forKey: .wordsComplete)
+        try c.encodeIfPresent(transcriptVersionID, forKey: .transcriptVersionID)
         try c.encodeIfPresent(recognition, forKey: .recognition)
         try c.encodeIfPresent(speakers, forKey: .speakers)
         try c.encodeIfPresent(reportedLanguage, forKey: .reportedLanguage)
         try c.encodeIfPresent(recognitionProfile, forKey: .recognitionProfile)
+        try c.encodeIfPresent(transcriptStyle, forKey: .transcriptStyle)
         try c.encodeIfPresent(whistle, forKey: .whistle)
         try c.encodeIfPresent(origin, forKey: .origin)
         try c.encodeIfPresent(recognitionSampleCount, forKey: .recognitionSampleCount)

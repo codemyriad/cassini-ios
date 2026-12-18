@@ -17,7 +17,7 @@ extension TranscriptionCoordinatorTests {
             let first = try await h.run(0)
             h.checkpoints.save(queued, .saved(doneMs: 28_000, totalMs: 60_000, words: 40))
 
-            #expect(h.coordinator.moveToTrash(queued) == TrashedJob(state: .queued, kind: .transcribe))
+            #expect(h.coordinator.moveToTrash(queued) == TrashedJob(state: .queued, kind: .transcribe, transcriptStyle: .clean))
             try await h.waitUntil("the queued job is gone") { await h.job(queued) == nil }
             #expect(h.checkpoints.hasWork(queued), "Restore needs the saved progress")
             #expect(first.stopRequest == nil, "the running note is untouched")
@@ -57,7 +57,7 @@ extension TranscriptionCoordinatorTests {
             let first = try await h.run(0)
             h.checkpoints.save(a, .saved(doneMs: 28_000, totalMs: 60_000, words: 40))
 
-            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .paused, kind: .transcribe))
+            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .paused, kind: .transcribe, transcriptStyle: .clean))
             #expect(first.stopRequest == .pause(.user))
             await h.coordinator.awaitIdle()
             let job = try #require(await h.job(a))
@@ -75,7 +75,7 @@ extension TranscriptionCoordinatorTests {
             try await h.run(0).finish(.paused(.user))
             try await h.waitUntil("A is paused") { await h.job(a)?.state == .paused }
 
-            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .paused, kind: .transcribe))
+            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .paused, kind: .transcribe, transcriptStyle: .clean))
             try await h.settle()
             #expect(await h.job(a)?.state == .paused)
         }

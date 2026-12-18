@@ -85,6 +85,7 @@ import Testing
     static func recordingCohere(root: URL, verified: Bool = true,
                                 backend: @escaping @Sendable () -> String = { "cpu" },
                                 onLoad: @escaping @Sendable () -> Void = {},
+                                onConfig: @escaping @Sendable (CohereConfig) -> Void = { _ in },
                                 onDecode: @escaping @Sendable ([Float]) throws -> Void = { _ in }) throws -> CohereTranscriber {
         let verifier = ModelVerifier { _, _, _ in String(repeating: "0", count: 64) }
         for model in [ModelCatalog.cohereNano, ModelCatalog.vad] {
@@ -92,6 +93,7 @@ import Testing
             if verified { verifier.markVerified(model, in: root) }
         }
         let runtime = CohereSpeechRuntime(makeDecoder: { config in
+            onConfig(config)
             onLoad()
             return CohereTranscriberTests.FakeCohereDecoder(config: config, backend: backend()) { slice in
                 try onDecode(slice)
@@ -108,7 +110,8 @@ import Testing
                                  availableMemory: { 2 << 30 }, physicalCores: { 4 })
     }
 
-    private func cohereLane(prefix: Data?, final: Data, switchFromWhistle: Bool = false,
+    private func cohereLane(prefix: Data?, final: Data, liveStyle: TranscriptStyle = .clean,
+                            finalStyle: TranscriptStyle = .clean, switchFromWhistle: Bool = false,
                             liveBackend: String = "cpu", finalBackend: String = "cpu") async throws
         -> (note: Note, live: [DraftWord], calls: [String]) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -123,7 +126,10 @@ import Testing
         let calls = Mutex<[String]>([])
         let live = Mutex<[DraftWord]>([])
         let backend = Mutex(liveBackend)
-        let transcriber = try Self.recordingCohere(root: root, backend: { backend.withLock { $0 } }, onDecode: { pcm in
+        let configured = Mutex<[TranscriptStyle]>([])
+        let transcriber = try Self.recordingCohere(root: root, backend: { backend.withLock { $0 } }, onConfig: { config in
+            configured.withLock { $0.append(config.transcriptStyle) }
+        }, onDecode: { pcm in
             calls.withLock { $0.append(CohereFinal.pcmSHA256(pcm)) }
         })
         if let prefix {
@@ -140,12 +146,12 @@ import Testing
                 onLiveWords: { _, words, _ in live.withLock { $0 = words } }
             )
             if switchFromWhistle {
-                await follower.runOnce(noteID: note.id, captureURL: url)
+                await follower.runOnce(noteID: note.id, captureURL: url, transcriptStyle: liveStyle)
                 try #require(follower.hasPrecomputeCheckpoint(for: note.id))
                 useCohere.withLock { $0 = true }
                 #expect(!follower.hasPrecomputeCheckpoint(for: note.id))
             }
-            await follower.runOnce(noteID: note.id, captureURL: url)
+            await follower.runOnce(noteID: note.id, captureURL: url, transcriptStyle: liveStyle)
             #expect(follower.hasPrecomputeCheckpoint(for: note.id))
             if !switchFromWhistle {
                 #expect(try files.load(note.id) == nil)
@@ -156,9 +162,10 @@ import Testing
             #expect(!budget.isHeld)
             #expect(calls.withLock { $0.count } == 5)
             // A pause/resume on the same writer cannot flush or re-decode the last open phrase.
-            await follower.runOnce(noteID: note.id, captureURL: url)
+            await follower.runOnce(noteID: note.id, captureURL: url, transcriptStyle: liveStyle)
             #expect(calls.withLock { $0.count } == 5)
             await follower.stop(noteID: note.id)
+            #expect(configured.withLock { $0 } == [liveStyle, liveStyle])
         }
         calls.withLock { $0.removeAll() }
         backend.withLock { $0 = finalBackend }
@@ -174,9 +181,11 @@ import Testing
             clock: SystemClock(), budget: budget, availableMemory: { 2 << 30 }
         )
         let job = Job(noteID: note.id, seq: 1, kind: .transcribe, state: .running, language: "", enqueuedAt: Date(),
-                      recognizer: SpeechRecognizer.cohereNano.rawValue)
+                      recognizer: SpeechRecognizer.cohereNano.rawValue, transcriptStyle: finalStyle)
         let outcome = await runner.run(job, stop: StopSignal()) { _ in }
         #expect(outcome == .done)
+        #expect(configured.withLock { $0.last } == finalStyle)
+        #expect(await store.note(note.id)?.recordingDetails?.writingDown?.transcriptStyle == finalStyle)
         #expect(!FileManager.default.fileExists(atPath: files.directory(for: note.id).path))
         let saved = try #require(await store.note(note.id))
         let exported = try #require(provenance.provenance(for: saved))
@@ -291,6 +300,16 @@ import Testing
         let cold = try await cohereLane(prefix: nil, final: pcm)
         #expect(warm.calls == Array(cold.calls.suffix(1)))
         #expect(normalized(warm.note) == normalized(cold.note))
+    }
+
+    @Test func cohereReusesLiveWordsOnlyForTheFrozenStyle() async throws {
+        let audio = Self.make48kPCM16LE(seconds: 6)
+        let warm = try await cohereLane(prefix: audio, final: audio, liveStyle: .verbatim, finalStyle: .verbatim)
+        let changed = try await cohereLane(prefix: audio, final: audio, liveStyle: .verbatim, finalStyle: .clean)
+        #expect(warm.calls.count == 1)
+        #expect(changed.calls.count == 6)
+        #expect(warm.note.versions?.allSatisfy { $0.writingDown?.transcriptStyle == .verbatim } == true)
+        #expect(changed.note.versions?.allSatisfy { $0.writingDown?.transcriptStyle == .clean } == true)
     }
 
     @Test func cohereReplaysClosedSpansOnStopAndChecksRepairedAudioByContent() async throws {

@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The queue's writes and the note statuses that follow them; every one runs inside the serial section.
@@ -63,14 +64,16 @@ extension TranscriptionCoordinator {
     }
 
     func enqueue(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
-        await enqueue(noteID, kind: kind, language: language, selected: parts.selectedRecognizer)
+        await enqueue(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
+                      style: settings.newJobTranscriptStyle)
     }
-    func enqueue(_ noteID: UUID, kind: JobKind, language: String?, selected: String?) async -> TranscribeOutcome {
+    func enqueue(_ noteID: UUID, kind: JobKind, language: String?, selected: String?,
+                 style: TranscriptStyle) async -> TranscribeOutcome {
         let existing = await parts.jobs.job(noteID)
         if let existing, existing.state == .queued || existing.state == .running { return .queued(changed: false) }
         let adopts = await adoptsSelectedRecognizer(existing, selected: selected)
         guard await write({ try await $0.enqueue(noteID, kind: kind, language: language, now: self.parts.clock.now,
-            recognizer: selected, replacingFailedRecognizer: adopts) }) != nil else {
+            recognizer: selected, replacingFailedRecognizer: adopts, transcriptStyle: style) }) != nil else {
             return .queued(changed: false)
         }
         trashed.remove(noteID)
@@ -81,9 +84,11 @@ extension TranscriptionCoordinator {
     }
 
     func needConsent(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
-        await needConsent(noteID, kind: kind, language: language, selected: parts.selectedRecognizer)
+        await needConsent(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
+                          style: settings.newJobTranscriptStyle)
     }
-    func needConsent(_ noteID: UUID, kind: JobKind, language: String?, selected: String?) async -> TranscribeOutcome {
+    func needConsent(_ noteID: UUID, kind: JobKind, language: String?, selected: String?,
+                     style: TranscriptStyle) async -> TranscribeOutcome {
         let now = parts.clock.now
         let existing = await parts.jobs.job(noteID)
         let adopts = await adoptsSelectedRecognizer(existing, selected: selected)
@@ -93,7 +98,10 @@ extension TranscriptionCoordinator {
         case .queued:
             await write { try await $0.transition(noteID, now: now) { $0.state = .needsConsent } }
         default:
-            await write { try await $0.enqueue(noteID, kind: kind, language: language, now: now, waitingForConsent: true, recognizer: selected, replacingFailedRecognizer: adopts) }
+            await write {
+                try await $0.enqueue(noteID, kind: kind, language: language, now: now, waitingForConsent: true,
+                                     recognizer: selected, replacingFailedRecognizer: adopts, transcriptStyle: style)
+            }
             await beginTranscription(noteID, kind: kind, replacing: existing)
         }
         await mirror(noteID)
@@ -143,6 +151,7 @@ extension TranscriptionCoordinator {
         do {
             try await parts.notes.mutate(noteID) { note in
                 let wasWorking = note.status == .queued || note.status == .transcribing
+                if job != nil || wasWorking { note.captureTranscriptStyle = nil }
                 note.status = .mirroring(job, hasTranscript: !note.transcript.isEmpty)
                 switch job?.state {
                 case .failed: note.failure = job?.failure

@@ -2,6 +2,8 @@
 """Offline regressions for Cohere/pins.json and scripts/bundle-cohere.py patch pinning."""
 import importlib.util
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +21,13 @@ class BundleCohereTests(unittest.TestCase):
         symbols = re.findall(r"LOAD_SYM\(\w+, (transcribe_\w+)\);", source)
         self.assertIn("transcribe_model_backend", symbols)
         self.assertEqual(set(symbols), set(bundle_cohere.EXPORTS))
+
+    def test_native_style_and_word_timing_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            probe = Path(temporary) / "cohere-style"
+            subprocess.run(["cc", "-I", ROOT / "Sources/CCohereBridge/include", ROOT / "scripts/test-cohere-style.c",
+                            "-ldl", "-pthread", "-o", probe], check=True)
+            subprocess.run([probe], check=True)
 
     def test_pinned_auto_cjk_patch_verifies(self) -> None:
         patches = bundle_cohere.verified_patches()

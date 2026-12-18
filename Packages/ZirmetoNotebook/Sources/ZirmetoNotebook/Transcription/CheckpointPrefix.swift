@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 
 /// Whether a checkpoint was produced by recording-time precomputation or post-Stop batch transcription.
 /// Legacy checkpoints omit `origin`, which defaults to `.batch`.
@@ -154,7 +155,8 @@ public enum MobileCheckpointValidator {
         let origin: CheckpointOrigin = originRaw == "precompute" ? .precompute : .batch
 
         func fail(_ reason: String) -> Outcome {
-            let decision: Decision = origin == .precompute ? .discardAndFullDecode : .rejectBatchCheckpoint
+            let decision: Decision = origin == .precompute || reason == "styleMismatch"
+                ? .discardAndFullDecode : .rejectBatchCheckpoint
             return Outcome(
                 decision: decision,
                 matchMode: nil,
@@ -171,6 +173,10 @@ public enum MobileCheckpointValidator {
         }
         if (checkpoint["model"] as? String) != (expected["model"] as? String) {
             return fail("modelMismatch")
+        }
+        if let model = expected["model"] as? String, CohereFinal.usesTranscriptStyle(model) {
+            guard let raw = expected["transcriptStyle"] as? String, TranscriptStyle(rawValue: raw) != nil,
+                  checkpoint["transcriptStyle"] as? String == raw else { return fail("styleMismatch") }
         }
         if (checkpoint["speakers"] as? String) != (expected["speakers"] as? String) {
             return fail("speakersMismatch")

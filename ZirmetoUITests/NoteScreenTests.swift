@@ -532,12 +532,24 @@ final class NoteScreenTests: XCTestCase {
         closeShareSheet(app)
     }
 
+    @MainActor func testDocumentInfoUsesSavedStyleWithADifferentModelSelected() {
+        let app = open(seed: "cohereStyled")
+        app.buttons["Share and more"].tap()
+        app.buttons["Document info"].tapWhenSettled()
+        XCTAssertTrue(app.navigationBars["Document info"].waitForExistence(within: 5))
+        let row = app.descendants(matching: .any)["documentTranscriptStyle"].firstMatch
+        XCTAssertTrue(row.waitForExistence(within: 5))
+        XCTAssertTrue(row.label.contains("Verbatim") || (row.value as? String) == "Verbatim",
+                      "The saved version used Verbatim. Its style must be visible even on a different engine.")
+    }
+
     @MainActor func testDocumentInfoShowsTheNotesFacts() {
         let app = open()
         app.buttons["Share and more"].tap()
         app.buttons["Document info"].tapWhenSettled()
         XCTAssertTrue(app.navigationBars["Document info"].waitForExistence(within: 5))
         XCTAssertTrue(app.staticTexts["00:24"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["documentTranscriptStyle"].exists)
         app.buttons["Close"].tap()
         XCTAssertTrue(wait("exists == false", app.navigationBars["Document info"]))
     }

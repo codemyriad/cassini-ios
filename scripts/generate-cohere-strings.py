@@ -17,6 +17,11 @@ PROPERTIES = {
     'models.cohereNano.description.short': 'descriptionShort',
     'models.cohereNano.tradeoffNote': 'tradeoffNote',
     'models.cohereNano.nowDefault': 'nowDefault',
+    'settings.transcriptStyle': 'transcriptStyle',
+    'settings.transcriptStyle.clean': 'clean',
+    'settings.transcriptStyle.verbatim': 'verbatim',
+    'settings.transcriptStyle.help': 'styleHelp',
+    'settings.transcriptStyle.upgrade': 'styleUpgrade',
 }
 IDS = set(PROPERTIES)
 

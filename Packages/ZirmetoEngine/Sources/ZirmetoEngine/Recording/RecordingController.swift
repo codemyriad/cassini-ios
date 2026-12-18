@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The one recording of the app: the capture, `state`, the waveform `bars` and the policy loop.
@@ -102,7 +103,7 @@ public final class RecordingController {
     public func resumeRecordingWorkIfActive() {
         guard isAppActive, let active = state.activeRecording, active.pause == nil, let url = captureURL,
               parts.settings.transcriptionMode.allowsPrecomputeDuringRecording else { return }
-        parts.precompute?.start(noteID: active.noteID, captureURL: url)
+        parts.precompute?.start(noteID: active.noteID, captureURL: url, transcriptStyle: captureStyle)
     }
 
     /// The compression of a finished recording failed; its original audio stays the recording.
@@ -116,6 +117,7 @@ public final class RecordingController {
     @ObservationIgnored var compressions: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var events: Task<Void, Never>?
     @ObservationIgnored var captureURL: URL?
+    @ObservationIgnored private var captureStyle = TranscriptStyle.clean
     @ObservationIgnored private var activity: RecordingActivityState?
     /// States not yet told to every observer, oldest first.
     @ObservationIgnored private var undelivered: [RecordingState] = []
@@ -189,7 +191,7 @@ public final class RecordingController {
         setState(.active(active))
         publishActivity()
         if isAppActive, let url = captureURL, parts.settings.transcriptionMode.allowsPrecomputeDuringRecording {
-            parts.precompute?.start(noteID: active.noteID, captureURL: url)
+            parts.precompute?.start(noteID: active.noteID, captureURL: url, transcriptStyle: captureStyle)
         }
     }
 
@@ -235,6 +237,8 @@ public final class RecordingController {
             note.titleSource = .meetingWindow
             note.meetingTime = .unknown
             note.status = .recording; note.audio = .live; note.origin = .recorded
+            captureStyle = parts.settings.newJobTranscriptStyle
+            note.captureTranscriptStyle = captureStyle
             try await parts.notes.create(note)
             created = note.id
             guard let url = await parts.notes.captureURL(for: note) else { throw CocoaError(.fileNoSuchFile) }
@@ -265,7 +269,7 @@ public final class RecordingController {
             if !typed.isEmpty { scheduleTitleWrite(for: note.id) }
             startPolicy()
             if isAppActive, parts.settings.transcriptionMode.allowsPrecomputeDuringRecording {
-                parts.precompute?.start(noteID: note.id, captureURL: url)
+                parts.precompute?.start(noteID: note.id, captureURL: url, transcriptStyle: captureStyle)
             }
         } catch {
             if let created { try? await parts.notes.discard(created) }

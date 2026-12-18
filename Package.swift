@@ -86,7 +86,7 @@ let package = Package(
                     resources: [.copy("Resources/transcription-parity"), .copy("Resources/export"), .copy("Resources/head-start"), .copy("Resources/interjections"), .copy("Resources/markdown"), .copy("Resources/marked-moments"), .copy("Resources/semantic-search"), .copy("Resources/status-badges")]),
         .target(name: "ZirmetoEngine", dependencies: ["ZirmetoCore", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Sources/ZirmetoEngine", resources: [.copy("Resources/import-types.json"), .copy("Resources/local-llm-tiers.json")]),
         .target(name: "ZirmetoEngineTesting", dependencies: ["ZirmetoCore", "ZirmetoEngine", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Sources/ZirmetoEngineTesting"),
-        .testTarget(name: "ZirmetoEngineTests", dependencies: ["ZirmetoAudio", "ZirmetoCore", "ZirmetoEngine", "ZirmetoEngineTesting", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Tests/ZirmetoEngineTests",
+        .testTarget(name: "ZirmetoEngineTests", dependencies: ["ZirmetoAudio", "ZirmetoCohere", "ZirmetoCore", "ZirmetoEngine", "ZirmetoEngineTesting", "ZirmetoNotebook"], path: "Packages/ZirmetoEngine/Tests/ZirmetoEngineTests",
                     resources: [.copy("Resources/cross-app-vectors"), .copy("Resources/language-tag"), .copy("Resources/model-host")]),
         sherpaTarget,
         .testTarget(name: "ZirmetoSherpaTests", dependencies: ["ZirmetoSherpa", "ZirmetoEngine", "ZirmetoNotebook"], path: "Packages/ZirmetoSherpa/Tests/ZirmetoSherpaTests")

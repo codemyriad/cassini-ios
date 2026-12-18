@@ -61,6 +61,7 @@ import ZirmetoNotebook
     func speechLanguages() async -> [SpeechLanguage] { await transcriber.speechLanguages() }
 
     var recognizer: SpeechRecognizer { speechModels?.parakeetCapable == true ? .parakeet : transcriber.recognizer }
+    var selectedSpeechRecognizer: SpeechRecognizer { speechModels?.displayRecognizer ?? transcriber.recognizer }
 
     var voices: Int { voicesStore.savedVoices.count }
     var trash: Int { library.notes.count { $0.trashedAt != nil } }

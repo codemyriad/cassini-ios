@@ -96,6 +96,7 @@ extension Note {
         guard shownVersionIndex == nil else { return }
         var history = versions ?? []
         var version = TranscriptVersion(kind: kind, segments: transcript, speakers: speakers ?? [], language: language)
+        version.writingDown = recordingDetails?.writingDown
         version.id = versionID; version.createdAt = date
         if let source = base.flatMap({ id in history.first { $0.id == id } }) {
             version.speakerMerges = source.speakerMerges
@@ -110,6 +111,7 @@ extension Note {
         saveCurrentVersion(.previous)
         guard let version = versions?.first(where: { $0.id == id }) else { return }
         transcript = version.segments; speakers = version.speakers; language = version.language; selectedVersionID = id
+        setWritingDown(version.writingDown)
     }
 
     /// The version numbers a merge shows: the one shown now and the one it adds ("This adds version 3; version 2

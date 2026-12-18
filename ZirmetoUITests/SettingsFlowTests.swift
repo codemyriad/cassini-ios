@@ -235,6 +235,37 @@ final class SettingsFlowTests: XCTestCase {
         XCTAssertTrue(pending.label.contains("Downloads with next transcription"), pending.label)
     }
 
+    @MainActor func testCohereUpgradeChoiceAndSettingsSurviveRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--reset-test-data", "--seed", "library",
+                               "--d78", "--d78-capable", "--cohere-upgrade"]
+        app.launchAndWait()
+        let notice = app.alerts["Transcript style"]
+        let verbatim = notice.buttons["Verbatim"]
+        XCTAssertTrue(verbatim.waitForExistence(within: 15))
+        verbatim.tapWhenSettled()
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+
+        let picker = app.buttons["transcriptStylePicker"]
+        let cohere = app.buttons["chooseCohereNano"]
+        func checkChoice(_ style: String) {
+            app.buttons["settingsButton"].tapWhenSettled()
+            openPage(app, "transcriptionRow", title: "Transcription")
+            XCTAssertTrue(cohere.wait(until: NSPredicate(format: "selected == true"), within: 15))
+            reveal(picker, in: app)
+            XCTAssertEqual(picker.value as? String, style)
+        }
+        checkChoice("Verbatim")
+        picker.tapWhenSettled()
+        app.buttons["Clean"].tapWhenSettled()
+        XCTAssertTrue(picker.wait(until: NSPredicate(format: "value == 'Clean'"), within: 5))
+
+        app.launchArguments.removeAll { $0 == "--reset-test-data" }
+        app.launchAndWait(fresh: true)
+        checkChoice("Clean")
+        XCTAssertFalse(notice.exists)
+    }
+
     @MainActor func testInstalledModelChoiceKeepsItsSizeAndSurvivesRelaunch() {
         let app = openSettings(["--d78", "--d78-capable", "--d78-verified"])
         openPage(app, "transcriptionRow", title: "Transcription")

@@ -87,6 +87,7 @@ import ZirmetoEngineTesting
     /// Recording (the recording seed shows that one); `reading` is `search` with word times in the fixture's
     /// passages, so playback highlights one word.
     enum Seed: String, CaseIterable {
+        case cohereStyled
         case libraryFilters, importedProvenance, library, search, speakers, trash, voices, staleVoices, processing, recording, statuses, long, reading, brandSpeakers, oneSpeaker
     }
 
@@ -270,6 +271,7 @@ extension AppEnvironment {
                   heldCapture: arguments.contains("--capture-held"), region: value(after: "-AppleLocale", in: arguments),
                   speechFailure: value(after: "--speech-unavailability", in: arguments), bundledSpeech: arguments.contains("--d78"),
                   bundledCapable: arguments.contains("--d78-capable"), bundledVerified: arguments.contains("--d78-verified"),
+                  cohereUpgrade: arguments.contains("--cohere-upgrade"),
                   platform: arguments.contains("--ios18-platform") ? .iOS18 : LivePlatform.facts,
                   semanticModelReady: arguments.contains("--semantic-model-ready"),
                   semanticModelOffline: arguments.contains("--semantic-model-offline"),
@@ -306,6 +308,7 @@ extension AppEnvironment {
                           microphoneDenied: Bool = false,
                           notificationsDenied: Bool = false, heldCapture: Bool = false, region: String? = nil,
                           speechFailure: String? = nil, bundledSpeech: Bool = false, bundledCapable: Bool = false, bundledVerified: Bool = false,
+                          cohereUpgrade: Bool = false,
                           platform: PlatformFacts = LivePlatform.facts,
                           semanticModelReady: Bool = false,
                           semanticModelOffline: Bool = false,
@@ -373,13 +376,20 @@ extension AppEnvironment {
             let parakeetInstalled: @Sendable () -> Bool = {
                 bundledVerified && FileManager.default.fileExists(atPath: parakeetDir.path)
             }
+            if cohereUpgrade && reset { defaults.set(SpeechModelPreference.cohereNano.rawValue, forKey: "speech.modelPreference") }
             let speechModels = SpeechModelsStore(root: value.models, defaults: defaults, storage: FakeStorage(),
                 whistle: capability, parakeetLinked: true, platform: platform, physicalMemory: (bundledCapable ? 6 : 3) << 30,
-                availableMemory: { ParakeetMemory.beforeLoadBytes }, installed: parakeetInstalled,
-                verified: parakeetInstalled, verify: parakeetInstalled)
+                availableMemory: { max(ParakeetMemory.beforeLoadBytes, CohereMemory.beforeLoadBytes) }, installed: parakeetInstalled,
+                verified: parakeetInstalled, verify: parakeetInstalled,
+                cohereLinked: cohereUpgrade, cohereInstalled: { cohereUpgrade },
+                cohereVerified: { cohereUpgrade }, verifyCohere: { cohereUpgrade })
             let parakeet = FakeTranscriber(script, status: bundledVerified ? .ready : .notDownloaded, recognizer: .parakeet, clock: pacingClock, installRecorder: installRecorder)
             let legacy = unavailable ?? FakeTranscriber(script, recognizer: .appleSpeech, clock: pacingClock, installRecorder: installRecorder)
-            let speech = RoutedTranscriber(legacy: legacy, candidates: [transcriber, parakeet]) { speechModels.selectedRecognizer() }
+            var candidates: [any Transcribing] = [transcriber, parakeet]
+            if cohereUpgrade {
+                candidates.append(FakeTranscriber(script, recognizer: .cohereNano, clock: pacingClock, installRecorder: installRecorder))
+            }
+            let speech = RoutedTranscriber(legacy: legacy, candidates: candidates) { speechModels.selectedRecognizer() }
             value.transcriber = speech
             value.downloadTranscriber = bundledCapable ? parakeet : speech
             value.speechModels = speechModels

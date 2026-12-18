@@ -74,6 +74,7 @@ public struct PortableTranscript: Hashable, Sendable {
         var language = ""
         if Self.readableStates.contains(document.state) {
             let defaultID = document.defaultId
+            let styles = document.transcriptStyles
             let roster = Self.roster(document)
             let stored = Dictionary(roster.compactMap { item -> (Data, Int)? in
                 guard let value = try? item.entry.number("colourIndex") else { return nil }
@@ -98,9 +99,12 @@ public struct PortableTranscript: Hashable, Sendable {
                 var version = TranscriptVersion(kind: .imported, segments: Self.segments(transcript, document),
                                                 speakers: Self.speakers(transcript, roster: entries, indices: allocator.byteAssignments, backgroundIDs: backgroundIDs), language: transcript.language)
                 version.portableID = variant.id
+                if let style = styles[Data(variant.id.utf8)] {
+                    version.writingDown = .init(transcriptStyle: style)
+                }
                 versions.append(version)
                 // The default when it decodes, else the first variant that does.
-                if variant.id == defaultID || selectedID == nil {
+                if defaultID.map({ $0.utf8.elementsEqual(variant.id.utf8) }) == true || selectedID == nil {
                     selectedID = version.id
                     language = transcript.language
                 }
@@ -317,7 +321,9 @@ extension PortableTranscript {
                                           recordedAt: (note.origin == .recorded || note.origin == .recovered) ? note.meetingTime.instant : nil,
                                           userStartedAt: note.userStartedAt,
                                           moments: exportedMoments,
-                                          speakerLabelsByID: newLabels, speakerHintsByID: hints, target: destination).defaultId
+                                          speakerLabelsByID: newLabels, speakerHintsByID: hints,
+                                          transcriptStyle: note.recordingDetails?.writingDown?.transcriptStyle,
+                                          target: destination).defaultId
     }
 
     /// Serializes `note.bookmarks` into `D116` `x["codemyriad.io"].meeting.moments` objects: sorted ascending by `atMs`,

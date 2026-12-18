@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The queue's view of the notes' `work/` folders: the checkpoints `TranscriptionJob` writes through `CheckpointFiles`,
@@ -37,7 +38,8 @@ public struct NoteWorkFolders: JobCheckpoints {
                     for: audio, committedUnitCount: $0.committedUnitCount, clipsURL: files.clipsURL(for: noteID))
             }
             guard (try? checkpoint.validate(.init(source: checkpoint.source, signature: signature,
-                                                  model: checkpoint.model, prefix: expectedPrefix))) != nil else {
+                                                  model: checkpoint.model, prefix: expectedPrefix,
+                                                  transcriptStyle: checkpoint.transcriptStyle))) != nil else {
                 return checkpoint.isPrecompute ? .missing : .mismatch
             }
         }
@@ -51,6 +53,10 @@ public struct NoteWorkFolders: JobCheckpoints {
     public func recognizer(of noteID: UUID) async -> String? {
         guard let checkpoint = (try? files.load(noteID)) ?? nil else { return nil }
         return SpeechRecognizer.fromCheckpoint(model: checkpoint.model)?.rawValue
+    }
+
+    public func transcriptStyle(of noteID: UUID) async -> TranscriptStyle? {
+        (try? files.load(noteID))??.transcriptStyle
     }
 
     /// A checkpoint file, even one that cannot be read, or a `names.json` that says more than a fresh run's (which

@@ -1,4 +1,5 @@
 import SwiftUI
+import ZirmetoCore
 import ZirmetoEngine
 import ZirmetoNotebook
 
@@ -295,6 +296,24 @@ private struct SettingsForm: View {
             }
             .listRowBackground(Color.card)
             .listRowSeparatorTint(Color.line)
+            if model.showsTranscriptStyle {
+                Section {
+                    Picker(CohereNanoCopy.transcriptStyle, selection: Binding(
+                        get: { settings.transcriptStyle },
+                        set: { settings.chooseTranscriptStyle($0) }
+                    )) {
+                        Text(CohereNanoCopy.clean).tag(TranscriptStyle.clean)
+                        Text(CohereNanoCopy.verbatim).tag(TranscriptStyle.verbatim)
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityValue(Text(settings.transcriptStyle == .clean ? CohereNanoCopy.clean : CohereNanoCopy.verbatim))
+                    .accessibilityIdentifier("transcriptStylePicker")
+                } footer: {
+                    Text(CohereNanoCopy.styleHelp).accessibilityIdentifier("transcriptStyleHelp")
+                }
+                .listRowBackground(Color.card)
+                .listRowSeparatorTint(Color.line)
+            }
             Section {
                 Toggle(SettingsPhase2Copy.rightAway, isOn: $settings.autoTranscribe)
                     .toggleStyle(InkSwitchStyle(switchLabel: SettingsPhase2Copy.rightAway))

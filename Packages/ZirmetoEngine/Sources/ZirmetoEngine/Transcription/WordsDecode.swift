@@ -170,6 +170,7 @@ final class WordsDecode: Sendable {
                 if let speakers = transcription.speakers { s.checkpoint.speakers = speakers }
                 if let lang = transcription.reportedLanguage { s.checkpoint.reportedLanguage = lang }
                 if let profile = transcription.recognitionProfile { s.checkpoint.recognitionProfile = profile }
+                s.checkpoint.transcriptStyle = recognizer == .cohereNano ? transcription.transcriptStyle : nil
                 s.words = s.checkpoint.draftWords
                 if let inferenceMs = transcription.inferenceMs { s.decodeMs = inferenceMs }
             case .success(let transcription):
@@ -316,6 +317,7 @@ final class WordsDecode: Sendable {
         // Parakeet counts its windows' decode alone, as Android's `inferenceMs` does; Apple Speech its analyzer's time.
         checkpoint.inferenceMs = base.inferenceMs + (recognizer == .parakeet ? s.decodeMs : analyzed)
         checkpoint.wordsComplete = complete
+        checkpoint.transcriptVersionID = complete ? UUID() : nil
         do {
             try checkpoints.save(checkpoint, for: noteID)
         } catch {

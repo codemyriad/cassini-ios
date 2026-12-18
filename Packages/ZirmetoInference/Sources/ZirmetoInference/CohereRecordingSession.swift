@@ -16,16 +16,19 @@ final class CohereRecordingSession {
     private var base = 0
     private let cache: any CohereRawCaching
     private let modelIdentity: String
+    private let transcriptStyle: TranscriptStyle
     private let makeDecoder: () throws -> any CohereDecoding
     private var decoder: (any CohereDecoding)?
     private(set) var hasDecoded = false
 
     init(rate: Int, probability: @escaping ([Float]) throws -> Float, cache: any CohereRawCaching,
-         modelIdentity: String, makeDecoder: @escaping () throws -> any CohereDecoding) throws {
+         modelIdentity: String, transcriptStyle: TranscriptStyle = .clean,
+         makeDecoder: @escaping () throws -> any CohereDecoding) throws {
         resampler = try WhistleResampler(rate: rate)
         self.probability = probability
         self.cache = cache
         self.modelIdentity = modelIdentity
+        self.transcriptStyle = transcriptStyle
         self.makeDecoder = makeDecoder
     }
 
@@ -60,7 +63,7 @@ final class CohereRecordingSession {
             try check(true)
             guard let decoder else { throw JobFailure.model }
             let identity = CohereTranscriber.cacheIdentity(modelIdentity, decoder: decoder)
-            let key = CohereRawCacheKey(modelIdentity: identity, pcm: slice)
+            let key = CohereRawCacheKey(modelIdentity: identity, transcriptStyle: transcriptStyle, pcm: slice)
             let raw: CohereRecognizedWords
             if let cached = cache.get(key), CohereRawCache.isValid(cached, key: key) {
                 raw = cached

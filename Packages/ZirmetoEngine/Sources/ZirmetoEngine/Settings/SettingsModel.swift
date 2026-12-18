@@ -17,6 +17,8 @@ import ZirmetoNotebook
     func speechLanguages() async -> [SpeechLanguage]
     /// The recognizer this device transcribes with.
     var recognizer: SpeechRecognizer { get }
+    /// The active engine can differ from the one offered for installation.
+    var selectedSpeechRecognizer: SpeechRecognizer { get }
     /// What the system offers (Apple speech).
     var platform: PlatformFacts { get }
     /// Saved voices.
@@ -40,6 +42,7 @@ import ZirmetoNotebook
 }
 
 public extension SettingsPorts {
+    var selectedSpeechRecognizer: SpeechRecognizer { recognizer }
     func canRemove(_ part: ModelPart) -> Bool { false }
     func removeModel(_ part: ModelPart) async throws -> Bool { false }
 }
@@ -126,6 +129,7 @@ public struct ModelRemovalPrompt: Hashable, Sendable, Identifiable {
     /// language); Parakeet hears it, so a Parakeet device has no picker, as Android has none. A system without Apple
     /// speech has no picker whatever the recognizer.
     public var showsSpeechLanguage: Bool { ports.platform.asksForSpeechLanguage(ports.recognizer) }
+    public var showsTranscriptStyle: Bool { ports.selectedSpeechRecognizer == .cohereNano }
 
     /// The Speech language picker's entries: the languages on offer sorted by `name`, preceded by the chosen one when
     /// it is not on offer (the picker never drops it). An entry whose assets are on the device shows "· Installed".

@@ -329,7 +329,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         self.onEndAudioWork = onEndAudioWork
     }
 
-    public func start(noteID: UUID, captureURL: URL) {
+    public func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) {
         // A foreground job is temporary. Keep the request parked without
         // loading a model or opening the capture until that job is done.
         guard mode().allowsPrecomputeDuringRecording else { return }
@@ -349,7 +349,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 old.1?.set()
                 old.0?.cancel()
                 await old.0?.value
-                await self?.followLoop(noteID: noteID, captureURL: captureURL, generation: generation, cancel: cancel)
+                await self?.followLoop(noteID: noteID, captureURL: captureURL, generation: generation, cancel: cancel,
+                                       transcriptStyle: transcriptStyle)
             }
             return (old, false)
         }
@@ -417,7 +418,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     /// Runs a single synchronous-to-current-disk pass over committed frames in `captureURL`, writing
     /// prefix-verified `work/checkpoint.json` (+ `work/clips.pcm` for Parakeet with speakers).
     /// Useful both inside `followLoop` and for deterministic event-gated tests with zero wall-clock sleeps.
-    public func runOnce(noteID: UUID, captureURL: URL) async {
+    public func runOnce(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle = .clean) async {
         let policy = TranscriptionModePolicy.evaluate(
             rawMode: mode().rawValue,
             hasForegroundSavedJob: pressure.hasForegroundSavedJob(),
@@ -427,7 +428,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         guard policy.spawnWorkerDuringRecording, !pressure.shouldYield() else { return }
         let cancel = CancelFlag()
         await withTaskCancellationHandler {
-            _ = await runPass(noteID: noteID, captureURL: captureURL, cancel: cancel, continuous: false)
+            _ = await runPass(noteID: noteID, captureURL: captureURL, cancel: cancel, continuous: false,
+                              transcriptStyle: transcriptStyle)
         } onCancel: { cancel.set() }
     }
 
@@ -437,7 +439,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         state.withLock { $0.generation == generation }
     }
 
-    private func followLoop(noteID: UUID, captureURL: URL, generation: UInt64, cancel: CancelFlag) async {
+    private func followLoop(noteID: UUID, captureURL: URL, generation: UInt64, cancel: CancelFlag,
+                            transcriptStyle: TranscriptStyle) async {
         var pausedReason: PrecomputePressure.YieldReason?
         defer {
             if pausedReason != nil {
@@ -486,7 +489,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     captureURL: captureURL,
                     chosen: chosen,
                     cancel: cancel,
-                    continuous: true
+                    continuous: true, transcriptStyle: transcriptStyle
                 )
                 guard !cancel.isSet && !Task.isCancelled && isCurrent(generation: generation) else { break }
                 switch passResult {
@@ -547,7 +550,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         captureURL: URL,
         chosen: EngineChoice? = nil,
         cancel: CancelFlag,
-        continuous: Bool
+        continuous: Bool,
+        transcriptStyle: TranscriptStyle
     ) async -> PassOutcome {
         let chosen = chosen ?? engine()
         switch chosen {
@@ -561,7 +565,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
             defer { budget.release() }
             await onBeginAudioWork?()
             let result = await followCohere(noteID: noteID, captureURL: captureURL, transcriber: transcriber,
-                                            cancel: cancel, continuous: continuous)
+                                            cancel: cancel, continuous: continuous, transcriptStyle: transcriptStyle)
             await onEndAudioWork?()
             return result
         case .parakeet(let config):
@@ -620,7 +624,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     }
 
     private func followCohere(noteID: UUID, captureURL: URL, transcriber: CohereTranscriber,
-                              cancel: CancelFlag, continuous: Bool) async -> PassOutcome {
+                              cancel: CancelFlag, continuous: Bool, transcriptStyle: TranscriptStyle) async -> PassOutcome {
         let worker = CohereRecordingWorker()
         var source: LiveCAFReader?
         defer { source?.close() }
@@ -652,7 +656,8 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     if count >= minimum {
                         let block = try reader.readFloats(fromFrame: cursor, frameCount: count)
                         let step = try await worker.consume(block, start: {
-                            try transcriber.recordingSession(url: captureURL, rate: rate, cancel: cancel)
+                            try transcriber.recordingSession(url: captureURL, rate: rate, cancel: cancel,
+                                                             transcriptStyle: transcriptStyle)
                         }, check: check)
                         loaded = step.loaded
                         try check(loaded)

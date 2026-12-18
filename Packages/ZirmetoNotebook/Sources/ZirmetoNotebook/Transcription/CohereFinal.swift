@@ -26,6 +26,14 @@ public enum CohereFinalProfile: String, CaseIterable, Codable, Hashable, Sendabl
 /// All span decisions use integer 16 kHz sample arithmetic with no live/session state or wall-clock budgets.
 public enum CohereFinal {
     public static let rate: Int = 16_000
+    // iOS uses the bare weight digest for checkpoints. The portable and
+    // Android identifiers carry their own Cohere prefixes.
+    public static let modelRevision = "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81"
+
+    static func usesTranscriptStyle(_ identity: String) -> Bool {
+        identity == modelRevision || identity.hasPrefix("cohere-transcribe-2-")
+            || identity.hasPrefix("cohere-nano:transcribe=")
+    }
 
     /// One half-open `[startSample, endSample)` 16 kHz speech span on a track.
     public struct Span: Codable, Hashable, Sendable {
@@ -431,20 +439,30 @@ public enum CohereFinal {
 }
 
 /// Key for raw PCM-level Cohere recognition cache entries: exact model/runtime identity (including weight SHA-256),
-/// PCM SHA-256, and sample count.
+/// decoder style, PCM SHA-256, and sample count. Style is required on disk.
 public struct CohereRawCacheKey: Codable, Hashable, Sendable {
     public var modelIdentity: String
+    public var transcriptStyle: TranscriptStyle
     public var pcmSha256: String
     public var sampleCount: Int
 
-    public init(modelIdentity: String, pcmSha256: String, sampleCount: Int) {
+    public init(modelIdentity: String, transcriptStyle: TranscriptStyle = .clean, pcmSha256: String, sampleCount: Int) {
         self.modelIdentity = modelIdentity
+        self.transcriptStyle = transcriptStyle
         self.pcmSha256 = pcmSha256
         self.sampleCount = sampleCount
     }
 
-    public init(modelIdentity: String, pcm: [Float]) {
-        self.init(modelIdentity: modelIdentity, pcmSha256: CohereFinal.pcmSHA256(pcm), sampleCount: pcm.count)
+    public init(modelIdentity: String, transcriptStyle: TranscriptStyle = .clean, pcm: [Float]) {
+        self.init(modelIdentity: modelIdentity, transcriptStyle: transcriptStyle,
+                  pcmSha256: CohereFinal.pcmSHA256(pcm), sampleCount: pcm.count)
+    }
+
+    /// D127 / recognition-cache.v2. The app supplies the runtime and alignment
+    /// revision as part of the model identity, just as on its first decode.
+    public var digest: String {
+        let fields = ["cassini.recognition-cache.v2", modelIdentity, pcmSha256, String(sampleCount), transcriptStyle.rawValue]
+        return SHA256.hash(data: Data(fields.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -509,8 +527,9 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
     }
 
     private struct StoredLine: Codable {
-        static let currentVersion = 1
+        static let currentVersion = 2
         var version: Int = currentVersion
+        var digest: String
         var key: CohereRawCacheKey
         var value: CohereRecognizedWords
     }
@@ -532,6 +551,7 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
                     let line = data[start..<end]
                     if let record = try? decoder.decode(StoredLine.self, from: line),
                        record.version == StoredLine.currentVersion,
+                       record.digest == record.key.digest,
                        CohereRawCache.isValid(record.value, key: record.key) {
                         loaded[record.key] = record.value
                     }
@@ -563,7 +583,7 @@ public final class CohereDiskRawCache: CohereRawCaching, @unchecked Sendable {
                     return
                 }
             }
-            guard var encoded = try? JSONEncoder().encode(StoredLine(key: key, value: value)) else { return }
+            guard var encoded = try? JSONEncoder().encode(StoredLine(digest: key.digest, key: key, value: value)) else { return }
             encoded.append(UInt8(ascii: "\n"))
             if !fm.fileExists(atPath: fileURL.path) {
                 guard fm.createFile(atPath: fileURL.path, contents: nil, attributes: protection) else { return }

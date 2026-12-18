@@ -12,7 +12,8 @@ public final class FakeProvenance: ProvenanceStoring {
     /// Each note with its runs' records, oldest first.
     public init(runs: [UUID: [ProvenanceRecord]]) { stored = Mutex(runs) }
     public func records(_ noteID: UUID) -> [ProvenanceRecord] { stored.withLock { $0[noteID] ?? [] } }
-    public func save(_ record: ProvenanceRecord, for noteID: UUID) throws {
+    public func save(_ record: ProvenanceRecord, for noteID: UUID, committing commit: () throws -> Void) throws {
+        try commit()
         stored.withLock { $0[noteID] = ProvenanceRecord.keeping(record, in: $0[noteID] ?? []) }
     }
 }

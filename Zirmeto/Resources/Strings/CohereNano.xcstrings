@@ -2,7 +2,7 @@
   "sourceLanguage": "en",
   "strings": {
     "models.cohereNano.description.short": {
-      "comment": "Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, models.cohereNano.description.short.",
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.description.short.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -44,7 +44,7 @@
       }
     },
     "models.cohereNano.name": {
-      "comment": "Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, models.cohereNano.name.",
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.name.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -86,7 +86,7 @@
       }
     },
     "models.cohereNano.nowDefault": {
-      "comment": "Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, models.cohereNano.nowDefault.",
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.nowDefault.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -128,7 +128,7 @@
       }
     },
     "models.cohereNano.tradeoffNote": {
-      "comment": "Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7, models.cohereNano.tradeoffNote.",
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, models.cohereNano.tradeoffNote.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -165,6 +165,216 @@
           "stringUnit": {
             "state": "translated",
             "value": "Em comparação com o Parakeet Ultra: transferência mais pequena, menos RAM, temporização de palavras mais precisa e 6 línguas não europeias, mas 9 línguas europeias em vez de 25."
+          }
+        }
+      }
+    },
+    "settings.transcriptStyle": {
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcript style"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stile di trascrizione"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style de transcription"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de transcripción"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de transcrição"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilo de transcrição"
+          }
+        }
+      }
+    },
+    "settings.transcriptStyle.clean": {
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.clean.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulita"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épurée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpia"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpa"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpa"
+          }
+        }
+      }
+    },
+    "settings.transcriptStyle.help": {
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.help.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean tries to skip fillers like “um”, false starts and repetitions. Verbatim tries to keep them. Both include punctuation, capitalization and word timings."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La trascrizione pulita cerca di omettere esitazioni come “ehm”, false partenze e ripetizioni. Quella letterale cerca di mantenerle. Entrambe includono punteggiatura, maiuscole e tempi di ogni parola."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transcription épurée essaie d’omettre les hésitations comme « euh », les faux départs et les répétitions. La transcription mot à mot essaie de les conserver. Les deux incluent la ponctuation, les majuscules et le minutage de chaque mot."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transcripción limpia intenta omitir muletillas como «eh», falsos comienzos y repeticiones. La literal intenta conservarlos. Ambas incluyen puntuación, mayúsculas y marcas de tiempo por palabra."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transcrição limpa tenta omitir hesitações como “hum”, falsos começos e repetições. A literal tenta mantê-los. Ambas incluem pontuação, maiúsculas e marcações de tempo por palavra."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A transcrição limpa tenta omitir hesitações como «hum», falsos começos e repetições. A literal tenta mantê-los. Ambas incluem pontuação, maiúsculas e marcas de tempo por palavra."
+          }
+        }
+      }
+    },
+    "settings.transcriptStyle.upgrade": {
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.upgrade.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean is now the default for new transcriptions. Choose Verbatim to keep the previous style. Saved transcripts stay the same."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora lo stile predefinito per le nuove trascrizioni è Pulita. Scegli Letterale per mantenere lo stile precedente. Le trascrizioni salvate non cambiano."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les nouvelles transcriptions utilisent désormais le style Épurée par défaut. Choisissez Mot à mot pour garder le style précédent. Les transcriptions enregistrées restent inchangées."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpia es ahora la opción predeterminada para las nuevas transcripciones. Elige Literal para mantener el estilo anterior. Las transcripciones guardadas no cambian."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpa agora é a opção padrão para novas transcrições. Escolha Literal para manter o estilo anterior. As transcrições salvas não mudam."
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpa é agora a opção predefinida para novas transcrições. Escolha Literal para manter o estilo anterior. As transcrições guardadas não mudam."
+          }
+        }
+      }
+    },
+    "settings.transcriptStyle.verbatim": {
+      "comment": "Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67, settings.transcriptStyle.verbatim.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbatim"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letterale"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mot à mot"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Literal"
           }
         }
       }

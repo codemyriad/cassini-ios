@@ -95,6 +95,9 @@ enum TestFixtures {
         var main = fixture(now: now)
         var notes: [Note] = []
         switch seed {
+        case .cohereStyled:
+            main.setWritingDown(.init(recognitionProfile: CohereFinalProfile.default.rawValue, transcriptStyle: .verbatim))
+            main.saveCurrentVersion(.transcription)
         case .importedProvenance:
             main.title = "Imported document planning"
             main.origin = .importedDocument
@@ -163,7 +166,7 @@ enum TestFixtures {
             failed.duration = fixtureDuration; failed.language = "en-US"; failed.waveform = waveform
             failed.status = .failed; failed.failure = .audio
             notes.append(failed)
-        case .importedProvenance, .library, .recording, .voices, .staleVoices, .speakers, .oneSpeaker:
+        case .cohereStyled, .importedProvenance, .library, .recording, .voices, .staleVoices, .speakers, .oneSpeaker:
             break
         case .search, .reading:
             // Whistle transcribed the review after Parakeet Ultra could not get its memory: its note says so.

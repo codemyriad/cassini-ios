@@ -150,6 +150,7 @@ import ZirmetoWhistle
         #expect(capturedConfigLang.withLock { $0 } == nil)
         _ = capturedDecodeLang
         #expect(result.recognitionProfile == CohereFinalProfile.vadFinalV1.rawValue)
+        #expect(result.transcriptStyle == .clean)
         #expect(result.reportedLanguage == "it")
 
         let words: [TimedWord] = result.segments.flatMap(\.words)
@@ -427,7 +428,8 @@ import ZirmetoWhistle
         #expect(result.reportedLanguage == "it")
     }
 
-    @Test func cohereTranscriberPersistsRawCacheAcrossTranscriptionJobPauseResumeAndAdapterRecreation() async throws {
+    @Test(arguments: [TranscriptStyle.clean, .verbatim])
+    func cohereTranscriberPersistsRawCacheAcrossTranscriptionJobPauseResumeAndAdapterRecreation(style: TranscriptStyle) async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cohere-resume-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -449,7 +451,8 @@ import ZirmetoWhistle
         func makeTranscriber(pauseAfterFirstDecode: Bool) -> CohereTranscriber {
             let runtime = CohereSpeechRuntime(
                 makeDecoder: { config in
-                    FakeCohereDecoder(config: config) { _ in
+                    #expect(config.transcriptStyle == style)
+                    return FakeCohereDecoder(config: config) { _ in
                         if pauseAfterFirstDecode && totalDecoderCalls.withLock({ $0 }) == 1 {
                             throw CancellationError()
                         }
@@ -500,8 +503,17 @@ import ZirmetoWhistle
         let checkpoints = CheckpointFiles(notes: store)
         let provenance = ProvenanceFiles(notes: store)
         let clock = FakeClock(now: Date(timeIntervalSince1970: 1_700_000_000))
-        let jobRecord = Job(noteID: note.id, seq: 1, kind: .transcribe, enqueuedAt: clock.now,
-                            recognizer: SpeechRecognizer.cohereNano.rawValue)
+        let original = Job(noteID: note.id, seq: 1, kind: .transcribe, enqueuedAt: clock.now,
+                           recognizer: SpeechRecognizer.cohereNano.rawValue,
+                           transcriptStyle: style == .verbatim ? nil : .clean)
+        // Missing job style represents an unfinished pre-upgrade Verbatim job.
+        // A legacy or differently styled batch checkpoint cannot safely supply its words.
+        let jobRecord = try JSONDecoder().decode(Job.self, from: JSONEncoder().encode(original))
+        let legacy = CheckpointState(source: note.audioFilename, signature: CheckpointState.signature(of: audioURL),
+                                     model: ModelCatalog.cohereNanoRevision, segments: [], doneMs: 35_000,
+                                     totalMs: 35_000, elapsedMs: 300, wordsComplete: true,
+                                     transcriptStyle: style == .clean ? .verbatim : nil)
+        try checkpoints.save(legacy, for: note.id)
 
         // Run 1: pauses right after decoding span 1 (raw cache persisted to work/cohere-raw-cache.json).
         let job1 = TranscriptionJob(
@@ -539,6 +551,8 @@ import ZirmetoWhistle
         let saved = try #require(await store.note(note.id))
         #expect(saved.language == "it")
         #expect(saved.recordingDetails?.writingDown?.recognitionProfile == CohereFinalProfile.vadFinalV1.rawValue)
+        #expect(saved.recordingDetails?.writingDown?.transcriptStyle == style)
+        #expect(saved.versions?.last?.writingDown?.transcriptStyle == style)
         // work/ directory (including cohere-raw-cache.json) is cleaned up on job completion.
         #expect(!FileManager.default.fileExists(atPath: cacheFile.path))
     }

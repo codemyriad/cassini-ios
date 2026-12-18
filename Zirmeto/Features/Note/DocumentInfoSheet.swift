@@ -36,6 +36,10 @@ struct DocumentInfoSheet: View {
                         }
                         if let line = transcriptionLine(facts) { row(Self.transcription, line) }
                         if let model = facts.model { row(Self.model, model) }
+                        if let style = facts.transcriptStyle {
+                            row(CohereNanoCopy.transcriptStyle, style == .clean ? CohereNanoCopy.clean : CohereNanoCopy.verbatim)
+                                .accessibilityIdentifier("documentTranscriptStyle")
+                        }
                         if let line = speakersLine(facts) { row(NoteCopy.speakers, line) }
                         if let bytes = facts.fileBytes { row(Self.fileSize, bytes.formatted(.byteCount(style: .file))) }
                         if let id = facts.meetingID {

@@ -181,17 +181,23 @@ public final class TranscriptionCoordinator {
         // Freeze one default before any asynchronous eligibility/consent checks. Verification or a preference
         // change during those checks applies to the next request, never to the job whose consent we just checked.
         let selectedRecognizer = parts.selectedRecognizer
+        let style = (origin == .automatic && kind == .transcribe && note.status == .queued
+                     ? note.captureTranscriptStyle : nil) ?? settings.newJobTranscriptStyle
         let language = await language(for: noteID, kind: kind)
         let consent = await consent(for: noteID, selected: selectedRecognizer)
         if let failure = await consent.unavailability(kind, language ?? "") {
             return .refused(.speechUnavailable(failure))
         }
         guard await consent.allows(kind, language ?? "") else {
-            return await lock.run { await needConsent(noteID, kind: kind, language: language, selected: selectedRecognizer) }
+            return await lock.run {
+                await needConsent(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
+            }
         }
         let resume = await parts.jobs.job(noteID)?.state == .paused
         if EnqueueRules.clears(settings.queueHold, origin: origin, resume: resume) { setHold(nil) }
-        let outcome = await lock.run { await enqueue(noteID, kind: kind, language: language, selected: selectedRecognizer) }
+        let outcome = await lock.run {
+            await enqueue(noteID, kind: kind, language: language, selected: selectedRecognizer, style: style)
+        }
         if case .queued = outcome, settings.queueHold == nil { drain() }
         return outcome
     }

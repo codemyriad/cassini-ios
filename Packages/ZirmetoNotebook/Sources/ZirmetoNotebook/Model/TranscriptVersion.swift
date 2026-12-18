@@ -6,6 +6,7 @@ public struct TranscriptVersion: Identifiable, Hashable, Sendable {
     /// What made the version; the screens name it in the reader's language.
     public var kind: TranscriptVersionKind
     public var portableID: String?
+    public var writingDown: RecordingDetails.WritingDown?
     public var createdAt: Date = Date()
     public var segments: [TranscriptSegment]
     public var speakers: [NoteSpeaker]
@@ -110,6 +111,7 @@ public enum TranscriptVersionKind: Hashable, Sendable {
 extension TranscriptVersion: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, kind, name, portableID, createdAt, segments, speakers, language, speakerMerges, derivedFrom, attributedFrom
+        case writingDown
     }
 
     public init(from decoder: any Decoder) throws {
@@ -121,6 +123,7 @@ extension TranscriptVersion: Codable {
             kind = TranscriptVersionKind(legacyName: try c.decode(String.self, forKey: .name))
         }
         portableID = try c.decodeIfPresent(String.self, forKey: .portableID)
+        writingDown = try c.decodeIfPresent(RecordingDetails.WritingDown.self, forKey: .writingDown)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
         segments = try c.decode([TranscriptSegment].self, forKey: .segments)
         speakers = try c.decode([NoteSpeaker].self, forKey: .speakers)
@@ -136,6 +139,7 @@ extension TranscriptVersion: Codable {
         try c.encodeIfPresent(kind.code, forKey: .kind)
         try c.encode(kind.legacyName, forKey: .name)
         try c.encodeIfPresent(portableID, forKey: .portableID)
+        try c.encodeIfPresent(writingDown, forKey: .writingDown)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encode(segments, forKey: .segments)
         try c.encode(speakers, forKey: .speakers)

@@ -4,6 +4,7 @@ import ZirmetoNotebook
 
 public struct TranscriptionRequest: Hashable, Sendable {
     public var url: URL
+    public var transcriptStyle: TranscriptStyle
     /// BCP-47, for Apple Speech; Parakeet ignores it.
     public var language: String
     /// Where in the audio Apple Speech begins, for a resumed job. Result times stay on the recording's clock.
@@ -18,7 +19,9 @@ public struct TranscriptionRequest: Hashable, Sendable {
     /// reports the window; nil when the run does not tell speakers apart as it goes. Apple Speech ignores it.
     public var speakers: WindowSpeakers?
     public init(url: URL, language: String, startOffset: TimeInterval = 0, resume: TranscriptResume? = nil,
-                allowDownload: Bool, speakers: WindowSpeakers? = nil, whistleResume: WhistleCheckpoint? = nil) {
+                allowDownload: Bool, speakers: WindowSpeakers? = nil, whistleResume: WhistleCheckpoint? = nil,
+                transcriptStyle: TranscriptStyle = .clean) {
+        self.transcriptStyle = transcriptStyle
         self.url = url; self.language = language; self.startOffset = startOffset; self.resume = resume
         self.allowDownload = allowDownload; self.speakers = speakers; self.whistleResume = whistleResume
     }
@@ -88,12 +91,15 @@ public struct TranscriptionResult: Hashable, Sendable {
     public var reportedLanguage: String?
     /// Canonical recognition profile name (`cohere-vad-final-v1`) when applicable.
     public var recognitionProfile: String?
+    /// Populated only by recognizers that applied this setting.
+    public var transcriptStyle: TranscriptStyle?
     public init(segments: [TranscriptSegment], segmentation: String? = nil, inferenceMs: Int64? = nil,
                 speakers: SpeakerCheckpoint? = nil, reportedLanguage: String? = nil,
-                recognitionProfile: String? = nil) {
+                recognitionProfile: String? = nil, transcriptStyle: TranscriptStyle? = nil) {
         self.segments = segments; self.segmentation = segmentation; self.inferenceMs = inferenceMs
         self.speakers = speakers; self.reportedLanguage = reportedLanguage
         self.recognitionProfile = recognitionProfile
+        self.transcriptStyle = transcriptStyle
     }
 }
 

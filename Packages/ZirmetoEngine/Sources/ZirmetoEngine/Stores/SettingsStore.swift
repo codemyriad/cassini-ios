@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Synchronization
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The app's preferences, read once from `UserDefaults` and written back on every change. Keys are `SettingsKeys`;
@@ -80,6 +81,30 @@ public final class SettingsStore {
     /// BCP-47.
     public var speechLanguage: String { didSet { defaults.set(speechLanguage, forKey: SettingsKeys.speechLanguage) } }
     public var autoTranscribe: Bool { didSet { defaults.set(autoTranscribe, forKey: SettingsKeys.autoTranscribe) } }
+    public private(set) var transcriptStyle: TranscriptStyle
+    public private(set) var transcriptStyleUpgradePending: Bool
+
+    /// Remember the installation's pre-upgrade state before a new download
+    /// could make an ordinary first use look like a migration on next launch.
+    public func prepareTranscriptStyleUpgrade(hadCohere: @autoclosure () -> Bool) {
+        guard defaults.object(forKey: SettingsKeys.transcriptStyleUpgrade) == nil else { return }
+        let explicit = defaults.string(forKey: SettingsKeys.transcriptStyle).flatMap(TranscriptStyle.init(rawValue:))
+        transcriptStyleUpgradePending = explicit == nil && hadCohere()
+        defaults.set(transcriptStyleUpgradePending, forKey: SettingsKeys.transcriptStyleUpgrade)
+    }
+
+    /// A shortcut can start recording before the first window (or model verification).
+    /// Such a recording keeps the old behaviour until we can present the choice.
+    public var newJobTranscriptStyle: TranscriptStyle {
+        transcriptStyleUpgradePending ? .verbatim : transcriptStyle
+    }
+
+    public func chooseTranscriptStyle(_ style: TranscriptStyle) {
+        transcriptStyle = style
+        defaults.set(style.rawValue, forKey: SettingsKeys.transcriptStyle)
+        transcriptStyleUpgradePending = false
+        defaults.set(false, forKey: SettingsKeys.transcriptStyleUpgrade)
+    }
     public var identifySpeakers: Bool {
         didSet {
             speakersLock.withLock { $0 = identifySpeakers }
@@ -150,6 +175,9 @@ public final class SettingsStore {
         trashLastPurgeAt = Self.date(defaults, SettingsKeys.trashLastPurgeAt)
         voicesGeneration = defaults.integer(forKey: SettingsKeys.voicesGeneration)
         transcriptionMode = TranscriptionMode.resolve(defaults.object(forKey: SettingsKeys.transcriptionMode)).mode
+        let explicit = defaults.string(forKey: SettingsKeys.transcriptStyle).flatMap(TranscriptStyle.init(rawValue:))
+        transcriptStyle = explicit ?? .clean
+        transcriptStyleUpgradePending = explicit == nil && defaults.bool(forKey: SettingsKeys.transcriptStyleUpgrade)
         recognition.withLock { $0 = recogniseSavedVoices }
         modeLock.withLock { $0 = transcriptionMode }
         speakersLock.withLock { $0 = identifySpeakers }

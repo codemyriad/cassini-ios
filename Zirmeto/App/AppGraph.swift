@@ -52,6 +52,7 @@ import ZirmetoWhistle
         self.environment = environment
         settings = SettingsStore(defaults: environment.defaults, clock: environment.clock,
                                  defaultLanguage: environment.locale.identifier(.bcp47))
+        settings.prepareTranscriptStyleUpgrade(hadCohere: environment.speechModels?.hadCohereBeforeUpgrade == true)
         #if DEBUG
         if environment.suppressVoicesQuestion { settings.answerVoiceSetup(enable: nil) }
         #endif

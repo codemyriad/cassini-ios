@@ -4,6 +4,36 @@ import Testing
 import ZirmetoCore
 @testable import ZirmetoNotebook
 
+@Test func identicalWordsInDifferentStylesKeepTheirOwnVersionsAndDetails() throws {
+    let words = Transcript([Word("s", 0, 100, "Hello.")], language: "en")
+    var file = try PortableFixtures.silence()
+    var prior: ZirmetoDocument?
+    for style: TranscriptStyle? in [.clean, .verbatim, nil] {
+        file = try ZirmetoDocument.create(file, transcript: words, title: "Test", processing: JSONObject(),
+                                          existing: prior, transcriptStyle: style)
+        let doc = ZirmetoDocument.read(file)
+        #expect(doc.state == .ok)
+        #expect(doc.manifest?["x"]?.object?["codemyriad.io"] == nil)
+        #expect(PortableTranscript(doc)?.selected?.writingDown?.transcriptStyle == style)
+        prior = doc
+    }
+    let document = try #require(prior)
+    let imported = try #require(PortableTranscript(document))
+    #expect(imported.versions.map { $0.writingDown?.transcriptStyle } == [.clean, .verbatim, nil])
+    var note = Note(title: "Versions")
+    note.versions = imported.versions
+    for version in imported.versions {
+        note.selectVersion(version.id)
+        note = try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(note))
+        #expect(note.recordingDetails?.writingDown == version.writingDown)
+        let facts = DocumentInfoFacts.of(note, provenance: nil, fileBytes: nil, speechModels: [:])
+        #expect(facts.transcriptStyle == version.writingDown?.transcriptStyle)
+        #expect(note.versions?.count == 3)
+    }
+    let json = try JSON.parseObject(String(decoding: JSONExport.data(note, version: imported.versions[0]), as: UTF8.self))
+    #expect(json["recordingDetails"]?.object?["writingDown"]?.object?["transcriptStyle"] == .string("clean"))
+}
+
 @Test func portableImportPreservesVerifiedWordsAndOriginal() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".opus")
     defer { try? FileManager.default.removeItem(at: url) }

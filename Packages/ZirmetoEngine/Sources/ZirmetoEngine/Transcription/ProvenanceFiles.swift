@@ -7,10 +7,14 @@ public protocol ProvenanceStoring: Sendable {
     /// The note's run records, oldest first; empty when it has none or they cannot be read.
     func records(_ noteID: UUID) -> [ProvenanceRecord]
     /// Keeps `record` as the note's newest (`ProvenanceRecord.keeping`).
-    func save(_ record: ProvenanceRecord, for noteID: UUID) throws
+    func save(_ record: ProvenanceRecord, for noteID: UUID, committing: () throws -> Void) throws
 }
 
 extension ProvenanceStoring {
+    public func save(_ record: ProvenanceRecord, for noteID: UUID) throws {
+        try save(record, for: noteID, committing: {})
+    }
+
     /// The note's latest run record; nil when it has none.
     public func load(_ noteID: UUID) -> ProvenanceRecord? { records(noteID).last }
 
@@ -43,9 +47,35 @@ public struct ProvenanceFiles: ProvenanceStoring {
         return (try? JSONDecoder().decode([ProvenanceRecord].self, from: data)) ?? []
     }
 
-    public func save(_ record: ProvenanceRecord, for noteID: UUID) throws {
+    public func save(_ record: ProvenanceRecord, for noteID: UUID, committing commit: () throws -> Void) throws {
+        let url = url(for: noteID)
+        let original: Data?
+        do { original = try Data(contentsOf: url) }
+        catch CocoaError.fileReadNoSuchFile { original = nil }
+        let previous = original.flatMap { try? JSONDecoder().decode([ProvenanceRecord].self, from: $0) } ?? []
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try DurableFile.write(encoder.encode(ProvenanceRecord.keeping(record, in: records(noteID))), to: url(for: noteID))
+        try DurableFile.write(encoder.encode(ProvenanceRecord.keeping(record, in: previous)), to: url)
+        do {
+            try commit()
+        } catch {
+            if let original { try DurableFile.write(original, to: url) }
+            else { try FileManager.default.removeItem(at: url) }
+            throw error
+        }
+    }
+}
+
+extension NoteStore {
+    /// Serialize the sidecar with changes to the note. Only publish the new words
+    /// and writing-down facts once both writes can succeed. Never replace a newer edit.
+    func commitTranscript(_ id: UUID, record: ProvenanceRecord, provenance: any ProvenanceStoring,
+                          stop: StopSignal, _ change: @Sendable (inout Note) -> Void) throws {
+        guard var current = note(id) else { throw CocoaError(.fileNoSuchFile) }
+        change(&current)
+        try provenance.save(record, for: id) {
+            guard stop.request == nil else { throw CancellationError() }
+            try save(current)
+        }
     }
 }

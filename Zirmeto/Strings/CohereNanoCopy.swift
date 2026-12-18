@@ -1,4 +1,4 @@
-// Generated from shared UX revision aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7; do not edit.
+// Generated from shared UX revision e4808a183ad8fa726d0002183a73678c8fe73a67; do not edit.
 import Foundation
 import ZirmetoNotebook
 
@@ -16,6 +16,21 @@ enum CohereNanoCopy {
     static var tradeoffNote: String {
         String(localized: "models.cohereNano.tradeoffNote", table: "CohereNano")
     }
+    static var transcriptStyle: String {
+        String(localized: "settings.transcriptStyle", table: "CohereNano")
+    }
+    static var clean: String {
+        String(localized: "settings.transcriptStyle.clean", table: "CohereNano")
+    }
+    static var styleHelp: String {
+        String(localized: "settings.transcriptStyle.help", table: "CohereNano")
+    }
+    static var styleUpgrade: String {
+        String(localized: "settings.transcriptStyle.upgrade", table: "CohereNano")
+    }
+    static var verbatim: String {
+        String(localized: "settings.transcriptStyle.verbatim", table: "CohereNano")
+    }
 
     static func template(_ key: String, language: String = DefaultLabels.appLanguage, bundle: Bundle = .main) -> String {
         let locale = Locale(identifier: language)
@@ -31,6 +46,16 @@ enum CohereNanoCopy {
             return String(localized: "models.cohereNano.nowDefault", table: "CohereNano", bundle: localized, locale: locale)
         case "models.cohereNano.tradeoffNote":
             return String(localized: "models.cohereNano.tradeoffNote", table: "CohereNano", bundle: localized, locale: locale)
+        case "settings.transcriptStyle":
+            return String(localized: "settings.transcriptStyle", table: "CohereNano", bundle: localized, locale: locale)
+        case "settings.transcriptStyle.clean":
+            return String(localized: "settings.transcriptStyle.clean", table: "CohereNano", bundle: localized, locale: locale)
+        case "settings.transcriptStyle.help":
+            return String(localized: "settings.transcriptStyle.help", table: "CohereNano", bundle: localized, locale: locale)
+        case "settings.transcriptStyle.upgrade":
+            return String(localized: "settings.transcriptStyle.upgrade", table: "CohereNano", bundle: localized, locale: locale)
+        case "settings.transcriptStyle.verbatim":
+            return String(localized: "settings.transcriptStyle.verbatim", table: "CohereNano", bundle: localized, locale: locale)
         default:
             preconditionFailure("Unknown shared Cohere Nano key: \(key)")
         }

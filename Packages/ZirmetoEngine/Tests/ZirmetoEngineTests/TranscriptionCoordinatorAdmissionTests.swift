@@ -56,7 +56,7 @@ extension TranscriptionCoordinatorTests {
                 moved = job
                 return false
             } == false)
-            #expect(moved == TrashedJob(state: .queued, kind: .transcribe))
+            #expect(moved == TrashedJob(state: .queued, kind: .transcribe, transcriptStyle: .clean))
             try await h.waitUntil("the queued job is back") { await h.job(queued)?.state == .queued }
             try await h.settle()
             #expect(h.coordinator.state.queue == [queued], "the note stays in the queue")

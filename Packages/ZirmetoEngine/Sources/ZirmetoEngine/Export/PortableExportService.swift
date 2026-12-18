@@ -83,6 +83,7 @@ public struct PortableExportService: Sendable {
             current.segments = note.transcript
             current.speakers = note.speakers ?? []
             current.language = note.language
+            if note.selectedVersionID == nil { current.writingDown = note.recordingDetails?.writingDown }
             // An imported version is sealed again only over audio that vouches for it; otherwise the newest version
             // made here is the default.
             if current.segments.isEmpty || (!verified && note.showsImportedVersion), let last = versions.popLast() { current = last }
@@ -121,6 +122,8 @@ public struct PortableExportService: Sendable {
         snapshot.transcript = version.segments
         snapshot.speakers = version.speakers
         snapshot.language = version.language
+        snapshot.selectedVersionID = version.id
+        snapshot.setWritingDown(version.writingDown)
         return snapshot
     }
 

@@ -247,6 +247,76 @@ import Testing
 
     // MARK: - Stage 3c: cohere-policy-vectors.json
 
+    @Test func portableTranscriptStyleBindings() throws {
+        let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
+        let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))
+        for key in ["portableCases", "portableFileCases"] {
+            let rows = try root.array(key)
+            #expect(rows.count == (key == "portableCases" ? 5 : 14))
+            for row in rows {
+                let item = try #require(row.object)
+                let expected = try item.object("expected")
+                var x = item["x"]?.object ?? JSONObject()
+                var payloads = item["payloads"]?.object ?? JSONObject()
+                if key == "portableCases" {
+                    // The original vectors describe an unbound Library write-down.
+                    let details = JSONObject([("writingDown", try #require(item["writingDown"]))])
+                    var native = JSONObject([("schema", .int(1)),
+                                             ("meeting", .object(JSONObject([("recordingDetails", .object(details))])))])
+                    native["transcriptStyles"] = item["transcriptStyles"]
+                    x["codemyriad.io"] = .object(native)
+                    for id in expected.keys { payloads[id] = .string(String(repeating: "a", count: 64)) }
+                }
+                let actual = TranscriptStyleIndex.read(x: x, defaultID: item["defaultId"]?.string, payloads: payloads)
+                for (id, value) in expected.pairs {
+                    #expect(actual[Data(id.utf8)]?.rawValue == value.string, "\(item["id"]?.string ?? "") \(id)")
+                }
+            }
+        }
+    }
+
+    @Test func portableTranscriptStyleWrites() throws {
+        let url = try Self.parityRoot().appendingPathComponent("cohere-policy-vectors.json")
+        let root = try JSON.parseObject(String(contentsOf: url, encoding: .utf8))
+        let rows = try root.array("portableWriteCases")
+        #expect(rows.count == 8)
+        for row in rows {
+            let item = try #require(row.object)
+            let before = try item.object("before"), action = try item.object("action"), after = try item.object("after")
+            var x = try before.object("x")
+            let previous = try before.object("payloads")
+            var known = TranscriptStyleIndex.read(x: x, defaultID: try before.string("defaultId"), payloads: previous)
+            let operation = try action.string("op")
+            if operation == "strip" {
+                #expect(!known.isEmpty)
+                #expect(try TranscriptStyleIndex.read(x: after.object("x"), defaultID: after.string("defaultId"),
+                                                      payloads: after.object("payloads")).isEmpty)
+                continue
+            }
+            if operation == "firstRename" {
+                x["codemyriad.io"] = .object(JSONObject([("schema", .int(1)), ("meeting", .object(JSONObject()))]))
+                #expect(try TranscriptStyleIndex.read(x: x, defaultID: after.string("defaultId"),
+                                                      payloads: after.object("payloads")) == known)
+            } else {
+                if operation == "put" {
+                    known[Data(try action.string("id").utf8)] = action["style"]?.string.flatMap(TranscriptStyle.init(rawValue:))
+                }
+                if let nativeWrite = action["nativeWrite"] {
+                    var native = try x.object("codemyriad.io")
+                    var meeting = try native.object("meeting")
+                    meeting["recordingDetails"] = .object(JSONObject([("writingDown", nativeWrite)]))
+                    native["meeting"] = .object(meeting)
+                    x["codemyriad.io"] = .object(native)
+                }
+                // The caller supplies the new descriptors after a successful edit.
+                try TranscriptStyleIndex.write(known, x: &x, defaultID: after.string("defaultId"),
+                                               payloads: after.object("payloads"))
+            }
+            let expected = try after.object("x")
+            #expect(x == expected, "\(item["id"]?.string ?? "")")
+        }
+    }
+
     @Test func cohereExtendedPolicyVectorsPass() throws {
         let root = try Self.loadJSON("cohere-policy-vectors.json")
         #expect(root["schema"] as? String == "cassini.transcription-parity.cohere.v1")

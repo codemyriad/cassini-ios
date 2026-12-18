@@ -10,6 +10,8 @@ struct RootView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(Router.self) private var router
     @Environment(ErrorPresenter.self) private var errors
+    @Environment(SettingsStore.self) private var settings
+    @Environment(SettingsAdapter.self) private var ports
     @Environment(\.horizontalSizeClass) private var sizeClass
     @SceneStorage("navigation.path") private var savedPath: Data?
     /// The split view's columns below iOS 26 (see `body`).
@@ -47,6 +49,15 @@ struct RootView: View {
         #endif
         .fullScreenCover(item: $router.fullScreen) { _ in RecordingView() }
         .trashStopConfirmation()
+        .alert(CohereNanoCopy.transcriptStyle, isPresented: Binding(
+            get: { settings.transcriptStyleUpgradePending && ports.selectedSpeechRecognizer == .cohereNano
+                && errors.current == nil && router.fullScreen == nil },
+            set: { _ in } // Only an explicit choice acknowledges the upgrade.
+        )) {
+            Button(CohereNanoCopy.clean) { settings.chooseTranscriptStyle(.clean) }
+                .keyboardShortcut(.defaultAction)
+            Button(CohereNanoCopy.verbatim) { settings.chooseTranscriptStyle(.verbatim) }
+        } message: { Text(verbatim: CohereNanoCopy.styleUpgrade + "\n\n" + CohereNanoCopy.styleHelp) }
         .alert(RootCopy.errorTitle, isPresented: Binding(get: { errors.current != nil }, set: { if !$0, let id = errors.current?.id { errors.dismiss(id) } }),
                presenting: errors.current) { error in
             Button(RootCopy.ok, role: .cancel) {}

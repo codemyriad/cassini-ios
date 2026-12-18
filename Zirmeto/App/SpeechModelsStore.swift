@@ -52,6 +52,13 @@ import ZirmetoWhistle
     private(set) var promotionVisible = false
     private var afterWhistleVisible = false
     private(set) var preference: SpeechModelPreference
+    private let hadCohereProfile: Bool
+
+    /// Consult installation facts once during migration. A previous Cohere user
+    /// might currently prefer a different recognizer.
+    var hadCohereBeforeUpgrade: Bool {
+        hadCohereProfile || preference == .cohereNano || cohereInstalled()
+    }
 
     init(root: URL, defaults: UserDefaults, storage: any StorageProbe, whistle: WhistleCapability,
          parakeetLinked: Bool, platform: PlatformFacts, physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
@@ -81,7 +88,8 @@ import ZirmetoWhistle
             preference = .whistle // Preserve the earlier beta's explicit opt-in, not its off-by-default state.
         }
         suggestion = defaults.data(forKey: Key.suggestion).flatMap { try? JSONDecoder().decode(ParakeetSuggestionState.self, from: $0) } ?? .init()
-        if defaults.object(forKey: Key.legacyCohereFinalProfile) != nil {
+        hadCohereProfile = defaults.object(forKey: Key.legacyCohereFinalProfile) != nil
+        if hadCohereProfile {
             defaults.removeObject(forKey: Key.legacyCohereFinalProfile)
         }
         let initial = preference

@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The note rows of a recording. `NoteStore` is one; the app passes its `LibraryStore`, so the screens show each change
@@ -58,7 +59,7 @@ public protocol CaptureRepairing: Sendable {
 /// Must operate strictly read-only on disk off the main actor, never disturbing capture.
 public protocol RecordingPrecomputing: Sendable {
     /// Starts following committed `.caf` frames for `noteID` at `captureURL` when mode and resources allow.
-    func start(noteID: UUID, captureURL: URL)
+    func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle)
     /// Stops and drains the follower for `noteID`, releasing `NativeBudget` before returning.
     func stop(noteID: UUID) async
     /// Cancel this generation synchronously before a rapid resume can start another one. Capture never waits.
@@ -74,6 +75,9 @@ public protocol RecordingPrecomputing: Sendable {
 }
 
 public extension RecordingPrecomputing {
+    func start(noteID: UUID, captureURL: URL) {
+        start(noteID: noteID, captureURL: captureURL, transcriptStyle: .clean)
+    }
     func suspend() { Task { await preempt() } }
     func wake() {}
     func discardPrecomputedSpans(for noteID: UUID) {}

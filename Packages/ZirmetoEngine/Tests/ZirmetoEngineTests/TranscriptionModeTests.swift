@@ -1,3 +1,4 @@
+import ZirmetoCore
 import Foundation
 import Synchronization
 import Testing
@@ -8,6 +9,7 @@ import ZirmetoNotebook
     final class SpyPrecomputer: RecordingPrecomputing, @unchecked Sendable {
         struct State: Sendable {
             var started: [(UUID, URL)] = []
+            var styles: [TranscriptStyle] = []
             var stopped: [UUID] = []
             var preempts = 0
             var discarded: [UUID] = []
@@ -15,8 +17,8 @@ import ZirmetoNotebook
         }
         let state = Mutex(State())
 
-        func start(noteID: UUID, captureURL: URL) {
-            state.withLock { $0.started.append((noteID, captureURL)) }
+        func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) {
+            state.withLock { $0.started.append((noteID, captureURL)); $0.styles.append(transcriptStyle) }
         }
         func stop(noteID: UUID) async {
             state.withLock { $0.stopped.append(noteID) }
@@ -120,6 +122,7 @@ import ZirmetoNotebook
         let h = try RecordingHarness()
         defer { h.tearDown() }
         h.settings.transcriptionMode = .transcribeWhileRecording
+        h.settings.chooseTranscriptStyle(.verbatim)
         let controller = RecordingController(parts: .init(
             ready: {}, notes: h.notes, capture: h.capture, storage: h.storage, audio: h.audio,
             settings: h.settings, handoff: h.handoff, clock: h.clock, defaultTitle: { _ in "Voice note" },
@@ -133,6 +136,7 @@ import ZirmetoNotebook
 
         // Pause yields immediately; resume restarts follower.
         controller.pause()
+        h.settings.chooseTranscriptStyle(.clean)
         #expect(spy.state.withLock { $0.preempts } == 1)
         controller.resume()
         controller.handle(.routeLost)
@@ -158,6 +162,8 @@ import ZirmetoNotebook
         #expect(spy.state.withLock { $0.discarded }.isEmpty)
         #expect(h.handoff.handedOff == [id])
         let note = try #require(await h.note(id))
+        #expect(note.captureTranscriptStyle == .verbatim)
+        #expect(spy.state.withLock { $0.styles } == Array(repeating: .verbatim, count: 5))
         #expect(note.audioFilename == "capture.caf", "capture.caf must stay intact for prefix-verified resume")
     }
 
@@ -247,7 +253,7 @@ import ZirmetoNotebook
                 (enteredStream, enteredContinuation) = AsyncStream.makeStream(of: Void.self)
             }
 
-            func start(noteID: UUID, captureURL: URL) {}
+            func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) {}
 
             func stop(noteID: UUID) async {
                 enteredContinuation.yield()

@@ -14,7 +14,8 @@ extension TranscriptionCoordinator {
         // note must not cancel the live follower.
         if let current = active, current.noteID == noteID {
             current.stop.stop(.pause(.user))
-            return TrashedJob(state: .paused, kind: current.job.kind, recognizer: current.job.recognizer)
+            return TrashedJob(state: .paused, kind: current.job.kind, recognizer: current.job.recognizer,
+                              transcriptStyle: current.job.transcriptStyle)
         }
         guard let job = state.jobs[noteID] else { return nil }
         if job.state == .queued {
@@ -28,7 +29,7 @@ extension TranscriptionCoordinator {
                 }
             }
         }
-        return TrashedJob(state: job.state, kind: job.kind, recognizer: job.recognizer)
+        return TrashedJob(state: job.state, kind: job.kind, recognizer: job.recognizer, transcriptStyle: job.transcriptStyle)
     }
 
     /// Undo and Restore: a job that was queued when the note was trashed is queued again at the back, in the language
@@ -48,7 +49,8 @@ extension TranscriptionCoordinator {
             else { recognizer = await parts.checkpoints.recognizer(of: noteID) }
             let job = await write {
                 try await $0.requeueAtBack(noteID, kind: trashedJob.kind, language: language,
-                                           checkpoint: checkpoint, now: parts.clock.now, recognizer: recognizer)
+                                           checkpoint: checkpoint, now: parts.clock.now, recognizer: recognizer,
+                                           transcriptStyle: trashedJob.transcriptStyle)
             }
             await mirror(noteID)
             await refresh()

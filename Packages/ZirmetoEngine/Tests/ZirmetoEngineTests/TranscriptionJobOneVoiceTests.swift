@@ -74,6 +74,42 @@ extension TranscriptionJobTests {
             #expect(Set(note.transcript.compactMap(\.speakerID)) == ["a", "b"])
         }
 
+        private func styledNote(_ h: Harness) async throws -> Note {
+            try #require(try await h.notes.mutate(h.noteID) { note in
+                note.transcript = [TranscriptSegment(text: "Earlier words", start: 0, end: 70)]
+                note.setWritingDown(.init(recognitionProfile: "cohere-vad-final-v1", transcriptStyle: .verbatim))
+                note.saveCurrentVersion(.transcription)
+            })
+        }
+
+        @Test func aFailedProvenanceWriteDoesNotReplaceWordsOrStyle() async throws {
+            let h = try await Harness(settings: Self.off)
+            let previous = try await styledNote(h)
+            try FileManager.default.createDirectory(at: h.provenanceFiles.url(for: h.noteID), withIntermediateDirectories: true)
+            #expect(await h.run(kind: .transcribeAgain).outcome == .failed(.save))
+            #expect(await h.note() == previous)
+        }
+
+        @Test func cancellationAtTheLastSaveBoundaryPreservesWordsAndStyle() async throws {
+            let h = try await Harness(settings: Self.off)
+            let previous = try await styledNote(h)
+            let stop = StopSignal()
+            let result = await h.run(kind: .transcribeAgain, stop: stop, observe: {
+                if case .namingClosed = $0 { stop.stop(.cancel) }
+            })
+            #expect(result.outcome == .cancelled)
+            #expect(await h.note() == previous)
+        }
+
+        @Test func aDifferentEngineClearsOnlyTheNewVersionsStyle() async throws {
+            let h = try await Harness(settings: Self.off)
+            _ = try await styledNote(h)
+            #expect(await h.run(kind: .transcribeAgain).outcome == .done)
+            let note = try #require(await h.note())
+            #expect(note.recordingDetails?.writingDown == nil)
+            #expect(note.versions?.map { $0.writingDown?.transcriptStyle } == [.verbatim, nil])
+        }
+
         /// A transcribe-again run without speakers leaves its words in one voice, its own version.
         @Test func transcribeAgainWithoutSpeakersIsANewOneVoiceVersion() async throws {
             let off = try await Harness(settings: Self.off)

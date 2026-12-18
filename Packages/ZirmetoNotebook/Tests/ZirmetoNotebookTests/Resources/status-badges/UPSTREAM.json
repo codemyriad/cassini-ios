@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/codemyriad/cassini-ux",
-  "commit": "aa6a1aa4d63e3b8b57ec3a4fe08fdee4a312c5e7",
+  "commit": "e4808a183ad8fa726d0002183a73678c8fe73a67",
   "brandCommit": "ccae1d24579680fada07497f77f8017c1a8d01f0",
   "sha256": {
     "contract/LIBRARY-RULES.md": "1525db1ac89d2bf4cbe6ca8c1d2bf8d912bed4011b827ab2bda832c4a18465ea",
     "contract/STATUS-BADGES.md": "983ddff821902b8741d85e8f9fa3edfe870247d18ce19bb9b71b073436736de2",
-    "strings/GLOSSARY.md": "a265d561113ba09af528cafa679871708311667d1a6a74fa2609a79cf83a38d3",
-    "strings/strings.json": "0e29554ac503e4afaab7de9e14c4dde2ad403f1315e7b1e0e298b542114c91fe",
+    "strings/GLOSSARY.md": "df516f38c1acdafcaa46bb8e9b7057202cffdbcfd4e1ae620cd49952e0083005",
+    "strings/strings.json": "0ee19a19afb9cb2f68d379e12f1d8d73866faae3fc6a2e1ce03d0c78e2e6a4e6",
     "vectors/format/README.md": "15b0aff879c174c167c0233b08f9d15a2d0fb3bd9f1943d3104db7b38fab5134",
     "vectors/format/format-vectors.json": "e418d48c7e551a90756699f42e939c7dd918f444deb302e4410af312afc32279",
     "vectors/library-vectors/README.md": "3b403f382f5ba8afd96d9ec2d2acf7fe104850650a5b129bb8907ec823f77c1e",

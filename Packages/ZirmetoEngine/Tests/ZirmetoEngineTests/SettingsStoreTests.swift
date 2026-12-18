@@ -12,6 +12,37 @@ import ZirmetoNotebook
     private func store() -> SettingsStore { SettingsStore(defaults: defaults(), clock: clock, defaultLanguage: "en-US") }
     private func cleanUp() { defaults().removePersistentDomain(forName: suite) }
 
+    @Test func cleanForFreshInstallsEvenAfterDownloadingTheModel() {
+        defer { cleanUp() }
+        let settings = store()
+        settings.prepareTranscriptStyleUpgrade(hadCohere: false)
+        #expect(settings.newJobTranscriptStyle == .clean)
+        let next = store()
+        next.prepareTranscriptStyleUpgrade(hadCohere: true)
+        #expect(!next.transcriptStyleUpgradePending)
+        #expect(next.newJobTranscriptStyle == .clean)
+    }
+
+    @Test func upgradeSurvivesInterruptionsAndHonoursEitherExplicitChoice() {
+        defer { cleanUp() }
+        let previous = store()
+        previous.prepareTranscriptStyleUpgrade(hadCohere: true)
+        #expect(previous.transcriptStyleUpgradePending)
+        #expect(previous.newJobTranscriptStyle == .verbatim)
+        let relaunched = store()
+        relaunched.prepareTranscriptStyleUpgrade(hadCohere: false)
+        #expect(relaunched.transcriptStyleUpgradePending)
+        relaunched.chooseTranscriptStyle(.verbatim)
+        let changed = store()
+        #expect(!changed.transcriptStyleUpgradePending)
+        #expect(changed.newJobTranscriptStyle == .verbatim)
+        changed.chooseTranscriptStyle(.clean)
+        let next = store()
+        next.prepareTranscriptStyleUpgrade(hadCohere: true)
+        #expect(!next.transcriptStyleUpgradePending)
+        #expect(next.newJobTranscriptStyle == .clean)
+    }
+
     @Test func recognitionDefaultsOnAndPersistsIndependentlyFromAutoNaming() async {
         defer { cleanUp() }
         let settings = store()

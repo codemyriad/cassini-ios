@@ -42,6 +42,7 @@ extension RecordingController {
         let status: NoteStatus = after == .transcribe ? .queued : .audioOnly
         let seal: @Sendable (inout Note) -> Void = { note in
             note.setRecordingTitle(finalTitle, defaultTitle: current.defaultTitle); note.duration = duration; note.audio = .plain; note.status = status
+            if status != .queued { note.captureTranscriptStyle = nil }
             if tooLong { note.failure = .long }
         }
         let sealed = (try? await parts.notes.update(id, seal)) ?? nil
@@ -99,7 +100,9 @@ extension RecordingController {
             let queued = readable ? await parts.handoff.handOff(id) : false
             if !queued {
                 parts.precompute?.discardPrecomputedSpans(for: id)
-                _ = try? await parts.notes.update(id) { if $0.status == .queued { $0.status = .audioOnly } }
+                _ = try? await parts.notes.update(id) {
+                    if $0.status == .queued { $0.status = .audioOnly; $0.captureTranscriptStyle = nil }
+                }
             }
         }
     }

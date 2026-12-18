@@ -205,7 +205,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                                                         clipsURL: checkpoints.clipsURL(for: job.noteID))
                     }
                     let expected = CheckpointState.Expected(source: note.audioFilename, signature: fileSignature,
-                                                            model: model, prefix: prefix)
+                                                            model: model, prefix: prefix,
+                                                            transcriptStyle: recognizer == .cohereNano ? job.effectiveTranscriptStyle : nil)
                     try loaded.validate(expected)
                     if loaded.whistle != nil, recognizer != .whistle {
                         throw CheckpointState.Mismatch.model
@@ -216,10 +217,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                 // post-Stop decode and must never fail the user's job with CHECKPOINT_MISMATCH.
                 let isPrecompute = checkpoint?.isPrecompute == true
                     || (error as? CheckpointLoadError)?.isPrecompute == true
-                if isPrecompute {
+                if isPrecompute || (error as? CheckpointState.Mismatch) == .style {
                     // Whistle or Parakeet can have written a cursor earlier in
                     // this recording. Cohere checks every span against the final PCM.
-                    if recognizer == .cohereNano {
+                    if isPrecompute && recognizer == .cohereNano {
                         try? checkpoints.discardPrecomputeCursor(job.noteID)
                     } else {
                         try? checkpoints.discard(job.noteID)
@@ -250,6 +251,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         var context = Context(noteID: job.noteID, url: url, source: note.audioFilename, language: language,
                               recognizer: recognizer, knownMs: knownMs, settings: settings, stop: stop, events: events)
         context.transcriber = transcriber
+        context.transcriptStyle = job.effectiveTranscriptStyle
         context.signature = CheckpointState.signature(of: url)
         if transcribes {
             context.wordsLanguage = TranscriptLanguage.ofRun(reported: await transcriber.runLanguage(requested: language))
@@ -319,9 +321,11 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             }
             if streamed != nil { streamed?.names = drafts?.close(job.noteID) }
             events(.namingClosed(matching: plan.runs && plan.printsReady))
+            if let request = stop.request { return Self.outcome(of: request) }
             let prefix = streamed?.prefix ?? checkpoint?.speakers?.prefix ?? WindowSpeakers.freshPrefix()
             guard let words, await saveTranscript(words, resumed: checkpoint?.wordsComplete == true, prefix: prefix,
                                                   normalizeQuotes: !plan.runs, context) else {
+                if let request = stop.request { return Self.outcome(of: request) }
                 return .failed(.save)
             }
             context.totalMs = words.totalMs
@@ -400,7 +404,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let decode = WordsDecode(
             base: checkpoint ?? CheckpointState(source: context.source, signature: context.signature,
                                                 model: context.recognizer.checkpointModel(language: context.language),
-                                                segments: [], doneMs: 0, totalMs: context.knownMs, elapsedMs: 0),
+                                                segments: [], doneMs: 0, totalMs: context.knownMs, elapsedMs: 0,
+                                                transcriptStyle: context.recognizer == .cohereNano ? context.transcriptStyle : nil),
             noteID: context.noteID, resumeDoneMs: resumeDoneMs, finalizedSignature: context.signature,
             recognizer: context.recognizer, language: context.wordsLanguage, limits: limits,
             checkpoints: checkpoints, stop: context.stop, events: context.events, uptimeMs: uptimeMs)
@@ -411,7 +416,8 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                                            startOffset: parakeet ? 0 : TimeInterval(startMs) / 1000, resume: resume,
                                            allowDownload: context.settings.allowSpeechDownload,
                                            speakers: parakeet ? speakers : nil,
-                                           whistleResume: context.recognizer == .whistle ? checkpoint?.whistle : nil)
+                                           whistleResume: context.recognizer == .whistle ? checkpoint?.whistle : nil,
+                                           transcriptStyle: context.transcriptStyle)
         let transcriber = context.transcriber ?? transcriber
         let task = Task { try await transcriber.transcribe(request) { decode.handle($0) } }
         decode.attach(task)
@@ -439,8 +445,14 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let normalized = CohereFinal.normalizeQuotes(voiced)
         if resumed {
             let alreadySavedRaw = provenance.record(of: voiced, in: context.noteID) != nil
-            let alreadySavedNormalized = provenance.record(of: normalized, in: context.noteID) != nil
-            if alreadySavedRaw || alreadySavedNormalized {
+            let alreadySaved: Bool
+            if let versionID = words.transcriptVersionID {
+                alreadySaved = await notes.note(context.noteID)?.versions?.contains { $0.id == versionID } == true
+            } else {
+                // Old checkpoints predate the version binding.
+                alreadySaved = alreadySavedRaw || provenance.record(of: normalized, in: context.noteID) != nil
+            }
+            if alreadySaved {
                 if normalizeQuotes, alreadySavedRaw, provenance.load(context.noteID)?.describes(voiced) == true {
                     var finalizeContext = context
                     finalizeContext.attributed = words.segments
@@ -481,31 +493,27 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                             model: model, device: device())
         }
         let record = ProvenanceRecord(provenance: run, transcript: segments)
-        let date = clock.now, before = UUID(), after = UUID()
+        let date = clock.now, before = UUID(), after = words.transcriptVersionID ?? UUID()
         let draftTitle = AutomaticTitle.draft(for: segments, language: language)
         do {
-            let saved = try await notes.mutate(context.noteID) { note in
+            try await notes.commitTranscript(context.noteID, record: record, provenance: provenance,
+                                             stop: context.stop) { note in
                 note.applyDraftTitle(draftTitle)
                 note.saveCurrentVersion(.previous, id: before, date: date)
                 note.transcript = segments
                 note.language = language
                 note.speakers = segments.isEmpty ? [] : [voice]
                 note.selectedVersionID = nil
-                note.saveCurrentVersion(.transcription, id: after, date: date)
-                if let profile = words.recognitionProfile {
-                    var details = note.recordingDetails ?? RecordingDetails()
-                    var writingDown = details.writingDown ?? RecordingDetails.WritingDown()
-                    writingDown.recognitionProfile = profile
-                    details.writingDown = writingDown
-                    note.recordingDetails = details
-                } else if note.recordingDetails?.writingDown?.recognitionProfile != nil {
-                    note.recordingDetails?.writingDown?.recognitionProfile = nil
+                if context.recognizer == .cohereNano && (words.recognitionProfile != nil || words.transcriptStyle != nil) {
+                    note.setWritingDown(.init(recognitionProfile: words.recognitionProfile,
+                                              transcriptStyle: words.transcriptStyle))
+                } else {
+                    note.setWritingDown(nil)
                 }
+                note.saveCurrentVersion(.transcription, id: after, date: date)
                 note.failure = nil
                 note.speakerAnalysisFailure = nil
             }
-            guard saved != nil else { return false }
-            try provenance.save(record, for: context.noteID)
             return true
         } catch {
             return false
@@ -878,6 +886,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         var wordsLanguage = TranscriptLanguage.undetermined
         let recognizer: SpeechRecognizer
         var transcriber: (any Transcribing)?
+        var transcriptStyle: TranscriptStyle = .clean
         let knownMs: Int64
         let settings: JobSettings
         let stop: StopSignal

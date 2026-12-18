@@ -99,6 +99,11 @@ records their exact revisions.
   open or missing phrases and assigns speakers and language. The first closed phrase opens the model to check
   whether Metal or CPU actually loaded. A backend change requires fresh recognition. Power, memory and temperature
   limits can pause live work. Saved recordings and model removal take priority over live recognition.
+  In **Settings → Transcription**, Cohere offers **Clean** (the default) and **Verbatim**. Clean tries to skip fillers,
+  false starts and repetitions. Verbatim tries to keep them. Both include punctuation and word timings. The choice
+  applies to the next job, including an explicit retranscription. A recording keeps the style it started with.
+  If you used Cohere before this update, you can keep Verbatim when prompted. Existing transcripts stay unchanged.
+  **Document info** shows the selected version’s style when known, even after switching speech models.
   A Parakeet run that cannot get the memory it needs or
   cannot load its model before it has saved any progress is run again with Whistle, for that note only; one that
   has saved progress or speaker names fails and keeps them. On iOS 26 or later, where neither Whistle nor a verified Parakeet can run, Zirmeto uses Apple's
@@ -499,6 +504,15 @@ Frozen fake reports advance virtual time too, so pace estimates do not depend on
 controls are iOS harness extras; ordinary launches and production timing are unchanged.
 
 ### Native speech runtime
+
+To verify Cohere's Clean and Verbatim flags without downloading a model, run
+`python3 scripts/test-bundle-cohere.py`. The usual Swift tests also replay the shared
+style and retry cases with a deterministic recognizer. For an offline native replay on
+Apple silicon, point `ZIRMETO_COHERE_TEST_ASSETS` at a directory containing the pinned
+`cohere-transcribe-2.0-nano-Q4_K_M.gguf`, the macOS `runtime/libtranscribe.dylib` and
+`shared-ten.f32` (the first 640,000 bytes of the pinned cassini-ux
+`vectors/whistle/pipeline-resampled-16k.f32`). Run `swift test --filter CohereStyleVectorTests`.
+The replay checks the audio digest and word times. Both styles can produce the same text.
 
 Every iOS build links sherpa-onnx from the same fork and commit as Android, codemyriad/sherpa-onnx `0c2ee3f` (D16 §1:
 the NeMo frontend, Ultra's TDT selection by its plain URL, Nemotron-3 diarization), against ONNX Runtime 1.27.1, with

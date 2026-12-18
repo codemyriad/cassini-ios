@@ -1,0 +1,105 @@
+import Foundation
+
+/// The style requested from a decoder that supports both modes. A missing
+/// value on saved words means unknown, even when the engine was Cohere.
+public enum TranscriptStyle: String, Codable, Hashable, CaseIterable, Sendable {
+    case clean
+    case verbatim
+}
+
+/// D127. Resolve the old default and body bindings *before* changing a
+/// descriptor. Keys compare as UTF-8 bytes, like the rest of the format.
+package enum TranscriptStyleIndex {
+    private static let library = "codemyriad.io"
+    private static let shared = "gocassini.com"
+    private static let bindings = "transcriptStylePayloads"
+    private static let styles = "transcriptStyles"
+
+    private static func native(_ x: JSONObject) -> JSONObject? {
+        guard let domain = x[library]?.object, case .number("1")? = domain["schema"] else { return nil }
+        return domain
+    }
+
+    private static func valid(_ digest: String?) -> Bool {
+        guard let digest, digest.utf8.count == 64 else { return false }
+        return digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func payloads(_ manifest: JSONObject) -> JSONObject {
+        var result = JSONObject()
+        for variant in manifest["transcripts"]?.array ?? [] {
+            guard let item = variant.object, let id = item["id"]?.string else { continue }
+            result[id] = item["payloadRef"]?.object?["sha256"] ?? .null
+        }
+        return result
+    }
+
+    package static func read(x: JSONObject, defaultID: String?, payloads: JSONObject) -> [Data: TranscriptStyle] {
+        let local = native(x)
+        let details = local?["meeting"]?.object?["recordingDetails"]?.object
+        let portable = x[shared]?.object
+        let useShared = details?["writingDown"] == nil && portable?[bindings] != nil
+        guard let domain = useShared ? portable : local else { return [:] }
+        let writing = (useShared ? domain["recordingDetails"]?.object : details)?["writingDown"]?.object
+        let bound = useShared || domain.has(bindings) || writing?["transcriptId"] != nil
+        var result = [Data: TranscriptStyle]()
+        for (id, value) in payloads.pairs {
+            guard valid(value.string) else { continue }
+            let current = sameBytes(id, defaultID)
+            if bound {
+                guard sameBytes(domain[bindings]?.object?[id]?.string, value.string),
+                      !current || sameBytes(writing?["transcriptId"]?.string, id) else { continue }
+            }
+            let raw = current ? writing?["transcriptStyle"] : domain[styles]?.object?[id]
+            result[Data(id.utf8)] = raw?.string.flatMap(TranscriptStyle.init(rawValue:))
+        }
+        return result
+    }
+
+    /// An iOS note has no complete Library write-down. Keep using the shared
+    /// extension until a native writer has supplied the actual recording facts.
+    package static func write(_ known: [Data: TranscriptStyle], x: inout JSONObject,
+                              defaultID: String, payloads: JSONObject) {
+        let local = native(x)
+        let useLocal = local?["meeting"]?.object?["recordingDetails"]?.object?["writingDown"] != nil
+        var hashes = JSONObject(), values = JSONObject()
+        for (id, value) in payloads.pairs {
+            guard let style = known[Data(id.utf8)], valid(value.string) else { continue }
+            hashes[id] = value
+            values[id] = .string(style.rawValue)
+        }
+        for key in [library, shared] {
+            let isLocal = key == library
+            if isLocal && local == nil { continue } // preserve unknown schemas opaquely
+            let target = useLocal == isLocal
+            var domain = x[key]?.object ?? JSONObject()
+            domain[styles] = target && !values.pairs.isEmpty && payloads.pairs.count > 1 ? .object(values) : nil
+            domain[bindings] = target && !hashes.pairs.isEmpty ? .object(hashes) : nil
+            var details = (isLocal ? domain["meeting"]?.object : domain)?["recordingDetails"]?.object ?? JSONObject()
+            var writing = details["writingDown"]?.object ?? JSONObject()
+            let current = target ? values[defaultID] : nil
+            if current != nil || writing.has("transcriptStyle") || writing.has("transcriptId") {
+                writing["transcriptId"] = current == nil ? nil : .string(defaultID)
+                writing["transcriptStyle"] = current
+                details["writingDown"] = writing.pairs.isEmpty ? nil : .object(writing)
+                let updated: JSON? = details.pairs.isEmpty ? nil : .object(details)
+                if isLocal {
+                    var meeting = domain["meeting"]?.object ?? JSONObject()
+                    meeting["recordingDetails"] = updated
+                    domain["meeting"] = .object(meeting)
+                } else {
+                    domain["recordingDetails"] = updated
+                }
+            }
+            if !domain.pairs.isEmpty { x[key] = .object(domain) }
+            else if x[key]?.object != nil { x[key] = nil }
+        }
+    }
+}
+
+extension ZirmetoDocument {
+    package var transcriptStyles: [Data: TranscriptStyle] {
+        guard let manifest, let x = manifest["x"]?.object else { return [:] }
+        return TranscriptStyleIndex.read(x: x, defaultID: defaultId, payloads: TranscriptStyleIndex.payloads(manifest))
+    }
+}

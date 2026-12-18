@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// What a note's `work/` directory holds for its job.
@@ -23,6 +24,7 @@ public protocol JobCheckpoints: Sendable {
     /// progress or for a recognizer that is given none.
     func language(of noteID: UUID) async -> String?
     func recognizer(of noteID: UUID) async -> String?
+    func transcriptStyle(of noteID: UUID) async -> TranscriptStyle?
     /// Whether the note's `work/` holds something a person would lose with it: saved progress, readable or not, or
     /// draft speaker names, merges or matches. Another recognizer takes a job over only without it (`fallBack`).
     func holdsDraft(_ noteID: UUID) async -> Bool
@@ -31,6 +33,7 @@ public protocol JobCheckpoints: Sendable {
 extension JobCheckpoints {
     public func language(of noteID: UUID) async -> String? { nil }
     public func recognizer(of noteID: UUID) async -> String? { nil }
+    public func transcriptStyle(of noteID: UUID) async -> TranscriptStyle? { nil }
     public func holdsDraft(_ noteID: UUID) async -> Bool { await status(of: noteID) != .missing }
 }
 

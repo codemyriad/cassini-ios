@@ -140,6 +140,7 @@ int zirmeto_cohere_run(zirmeto_cohere_context * ctx,
                        const float * pcm,
                        int n_samples,
                        const char * language,
+                       bool clean,
                        zirmeto_cohere_result * out_result) {
     if (!ctx || !out_result || (n_samples > 0 && !pcm)) {
         return TRANSCRIBE_ERR_INVALID_ARG;
@@ -152,7 +153,7 @@ int zirmeto_cohere_run(zirmeto_cohere_context * ctx,
     ctx->run_params_init(&rp);
     rp.timestamps = TRANSCRIBE_TIMESTAMPS_WORD;
     rp.language = (language && language[0] != '\0') ? language : NULL;
-    rp.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM;
+    rp.transcript_style = clean ? TRANSCRIBE_TRANSCRIPT_STYLE_CLEAN : TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM;
 
     transcribe_status st = ctx->run(ctx->session, pcm, n_samples, &rp);
     out_result->status = (int)st;

@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 import ZirmetoNotebook
 
 /// The durable transcription queue: at most one job per note, first in first out by `seq`, at most one running.
@@ -60,10 +61,15 @@ public actor JobStore {
     /// With `waitingForConsent` the job is written as `needsConsent` in the same write ("Ready to transcribe").
     @discardableResult
     public func enqueue(_ noteID: UUID, kind: JobKind, language: String?, now: Date,
-                        waitingForConsent: Bool = false, recognizer: String? = nil, replacingFailedRecognizer: Bool = false) throws -> Job {
+                        waitingForConsent: Bool = false, recognizer: String? = nil, replacingFailedRecognizer: Bool = false,
+                        transcriptStyle: TranscriptStyle = .clean) throws -> Job {
         if let existing = jobs[noteID], existing.state == .queued || existing.state == .running { return existing }
         var job = jobs[noteID]?.requeued(seq: nextSeq, kind: kind, language: language, now: now)
-            ?? Job(noteID: noteID, seq: nextSeq, kind: kind, language: language ?? "", enqueuedAt: now, recognizer: recognizer)
+            ?? Job(noteID: noteID, seq: nextSeq, kind: kind, language: language ?? "", enqueuedAt: now,
+                   recognizer: recognizer, transcriptStyle: transcriptStyle)
+        if kind == .transcribeAgain, jobs[noteID]?.state == .failed {
+            job.transcriptStyle = transcriptStyle
+        }
         if replacingFailedRecognizer, jobs[noteID]?.state == .failed {
             job.recognizer = recognizer; job.doneMs = 0; job.totalMs = nil; job.words = 0
         }
@@ -76,14 +82,15 @@ public actor JobStore {
     /// job takes the numbers of `checkpoint`, which stayed in `work/` meanwhile. A running job is left alone.
     @discardableResult
     public func requeueAtBack(_ noteID: UUID, kind: JobKind, language: String, checkpoint: CheckpointStatus,
-                              now: Date, recognizer: String? = nil) throws -> Job? {
+                              now: Date, recognizer: String? = nil, transcriptStyle: TranscriptStyle? = nil) throws -> Job? {
         if let existing = jobs[noteID] {
             guard existing.state != .running else { return existing }
             let job = existing.requeued(seq: nextSeq, kind: kind, language: nil, now: now)
             try write([job])
             return job
         }
-        let job = Job(noteID: noteID, seq: nextSeq, kind: kind, language: language, enqueuedAt: now, recognizer: recognizer)
+        let job = Job(noteID: noteID, seq: nextSeq, kind: kind, language: language, enqueuedAt: now,
+                      recognizer: recognizer, transcriptStyle: transcriptStyle)
             .withNumbers(of: checkpoint)
         try write([job])
         return job

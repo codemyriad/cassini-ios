@@ -17,10 +17,11 @@ extension ZirmetoDocument {
                               carrying source: ZirmetoDocument? = nil, recordedAt: Date? = nil,
                               userStartedAt: String? = nil,
                               moments: [JSONObject]? = nil,
-                              speakerLabelsByID: [Data: String] = [:], speakerHintsByID: [Data: JSONObject] = [:]) throws -> [UInt8] {
+                              speakerLabelsByID: [Data: String] = [:], speakerHintsByID: [Data: JSONObject] = [:],
+                              transcriptStyle: TranscriptStyle? = nil) throws -> [UInt8] {
         let (comments, digest) = try seal(OggOpus.scan(ArraySource(audioBytes)), transcript, title, processing,
                                           existing, speakerLabels, source, recordedAt, userStartedAt, moments, speakerHints,
-                                          speakerLabelsByID, speakerHintsByID)
+                                          speakerLabelsByID, speakerHintsByID, transcriptStyle)
         let out = ArraySink()
         try check(try OggOpus.rewrite(ArraySource(audioBytes), tags: comments.packet, to: out).digest() == digest, "Audio changed while sealing")
         try verify(read(out.bytes), transcript)
@@ -35,10 +36,10 @@ extension ZirmetoDocument {
                               userStartedAt: String? = nil,
                               moments: [JSONObject]? = nil,
                               speakerLabelsByID: [Data: String] = [:], speakerHintsByID: [Data: JSONObject] = [:],
-                              target: URL) throws -> ZirmetoDocument {
+                              transcriptStyle: TranscriptStyle? = nil, target: URL) throws -> ZirmetoDocument {
         let (comments, digest) = try seal(OggOpus.scan(audio), transcript, title, processing,
                                           existing, speakerLabels, source, recordedAt, userStartedAt, moments, speakerHints,
-                                          speakerLabelsByID, speakerHintsByID)
+                                          speakerLabelsByID, speakerHintsByID, transcriptStyle)
         do {
             try writeWithTags(audio, comments, digest, target)
             let sealed = read(target)
@@ -239,7 +240,8 @@ extension ZirmetoDocument {
                      _ moments: [JSONObject]? = nil,
                      _ speakerHints: [String: JSONObject] = [:],
                      _ speakerLabelsByID: [Data: String] = [:],
-                     _ speakerHintsByID: [Data: JSONObject] = [:]) throws -> (comments: Comments, digest: String) {
+                     _ speakerHintsByID: [Data: JSONObject] = [:],
+                     _ transcriptStyle: TranscriptStyle? = nil) throws -> (comments: Comments, digest: String) {
         let digest = try stream.digest()
         try check(existing == nil || existing!.state == .ok, "Never rebind stale transcripts to different audio")
         try check(existing == nil || source == nil, "A seal beside a document keeps its manifest; it carries nothing else")
@@ -369,6 +371,13 @@ extension ZirmetoDocument {
                     manifest["x"] = x.pairs.isEmpty ? nil : .object(x)
                 }
             }
+        }
+        var knownStyles = existing?.transcriptStyles ?? [:]
+        knownStyles[Data(id.utf8)] = transcriptStyle
+        if manifest["x"]?.object != nil || !knownStyles.isEmpty {
+            var x = manifest["x"]?.object ?? JSONObject()
+            TranscriptStyleIndex.write(knownStyles, x: &x, defaultID: id, payloads: TranscriptStyleIndex.payloads(manifest))
+            manifest["x"] = x.pairs.isEmpty ? nil : .object(x)
         }
         var comments: Comments
         if let existing {

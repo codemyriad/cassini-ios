@@ -36,6 +36,7 @@ public struct ExportSheetState: Equatable, Sendable {
         snapshot.transcript = []
         snapshot.versions = []
         snapshot.selectedVersionID = nil
+        snapshot.setWritingDown(nil)
         return snapshot
     }
 

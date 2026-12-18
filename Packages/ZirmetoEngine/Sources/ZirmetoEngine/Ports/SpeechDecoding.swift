@@ -154,6 +154,7 @@ public struct CohereFiles: Hashable, Sendable {
 /// Configuration for `transcribe.cpp` 0.6.0 (`COHERE-TRANSCRIBE-2.0-NANO-Q4-POC.md` §2).
 public struct CohereConfig: Hashable, Sendable {
     public var model: String
+    public var transcriptStyle: TranscriptStyle
     /// `min(4, physical_cores)` to avoid `ggml` spin-wait barrier regression.
     public var numThreads: Int32
     /// Optional 2-letter ISO code from `CohereWords.supportedLanguages`, or `nil` for auto-detect.
@@ -162,8 +163,9 @@ public struct CohereConfig: Hashable, Sendable {
     public var preferMetal: Bool
 
     public init(_ files: CohereFiles, physicalCores: Int = ProcessInfo.processInfo.processorCount,
-                language: String? = nil, preferMetal: Bool = true) {
+                language: String? = nil, preferMetal: Bool = true, transcriptStyle: TranscriptStyle = .clean) {
         self.model = files.model.path
+        self.transcriptStyle = transcriptStyle
         self.numThreads = Self.recommendedThreads(physicalCores: physicalCores)
         self.language = CohereWords.normalizedLanguage(language)
         self.preferMetal = preferMetal

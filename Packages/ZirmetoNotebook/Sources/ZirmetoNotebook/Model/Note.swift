@@ -1,11 +1,20 @@
 import Foundation
+import ZirmetoCore
 
 /// Recording and write-down metadata persisted alongside a note (`recordingDetails.writingDown.recognitionProfile`).
 public struct RecordingDetails: Codable, Hashable, Sendable {
     public struct WritingDown: Codable, Hashable, Sendable {
         public var recognitionProfile: String?
-        public init(recognitionProfile: String? = nil) {
+        public var transcriptStyle: TranscriptStyle?
+        public init(recognitionProfile: String? = nil, transcriptStyle: TranscriptStyle? = nil) {
             self.recognitionProfile = recognitionProfile
+            self.transcriptStyle = transcriptStyle
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            recognitionProfile = try c.decodeIfPresent(String.self, forKey: .recognitionProfile)
+            transcriptStyle = try? c.decode(TranscriptStyle.self, forKey: .transcriptStyle)
         }
     }
 
@@ -69,6 +78,17 @@ public struct Note: Identifiable, Hashable, Sendable {
     public var versions: [TranscriptVersion]?
     public var selectedVersionID: UUID?
     public var recordingDetails: RecordingDetails?
+    public mutating func setWritingDown(_ writingDown: RecordingDetails.WritingDown?) {
+        if let writingDown {
+            var details = recordingDetails ?? RecordingDetails()
+            details.writingDown = writingDown
+            recordingDetails = details
+        } else {
+            recordingDetails?.writingDown = nil
+        }
+    }
+    /// Local capture-to-queue handoff only. Never used as provenance for finished words.
+    public var captureTranscriptStyle: TranscriptStyle?
 
     public init(id: UUID = UUID(), title: String, createdAt: Date = Date(), audioFilename: String = "audio.m4a") {
         self.id = id; self.title = title; self.createdAt = createdAt; self.audioFilename = audioFilename
@@ -95,6 +115,7 @@ extension Note: Codable {
         case schemaVersion, id, title, titleSource, titleGeneration, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
         case isFavorite, trashedAt, playbackPosition, language, audio, origin, document, sourceSha256, trashedJob
         case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID, recordingDetails
+        case captureTranscriptStyle
         // Schema 1 only.
         case failureMessage, playbackUnavailable, speakerAnalysisMessage
     }
@@ -129,6 +150,7 @@ extension Note: Codable {
         versions = try c.decodeIfPresent([TranscriptVersion].self, forKey: .versions)
         selectedVersionID = try c.decodeIfPresent(UUID.self, forKey: .selectedVersionID)
         recordingDetails = try c.decodeIfPresent(RecordingDetails.self, forKey: .recordingDetails)
+        captureTranscriptStyle = try? c.decode(TranscriptStyle.self, forKey: .captureTranscriptStyle)
         document = try c.decodeIfPresent(DocumentInfo.self, forKey: .document)
         sourceSha256 = try c.decodeIfPresent(String.self, forKey: .sourceSha256)
         trashedJob = try c.decodeIfPresent(TrashedJob.self, forKey: .trashedJob)
@@ -214,6 +236,7 @@ extension Note: Codable {
         try c.encodeIfPresent(versions, forKey: .versions)
         try c.encodeIfPresent(selectedVersionID, forKey: .selectedVersionID)
         try c.encodeIfPresent(recordingDetails, forKey: .recordingDetails)
+        try c.encodeIfPresent(captureTranscriptStyle, forKey: .captureTranscriptStyle)
     }
 
     /// Schema 1 stored the failure as English text; the messages Zirmeto wrote map to their codes.

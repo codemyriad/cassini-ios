@@ -2854,7 +2854,7 @@ final class HandsetQualificationTests: XCTestCase {
     private final class ControlledPrecomputeBridge: RecordingPrecomputing, @unchecked Sendable {
         let inner: CAFPrefixPrecomputer
         init(inner: CAFPrefixPrecomputer) { self.inner = inner }
-        func start(noteID: UUID, captureURL: URL) {}
+        func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) {}
         func stop(noteID: UUID) async { await inner.stop(noteID: noteID) }
         func preempt() async { await inner.preempt() }
         func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool {
@@ -2863,7 +2863,7 @@ final class HandsetQualificationTests: XCTestCase {
     }
 
     private final class StaticCheckpointPrecompute: RecordingPrecomputing, @unchecked Sendable {
-        func start(noteID: UUID, captureURL: URL) {}
+        func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) {}
         func stop(noteID: UUID) async {}
         func preempt() async {}
         func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool { true }
@@ -2872,7 +2872,7 @@ final class HandsetQualificationTests: XCTestCase {
     private final class SpyPrecompute: RecordingPrecomputing, @unchecked Sendable {
         private let starts = Mutex(0)
         var startCount: Int { starts.withLock { $0 } }
-        func start(noteID: UUID, captureURL: URL) { starts.withLock { $0 += 1 } }
+        func start(noteID: UUID, captureURL: URL, transcriptStyle: TranscriptStyle) { starts.withLock { $0 += 1 } }
         func stop(noteID: UUID) async {}
         func preempt() async {}
         func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool { false }

@@ -99,6 +99,7 @@ public enum CohereFinalPipeline {
     public static func run(
         tracks: [TrackInput],
         modelIdentity: String,
+        transcriptStyle: TranscriptStyle = .clean,
         makeVAD: () throws -> ([Float]) throws -> Float,
         decode: ([Float]) throws -> CohereRecognizedWords,
         rawCache: (any CohereRawCaching)? = nil,
@@ -159,7 +160,7 @@ public enum CohereFinalPipeline {
             let upper = max(lower, min(span.endSample, track.pcmCount))
             guard upper > lower else { return [] }
             let pcm = try track.readSlice(lower..<upper)
-            let key = CohereRawCacheKey(modelIdentity: modelIdentity, pcm: pcm)
+            let key = CohereRawCacheKey(modelIdentity: modelIdentity, transcriptStyle: transcriptStyle, pcm: pcm)
             let raw: CohereRecognizedWords
             if let cached = rawCache?.get(key), CohereRawCache.isValid(cached, key: key) {
                 raw = cached
@@ -377,17 +378,19 @@ public struct CohereTranscriber: Transcribing {
         models.speechReady && models.detectorReady && models.verifier.isChecked(ModelCatalog.cohereNano, in: models.root)
     }
 
-    func recordingSession(url: URL, rate: Int, cancel: CancelFlag) throws -> CohereRecordingSession {
+    func recordingSession(url: URL, rate: Int, cancel: CancelFlag,
+                          transcriptStyle: TranscriptStyle = .clean) throws -> CohereRecordingSession {
         guard recordingAssetsReady, let vad = try models.checked(cancel: cancel) else { throw JobFailure.model }
         try cancel.check()
         return try CohereRecordingSession(
             rate: rate, probability: vadFactory(vad), cache: rawCacheFactory(url),
-            modelIdentity: Self.modelIdentity,
+            modelIdentity: Self.modelIdentity, transcriptStyle: transcriptStyle,
             makeDecoder: {
                 guard recordingAssetsReady else { throw JobFailure.model }
                 let files = CohereFiles(root: models.root)
                 guard files.present() else { throw JobFailure.model }
-                return try runtime.makeDecoder(CohereConfig(files, physicalCores: physicalCores(), language: nil, preferMetal: preferMetal))
+                return try runtime.makeDecoder(CohereConfig(files, physicalCores: physicalCores(), language: nil,
+                                                            preferMetal: preferMetal, transcriptStyle: transcriptStyle))
             }
         )
     }
@@ -493,7 +496,8 @@ extension CohereTranscriber {
                 guard CohereMemory.allows(availableBytes: availableMemory(), loaded: false) else {
                     throw JobFailure.memory
                 }
-                let config = CohereConfig(files, physicalCores: physicalCores, language: nil, preferMetal: preferMetal)
+                let config = CohereConfig(files, physicalCores: physicalCores, language: nil,
+                                          preferMetal: preferMetal, transcriptStyle: request.transcriptStyle)
                 do {
                     let loaded = try runtime.makeDecoder(config)
                     identity = CohereTranscriber.cacheIdentity(decoder: loaded)
@@ -531,7 +535,7 @@ extension CohereTranscriber {
             )
             let output = try CohereFinalPipeline.run(
                 tracks: [track],
-                modelIdentity: identity,
+                modelIdentity: identity, transcriptStyle: request.transcriptStyle,
                 makeVAD: makeVAD,
                 decode: decodeSlice,
                 rawCache: rawCache,
@@ -551,7 +555,8 @@ extension CohereTranscriber {
                 inferenceMs: decodeMs(),
                 speakers: nil,
                 reportedLanguage: output.language,
-                recognitionProfile: output.profile.rawValue
+                recognitionProfile: output.profile.rawValue,
+                transcriptStyle: request.transcriptStyle
             )
         }
 

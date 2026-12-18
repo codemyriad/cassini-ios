@@ -17,4 +17,6 @@ for key, entry in catalog.items():
         assert entry['localizations'][language]['stringUnit']['value'] == expected, (key, language)
 assert {'models.cohereNano.name', 'models.cohereNano.description.short',
         'models.cohereNano.tradeoffNote', 'models.cohereNano.nowDefault'} <= catalog.keys()
+assert {'settings.transcriptStyle' + suffix for suffix in
+        ('', '.clean', '.verbatim', '.help', '.upgrade')} <= catalog.keys()
 print('Cohere Nano: verbatim six-language catalog verified')

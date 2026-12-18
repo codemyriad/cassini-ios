@@ -24,10 +24,13 @@ public enum SettingsKeys {
     public static let voicesGeneration = "voices.generation"
     /// Non-UI `TranscriptionMode` policy (`recordOnly`, `afterStop`, `transcribeWhileRecording`).
     public static let transcriptionMode = "transcriptionMode"
+    public static let transcriptStyle = "speech.transcriptStyle"
+    public static let transcriptStyleUpgrade = "speech.transcriptStyleUpgrade"
 
     public static let all: [String] = [
         speechLanguage, autoTranscribe, identifySpeakers, recogniseSavedVoices, automaticallyNameVoices,
         modelsConsentAt, modelsDeclinedAt, speakerModelsConsentAt, queueHold, recoveredAck,
         notificationsAsked, finalizationMs, trashLastPurgeAt, voicesGeneration, transcriptionMode,
+        transcriptStyle, transcriptStyleUpgrade,
     ]
 }

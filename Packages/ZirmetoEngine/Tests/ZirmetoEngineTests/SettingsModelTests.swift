@@ -57,6 +57,14 @@ import ZirmetoNotebook
         return model
     }
 
+    @Test func styleControlFollowsTheActiveSpeechModel() async {
+        let model = await model()
+        for recognizer in [SpeechRecognizer.appleSpeech, .whistle, .parakeet, .cohereNano, .whistle, .cohereNano] {
+            ports.recognizer = recognizer
+            #expect(model.showsTranscriptStyle == (recognizer == .cohereNano))
+        }
+    }
+
     // ports: SettingsViewModelTest#showsTheModelRowsTheCountsTheVersionAndTheNotificationsBanner
     @Test func showsTheModelRowsTheCountsTheVersionAndTheNotificationsBanner() async {
         ports.modelStatuses = [.speech: .ready, .speakers: .downloading(0.46), .voices: .notDownloaded]

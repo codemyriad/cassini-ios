@@ -48,6 +48,9 @@ extension TranscriptionCoordinator {
             for id in work { recognizers[id] = await parts.checkpoints.recognizer(of: id) }
             rebuilt = Reconcile.rebuilt(work: work, checkpoints: checkpoints, trashed: trashed,
                                         existing: Set(notes.map(\.id)), activeNoteID: activeNoteID, now: parts.clock.now, recognizers: recognizers)
+            for index in rebuilt.indices {
+                rebuilt[index].transcriptStyle = await parts.checkpoints.transcriptStyle(of: rebuilt[index].noteID)
+            }
         }
         do { try await parts.jobs.replace(plan.jobs, adding: rebuilt, removing: plan.removeJobs) } catch {
             // The repair goes on in memory, so no job stays running without a run; the next write saves it.

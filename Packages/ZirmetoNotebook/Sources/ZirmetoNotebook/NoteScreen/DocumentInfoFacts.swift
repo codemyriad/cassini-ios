@@ -1,4 +1,5 @@
 import Foundation
+import ZirmetoCore
 
 /// The Document info sheet (Android `InfoUi`): the note's facts, then the shown transcript's. Nil values hide their row.
 public struct DocumentInfoFacts: Hashable, Sendable {
@@ -15,6 +16,7 @@ public struct DocumentInfoFacts: Hashable, Sendable {
     public var processingMs: Int64?
     public var realtimeFactor: Double?
     public var model: String?
+    public var transcriptStyle: TranscriptStyle?
     /// Speakers told apart on this device, or all words shown as one voice; nil without a record of the run.
     public var speakersToldApart: Bool?
     /// Speakers the run named automatically from a saved voice (`x-speakerIdentification.autoApplied`, as Android
@@ -41,6 +43,12 @@ public struct DocumentInfoFacts: Hashable, Sendable {
             note.document.flatMap { info in info.warnings.isEmpty ? nil : info.warnings.joined(separator: "\n") }
         default: nil
         }
+        let style: TranscriptStyle?
+        if let selected = note.selectedVersionID {
+            style = note.versions?.first { $0.id == selected }?.writingDown?.transcriptStyle
+        } else {
+            style = note.recordingDetails?.writingDown?.transcriptStyle
+        }
         return DocumentInfoFacts(
             trust: DocumentTrust.of(note), title: note.title, createdAt: note.createdAt, meetingTime: note.meetingTime, duration: note.duration,
             versions: note.versionCount, speakers: speakers.count,
@@ -48,6 +56,7 @@ public struct DocumentInfoFacts: Hashable, Sendable {
             processingMs: processing,
             realtimeFactor: processing.map { note.duration * 1000 / Double($0) },
             model: provenance.map { modelName($0, speechModels: speechModels) },
+            transcriptStyle: style,
             speakersToldApart: provenance.map { $0.speakerDiarization != nil },
             namesFromVoices: provenance?.speakerIdentification?.autoApplied ?? 0,
             resumedFromMs: provenance.flatMap { $0.resumedFromMs > 0 ? $0.resumedFromMs : nil },

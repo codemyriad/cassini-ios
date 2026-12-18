@@ -69,6 +69,7 @@ public final class CohereDecoder: CohereDecoding, @unchecked Sendable {
     private static let logger = Logger(subsystem: "io.codemyriad.zirmeto", category: "CohereDecoder")
     private let context: OpaquePointer
     public let selectedBackend: String
+    private let clean: Bool
 
     public init(config: CohereConfig, libraryURL: URL? = CohereRuntime.libraryURL()) throws {
         try CohereRuntime.ensureTelemetryDisabled()
@@ -98,6 +99,7 @@ public final class CohereDecoder: CohereDecoding, @unchecked Sendable {
         }
         self.selectedBackend = backend.lowercased()
         self.context = ctx
+        self.clean = config.transcriptStyle == .clean
     }
 
     public func decode(_ samples: [Float], language: String?) throws -> CohereRecognizedWords {
@@ -106,10 +108,10 @@ public final class CohereDecoder: CohereDecoding, @unchecked Sendable {
             let count = Int32(buffer.count)
             if let language, !language.isEmpty {
                 return language.withCString { lang in
-                    zirmeto_cohere_run(context, buffer.baseAddress, count, lang, &raw)
+                    zirmeto_cohere_run(context, buffer.baseAddress, count, lang, clean, &raw)
                 }
             } else {
-                return zirmeto_cohere_run(context, buffer.baseAddress, count, nil, &raw)
+                return zirmeto_cohere_run(context, buffer.baseAddress, count, nil, clean, &raw)
             }
         }
         defer { zirmeto_cohere_result_free(&raw) }

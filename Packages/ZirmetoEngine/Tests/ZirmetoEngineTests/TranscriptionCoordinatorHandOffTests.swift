@@ -7,6 +7,30 @@ import ZirmetoNotebook
 extension TranscriptionCoordinatorTests {
     /// Consent, the hand-off of a saved recording, and the language a job is queued with.
     @MainActor @Suite struct HandOff {
+        @Test func captureChoiceReachesTheQueueOnceAndSurvivesProcessDeath() async throws {
+            let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
+            defer { h.tearDown() }
+            try await h.start()
+            h.settings.queueHold = .user
+            let id = try await h.note("Recording")
+            try await h.notes.mutate(id) {
+                $0.status = .queued
+                $0.captureTranscriptStyle = .verbatim
+            }
+            h.settings.chooseTranscriptStyle(.clean)
+            #expect(await h.coordinator.handOff(id) == .queued)
+            #expect(await h.notes.note(id)?.captureTranscriptStyle == nil)
+            let jobs = try JobRepository(root: h.root).load()
+            #expect(jobs.map { $0.effectiveTranscriptStyle } == [.verbatim])
+            let next = try await h.note("Next")
+            #expect(await h.coordinator.handOff(next) == .queued)
+            #expect(await h.job(next)?.effectiveTranscriptStyle == .clean)
+            let restarted = try h.reopened()
+            try await restarted.start()
+            #expect(await restarted.job(id)?.effectiveTranscriptStyle == .verbatim)
+            #expect(await restarted.job(next)?.effectiveTranscriptStyle == .clean)
+        }
+
         @Test func unavailableSpeechRefusesBeforeConsentAndDoesNotQueue() async throws {
             let h = try QueueHarness(); defer { h.tearDown() }
             try await h.start()

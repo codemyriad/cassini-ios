@@ -141,7 +141,7 @@ extension TranscriptionCoordinatorTests {
             try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
             try await h.run(1).finish(.done)
             await h.coordinator.awaitIdle()
-            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .failed, kind: .transcribe))
+            #expect(h.coordinator.moveToTrash(a) == TrashedJob(state: .failed, kind: .transcribe, transcriptStyle: .clean))
         }
 
         // ports: ProcessingCoordinatorTest#startOverAfterTheRunEndedButBeforeItsOutcomeIsWrittenStillDiscards

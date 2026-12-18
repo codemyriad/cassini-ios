@@ -201,7 +201,7 @@ public enum ModelCatalog {
     /// optional model offered alongside Whistle and Parakeet Ultra; never auto-promotes and is excluded from
     /// bulk `consented` installs.
     public static let cohereNanoDistID = "cohere-transcribe-2-nano-q4km-v1"
-    public static let cohereNanoRevision = "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81"
+    public static let cohereNanoRevision = CohereFinal.modelRevision
     public static let cohereNanoPrecision = "Q4_K_M"
     public static let cohereNanoDisplayName = "Cohere Transcribe 2 Nano"
     public static let cohereNanoModel = dist("cohere-transcribe-2.0-nano-Q4_K_M.gguf", 334_728_224,

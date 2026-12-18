@@ -7,9 +7,11 @@ public enum JSONExport {
     /// pretty-printed with sorted keys and ISO 8601 dates.
     public static func data(_ note: Note, version: TranscriptVersion? = nil) throws -> Data {
         var copy = note
+        copy.captureTranscriptStyle = nil
         if let version {
             copy.transcript = version.segments; copy.speakers = version.speakers; copy.language = version.language
             copy.selectedVersionID = version.id
+            copy.setWritingDown(version.writingDown)
         }
         copy.speakers = copy.speakers.map(publicSpeakers)
         copy.versions = copy.versions?.map { value in
