@@ -874,7 +874,18 @@ swift_test() {
     conformance_env
     if [ -z "${ZIRMETO_SCHEMA_PYTHON:-}" ] && [ -f "${ZIRMETO_CONFORMANCE:-}/index.json" ]; then
         local schema_python
-        schema_python=$("$root/scripts/prepare-schema-tests.sh" "$cache") || return $?
+        if [ "${tier:-}" = fast ] && [ "${ZIRMETO_LOCK_FAST:-}" = 1 ]; then
+            # First setup can wait for another install or pip. A command substitution defers cancellation.
+            # Capture only the interpreter path, leaving setup diagnostics on stderr.
+            local reply="$logs/.schema-python" setup_status=0
+            "$root/scripts/prepare-schema-tests.sh" "$cache" > "$reply" &
+            wait "$!" || setup_status=$?
+            if [ "$setup_status" = 0 ]; then schema_python=$(<"$reply"); fi
+            rm -f "$reply"
+            [ "$setup_status" = 0 ] || return "$setup_status"
+        else
+            schema_python=$("$root/scripts/prepare-schema-tests.sh" "$cache") || return $?
+        fi
         export ZIRMETO_SCHEMA_PYTHON="$schema_python"
     fi
     seed_swiftpm

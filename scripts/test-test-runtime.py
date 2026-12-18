@@ -798,6 +798,38 @@ wait $!
         with (h.home / ".zirmeto-heavy.lock").open("r+") as successor:
             fcntl.flock(successor, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+    def schema_helper(self, h):
+        conformance = h.root.parent / "cassini-format/spec/conformance"
+        conformance.mkdir(parents=True)
+        (conformance / "index.json").write_text("{}")
+        helper = h.root / "scripts/prepare-schema-tests.sh"
+        helper.touch()
+        helper.chmod(0o755)
+        return helper
+
+    def test_locked_fast_preserves_schema_response_stderr_and_failure_status(self):
+        for status in (0, 42):
+            with self.subTest(status=status):
+                h = Harness(self)
+                self.schema_helper(h).write_text(textwrap.dedent("""\
+                    #!/bin/sh
+                    echo "schema setup diagnostic" >&2
+                    printf '%s\\n\\n' "$1/validator with spaces/bin/python"
+                    exit "$SETUP_STATUS"
+                """))
+                (h.stub / "bin/swift").write_text(textwrap.dedent("""\
+                    #!/bin/sh
+                    echo "swift | $ZIRMETO_SCHEMA_PYTHON" >> "$STUB/calls"
+                """))
+                result = h.run("fast", ZIRMETO_LOCK_FAST="1", ZIRMETO_IOS_LOCK_HELD="", SETUP_STATUS=str(status))
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn("schema setup diagnostic", result.stderr)
+                self.assertNotIn("schema setup diagnostic", result.stdout)
+                self.assertEqual(h.calls(), [] if status else ["swift | <TMP>/cache/validator with spaces/bin/python"])
+
+    def test_locked_fast_cancellation_stops_schema_setup_before_unlock(self):
+        self.check_locked_cancel("fast", "prepare-schema-tests.sh", None)
+
     def test_locked_fast_cancellation_stops_workers_before_unlock_without_clone_cleanup(self):
         self.check_locked_cancel("fast", "swift", "test")
 
@@ -815,7 +847,10 @@ wait $!
         import select
         import signal
         h = Harness(self, devices={R27: [dev("ts-wt-iphone-1", udid(1), "Booted")]})
-        (h.stub / "bin" / tool).write_text(textwrap.dedent("""\
+        command = h.stub / "bin" / tool
+        if tool == "prepare-schema-tests.sh":
+            command, phase = self.schema_helper(h), str(h.cache)
+        command.write_text(textwrap.dedent("""\
             #!/usr/bin/python3 -I
             import fcntl, os, signal, sys
             from pathlib import Path
