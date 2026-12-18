@@ -51,6 +51,7 @@ import ZirmetoEngineTesting
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
     var localLLMModels: LocalLLMModelStore?
+    var summaryModels: LocalLLMModelStore?
     /// Backend loader for on-device meeting summarization (live uses `LlamaLocalLLMBackend`; tests may inject a fake).
     var summaryBackendLoader: MeetingSummaryService.BackendLoader?
     /// The local models that may refine titles (`qwen3.5-0.8b-q4_k_m` via `ZirmetoLlama` when installed and eligible).
@@ -218,6 +219,13 @@ import ZirmetoEngineTesting
             installer: localLLMInstall
         )
         localLLMStoreRef.value = localLLMModels
+        let summaryModels = Self.makeSummaryModelStore(
+            root: modelRoot,
+            summaryModels: ModelCatalog.summaryModels,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline }
+        )
         let first = speechTranscriber(models: models, defaults: defaults, platform: platform)
         let apple = appleSpeechCandidate(platform: platform)
         let legacy = legacySpeechTranscriber(first: first, apple: apple)
@@ -243,6 +251,7 @@ import ZirmetoEngineTesting
         value.speechModels = speechModels
         value.semanticSearchModels = semanticSearchModels
         value.localLLMModels = localLLMModels
+        value.summaryModels = summaryModels
         value.titleModels = {
             guard LlamaRuntime.isAvailable else { return [] }
             let descriptor = ModelCatalog.titleRefinement
@@ -275,26 +284,19 @@ import ZirmetoEngineTesting
                 )
             ]
         }
-        value.summaryBackendLoader = { selection in
-            guard LlamaRuntime.isAvailable else {
-                throw SummaryBackendProviderError.runtimeUnavailable
+        value.summaryBackendLoader = SummaryModelResolver.makeBackendLoader(
+            root: modelRoot,
+            summaryModels: ModelCatalog.summaryModels,
+            verifier: .shared,
+            isRuntimeAvailable: { LlamaRuntime.isAvailable },
+            makeBackend: { resolved in
+                try LlamaLocalLLMBackend(config: LlamaConfig(
+                    modelPath: resolved.modelPath,
+                    modelName: resolved.modelPin,
+                    runtimeConfig: resolved.runtimeConfig
+                ))
             }
-            guard let modelId = selection.recommendedModelId,
-                  let runtimeConfig = selection.runtimeConfig else {
-                throw SummaryBackendProviderError.insufficientRam
-            }
-            let filename = "\(modelId).gguf"
-            let candidate = modelRoot.appendingPathComponent(filename)
-            guard FileManager.default.fileExists(atPath: candidate.path) else {
-                throw SummaryBackendProviderError.modelNotInstalled
-            }
-            let backend = try LlamaLocalLLMBackend(config: LlamaConfig(
-                modelPath: candidate.path,
-                modelName: modelId,
-                runtimeConfig: runtimeConfig
-            ))
-            return ResolvedSummaryBackend(backend: backend, modelId: modelId)
-        }
+        )
         value.downloadTranscriber = first.recognizer == .parakeet ? first : speech
         value.appleTitleModel = .system
         if laboratory {
@@ -304,6 +306,56 @@ import ZirmetoEngineTesting
             value.launch.restoresNavigation = false
         }
         return value
+    }
+
+    /// Builds the pinned summary-model installer and store for the device's eligible tier when `summaryModels`
+    /// contains a published `MODELS.md` pin for that tier's recommended model. Returns `nil` when no pinned summary
+    /// model is published for the eligible tier (per `HARMONY.md` / `LOCAL-LLM-TIERS.md`: catalog entries alone
+    /// never authorize downloads).
+    static func makeSummaryModelStore(
+        root: URL,
+        summaryModels: [ModelDescriptor] = ModelCatalog.summaryModels,
+        selection: LocalLLMTierSelection? = nil,
+        fetcher: DirectPinnedModelFetcher,
+        verifier: ModelVerifier = .shared,
+        storage: any StorageProbe,
+        online: @escaping @Sendable () -> Bool
+    ) -> LocalLLMModelStore? {
+        guard !summaryModels.isEmpty else { return nil }
+        let resolvedSelection: LocalLLMTierSelection
+        if let selection {
+            resolvedSelection = selection
+        } else {
+            let hw = IOSLocalLLMHardwareProbe(storage: storage, storageURL: root).probe()
+            resolvedSelection = LocalLLMTierSelector.select(hardware: hw)
+        }
+        guard let modelId = resolvedSelection.recommendedModelId,
+              let descriptor = ModelCatalog.summaryModel(for: modelId, in: summaryModels) else {
+            return nil
+        }
+        @MainActor final class SummaryStoreRef { weak var value: LocalLLMModelStore? }
+        let ref = SummaryStoreRef()
+        let install = LocalLLMModelInstall(
+            model: descriptor,
+            root: root,
+            fetcher: fetcher,
+            verifier: verifier,
+            storage: storage,
+            online: online,
+            onChange: { state in
+                Task { @MainActor in
+                    ref.value?.updateInstallState(state)
+                }
+            }
+        )
+        let store = LocalLLMModelStore(
+            model: descriptor,
+            root: root,
+            verifier: verifier,
+            installer: install
+        )
+        ref.value = store
+        return store
     }
 
     /// A shared install may finish while speech verification is still running. Notify the graph's model readiness

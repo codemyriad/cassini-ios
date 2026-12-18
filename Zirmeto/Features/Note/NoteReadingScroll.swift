@@ -54,13 +54,15 @@ struct NoteReadingScroll: View {
                         BookmarksSection(note: note, transcript: headerTranscript, isExpanded: $model.showBookmarks, model: model)
                     }
                     let summaryState = processing.summaries?.state(for: note.id) ?? .idle
+                    let summaryAvailable = processing.summaryModels != nil
+                    let isDownloadingSummaryModel = processing.summaryModels?.isDownloading == true
                     let showSummaryAtTop = mode == .reading && !transcript.isEmpty
-                        && (note.currentSummary != nil || summaryState != .idle || processing.localLLMModels?.isDownloading == true)
+                        && (note.currentSummary != nil || summaryState != .idle || isDownloadingSummaryModel)
                     if showSummaryAtTop, let summaries = processing.summaries {
                         MeetingSummarySection(
                             note: note,
                             state: summaryState,
-                            isDownloadingModel: processing.localLLMModels?.isDownloading == true,
+                            isDownloadingModel: isDownloadingSummaryModel,
                             summarize: { summaries.summarize(noteID: note.id) },
                             cancel: { summaries.cancel(noteID: note.id) }
                         )
@@ -76,11 +78,11 @@ struct NoteReadingScroll: View {
                                           renamable: true, following: model.screen.follow.following,
                                           actions: actions, geometry: geometry, proxy: proxy,
                                           position: $scrollPosition, suggestion: suggestion)
-                        if mode == .reading, !showSummaryAtTop, let summaries = processing.summaries {
+                        if mode == .reading, !showSummaryAtTop, summaryAvailable, let summaries = processing.summaries {
                             MeetingSummarySection(
                                 note: note,
                                 state: summaryState,
-                                isDownloadingModel: processing.localLLMModels?.isDownloading == true,
+                                isDownloadingModel: isDownloadingSummaryModel,
                                 summarize: { summaries.summarize(noteID: note.id) },
                                 cancel: { summaries.cancel(noteID: note.id) }
                             )

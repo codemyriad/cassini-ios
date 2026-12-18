@@ -2,6 +2,8 @@ import Foundation
 import Synchronization
 import Testing
 import ZirmetoEngine
+import ZirmetoEngineTesting
+import ZirmetoInference
 import ZirmetoNotebook
 @testable import Zirmeto
 
@@ -53,5 +55,44 @@ struct MeetingSummaryStoreTests {
         #expect(removed)
         #expect(!store.isInstalled)
         #expect(store.installation == .missing)
+    }
+
+    @Test func summaryModelStoreFactoryRequiresPinnedDescriptorForSelectedTier() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("summary-store-factory-\(UUID().uuidString)", isDirectory: true)
+        let storage = FakeStorage(availableBytes: 20_000_000_000)
+        let directFetcher = DirectPinnedModelFetcher(
+            fetcher: ArtifactFetcher(transport: URLSessionTransport(userAgent: "test"), storage: storage)
+        )
+        let hw = LocalLLMHardwareProfile(platform: .iPhone, totalRamGiB: 8.0, freeRamGiB: 4.5, freeDiskGiB: 20.0, jetsamHeadroomGiB: 4.0)
+        let selection = LocalLLMTierSelector.select(hardware: hw)
+        #expect(selection.recommendedModelId == "gemma-4-e2b-it-iq4_xs")
+
+        // With no published MODELS.md summary pin, no summary model store is offered.
+        let unpinned = AppEnvironment.makeSummaryModelStore(
+            root: root,
+            summaryModels: [],
+            selection: selection,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { true }
+        )
+        #expect(unpinned == nil)
+
+        // When a pinned descriptor matches the selected tier, a store targeting that exact descriptor is created.
+        let sha = String(repeating: "a", count: 64)
+        let pinned = ModelDescriptor(
+            "gemma-4-e2b-it-iq4_xs",
+            sha,
+            [Artifact("gemma-4-e2b-it-iq4_xs.gguf", 1024, sha)]
+        )
+        let store = AppEnvironment.makeSummaryModelStore(
+            root: root,
+            summaryModels: [pinned],
+            selection: selection,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { true }
+        )
+        #expect(store?.model == pinned)
     }
 }

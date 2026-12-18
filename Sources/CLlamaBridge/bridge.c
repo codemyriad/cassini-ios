@@ -40,6 +40,9 @@ struct zirmeto_llama_context {
     fn_impl_cancel impl_cancel;
     fn_impl_result_free impl_result_free;
     fn_impl_close impl_close;
+
+    zirmeto_llama_pre_runtime_hook pre_runtime_hook;
+    void * pre_runtime_hook_data;
 };
 
 static bool resolve_symbols(struct zirmeto_llama_context * ctx) {
@@ -134,7 +137,17 @@ int zirmeto_llama_complete(zirmeto_llama_context * ctx,
         return 0;
     }
 
+    if (ctx->pre_runtime_hook) {
+        ctx->pre_runtime_hook(ctx->pre_runtime_hook_data);
+    }
+
     pthread_mutex_lock(&ctx->lock);
+    if (atomic_load(&ctx->cancelled)) {
+        pthread_mutex_unlock(&ctx->lock);
+        out_result->cancelled = true;
+        out_result->finish_reason = strdup("cancelled");
+        return 0;
+    }
     int st = ctx->impl_complete(ctx->impl,
                                 messages,
                                 message_count,
@@ -187,4 +200,16 @@ void zirmeto_llama_close(zirmeto_llama_context * ctx) {
     }
     pthread_mutex_destroy(&ctx->lock);
     free(ctx);
+}
+
+void zirmeto_llama_set_pre_runtime_hook_for_testing(zirmeto_llama_context * ctx,
+                                                    zirmeto_llama_pre_runtime_hook hook,
+                                                    void * user_data) {
+    if (!ctx) {
+        return;
+    }
+    pthread_mutex_lock(&ctx->lock);
+    ctx->pre_runtime_hook = hook;
+    ctx->pre_runtime_hook_data = user_data;
+    pthread_mutex_unlock(&ctx->lock);
 }

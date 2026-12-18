@@ -2,46 +2,49 @@ import SwiftUI
 import ZirmetoEngine
 import ZirmetoNotebook
 
-/// Settings row for the optional on-device local LLM GGUF model (`qwen3.5-0.8b-q4_k_m`):
+/// Settings row for an optional on-device local LLM GGUF model (title refinement or pinned summary model):
 /// shows download/installed size, status, Download / Cancel / Remove controls, and error state.
 struct LocalLLMModelRowView: View {
     let store: LocalLLMModelStore
+    var title: String = SummaryCopy.modelName
+    var subtitle: String = SummaryCopy.modelDescriptionShort
+    var idPrefix: String = "localLLM"
     let onRemove: () -> Void
     @Environment(\.locale) private var locale
 
     var body: some View {
         let row = HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(SummaryCopy.modelName)
+                Text(title)
                     .foregroundStyle(Color.ink)
-                Text(SummaryCopy.modelDescriptionShort)
+                Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(Color.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(SizeCopy.text(
-                    store.isInstalled ? ModelCatalog.titleRefinementInstalledBytes : ModelCatalog.titleRefinementBytes,
+                    store.isInstalled ? store.model.artifactBytes : store.model.downloadBytes,
                     locale: locale
                 ))
                 .font(.caption)
                 .foregroundStyle(Color.muted)
-                .accessibilityIdentifier("localLLMModelSize")
+                .accessibilityIdentifier("\(idPrefix)ModelSize")
                 if store.isInstalled {
                     Text(ModelRowStatus.ready.label)
                         .font(.caption)
                         .foregroundStyle(ModelRowStatus.ready.tone.color)
-                        .accessibilityIdentifier("localLLMModelStatus")
+                        .accessibilityIdentifier("\(idPrefix)ModelStatus")
                 } else if store.isDownloading || store.isVerifying {
                     Text(store.rowStatus.label)
                         .font(.caption)
                         .foregroundStyle(store.rowStatus.tone.color)
-                        .accessibilityIdentifier("localLLMModelStatus")
+                        .accessibilityIdentifier("\(idPrefix)ModelStatus")
                 }
                 if let error = store.errorMessage {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(Tone.error.color)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("localLLMModelError")
+                        .accessibilityIdentifier("\(idPrefix)ModelError")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,7 +52,7 @@ struct LocalLLMModelRowView: View {
             if store.canRemove {
                 Menu {
                     Button(SettingsPhase2Copy.removeModel, action: onRemove)
-                        .accessibilityIdentifier("removeModelAction-localLLM")
+                        .accessibilityIdentifier("removeModelAction-\(idPrefix)")
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(Color.muted)
@@ -58,17 +61,17 @@ struct LocalLLMModelRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(SettingsPhase2Copy.removeModel)
-                .accessibilityIdentifier("removeModelOptions-localLLM")
+                .accessibilityIdentifier("removeModelOptions-\(idPrefix)")
             } else if store.canCancel {
                 Button(Wave6Copy.commonCancel) { store.cancelDownload() }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("cancelLocalLLM")
+                    .accessibilityIdentifier("cancel-\(idPrefix)")
             } else if store.canDownload {
                 Button(SettingsPhase2Copy.download) { store.download() }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
-                    .accessibilityIdentifier("downloadLocalLLM")
+                    .accessibilityIdentifier("download-\(idPrefix)")
             }
         }
         .padding(.vertical, 6)

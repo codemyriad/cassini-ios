@@ -46,6 +46,84 @@ public enum SummaryBackendProviderError: Error, Equatable, Sendable {
     case insufficientDisk
 }
 
+/// Resolves an eligible tier selection to a verified, pinned summary model artifact installed under `root`
+/// (`<root>/models/<id>/<source_sha256>/<artifact>.gguf`), returning its verified path via `ModelDescriptor.path`
+/// and `<id>@<source_sha256>` provenance pin (`descriptor.pin`, per D123 and `contract/MODELS.md`).
+public enum SummaryModelResolver {
+    public struct ResolvedArtifact: Equatable, Sendable {
+        public let descriptor: ModelDescriptor
+        public let modelPath: String
+        public let modelPin: String
+        public let runtimeConfig: LocalLLMRuntimeConfig
+
+        public init(
+            descriptor: ModelDescriptor,
+            modelPath: String,
+            modelPin: String,
+            runtimeConfig: LocalLLMRuntimeConfig
+        ) {
+            self.descriptor = descriptor
+            self.modelPath = modelPath
+            self.modelPin = modelPin
+            self.runtimeConfig = runtimeConfig
+        }
+    }
+
+    /// Resolves and verifies the pinned summary model recommended by `selection` under `root`.
+    /// Never falls back to `ModelCatalog.titleRefinement` (`qwen3.5-0.8b-q4_k_m`) or unverified `<root>/<id>.gguf` files.
+    public static func resolve(
+        selection: LocalLLMTierSelection,
+        in root: URL,
+        summaryModels: [ModelDescriptor] = ModelCatalog.summaryModels,
+        verifier: ModelVerifier = .shared,
+        isRuntimeAvailable: () -> Bool
+    ) throws -> ResolvedArtifact {
+        guard isRuntimeAvailable() else {
+            throw SummaryBackendProviderError.runtimeUnavailable
+        }
+        guard let modelId = selection.recommendedModelId,
+              let runtimeConfig = selection.runtimeConfig else {
+            throw SummaryBackendProviderError.insufficientRam
+        }
+        guard let descriptor = ModelCatalog.summaryModel(for: modelId, in: summaryModels),
+              let artifact = descriptor.artifacts.first(where: { $0.name.lowercased().hasSuffix(".gguf") })
+                ?? descriptor.artifacts.first else {
+            throw SummaryBackendProviderError.modelNotInstalled
+        }
+        let verified = (try? verifier.verify(descriptor, in: root)) ?? false
+        guard verified else {
+            throw SummaryBackendProviderError.modelNotInstalled
+        }
+        return ResolvedArtifact(
+            descriptor: descriptor,
+            modelPath: descriptor.path(in: root, artifact.name),
+            modelPin: descriptor.pin,
+            runtimeConfig: runtimeConfig
+        )
+    }
+
+    /// Builds the production `MeetingSummaryService.BackendLoader` from `resolve(...)` and a backend factory.
+    public static func makeBackendLoader(
+        root: URL,
+        summaryModels: [ModelDescriptor] = ModelCatalog.summaryModels,
+        verifier: ModelVerifier = .shared,
+        isRuntimeAvailable: @escaping @Sendable () -> Bool,
+        makeBackend: @escaping @Sendable (ResolvedArtifact) throws -> any LocalLLMBackend
+    ) -> MeetingSummaryService.BackendLoader {
+        { selection in
+            let resolved = try resolve(
+                selection: selection,
+                in: root,
+                summaryModels: summaryModels,
+                verifier: verifier,
+                isRuntimeAvailable: isRuntimeAvailable
+            )
+            let backend = try makeBackend(resolved)
+            return ResolvedSummaryBackend(backend: backend, modelId: resolved.modelPin)
+        }
+    }
+}
+
 /// Coordinates on-device `strict-v3-act` summarization and 2-stage progressive title generation off the UI thread.
 ///
 /// Guarantees (D123, `LOCAL-LLM-TIERS.md`):

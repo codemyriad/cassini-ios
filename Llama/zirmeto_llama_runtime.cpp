@@ -35,7 +35,7 @@ struct zirmeto_llama_impl {
 
 bool abort_trampoline(void * user_data) {
     auto * impl = static_cast<zirmeto_llama_impl *>(user_data);
-    return impl && impl->cancelled.load(std::memory_order_relaxed);
+    return impl && impl->cancelled.load(std::memory_order_acquire);
 }
 
 ggml_type map_kv_type(int kv_type) {
@@ -192,7 +192,13 @@ int zirmeto_llama_rt_complete(void * opaque,
         return -1;
     }
     std::memset(out_result, 0, sizeof(*out_result));
-    impl->cancelled.store(false, std::memory_order_relaxed);
+    // Cancellation is sticky for the lifetime of the backend so a cancel arriving
+    // between the bridge check and runtime entry can never be erased.
+    if (impl->cancelled.load(std::memory_order_acquire)) {
+        out_result->cancelled = true;
+        out_result->finish_reason = strdup("cancelled");
+        return 0;
+    }
 
     const auto start = std::chrono::steady_clock::now();
     llama_memory_clear(llama_get_memory(impl->ctx), true);
@@ -219,7 +225,7 @@ int zirmeto_llama_rt_complete(void * opaque,
     // Prefill in bounded chunks so cancellation is honored promptly.
     const int chunk_size = 256;
     for (size_t offset = 0; offset < tokens.size(); offset += static_cast<size_t>(chunk_size)) {
-        if (impl->cancelled.load(std::memory_order_relaxed)) {
+        if (impl->cancelled.load(std::memory_order_acquire)) {
             out_result->cancelled = true;
             out_result->finish_reason = strdup("cancelled");
             return 0;
@@ -228,7 +234,7 @@ int zirmeto_llama_rt_complete(void * opaque,
             std::min(static_cast<size_t>(chunk_size), tokens.size() - offset));
         llama_batch batch = llama_batch_get_one(tokens.data() + offset, count);
         int rc = llama_decode(impl->ctx, batch);
-        if (impl->cancelled.load(std::memory_order_relaxed)) {
+        if (impl->cancelled.load(std::memory_order_acquire)) {
             out_result->cancelled = true;
             out_result->finish_reason = strdup("cancelled");
             return 0;
@@ -265,7 +271,7 @@ int zirmeto_llama_rt_complete(void * opaque,
     const int step_limit = std::max(0, std::min(limit, remaining_ctx));
 
     while (generated < step_limit) {
-        if (impl->cancelled.load(std::memory_order_relaxed)) {
+        if (impl->cancelled.load(std::memory_order_acquire)) {
             llama_sampler_free(sampler);
             out_result->cancelled = true;
             out_result->finish_reason = strdup("cancelled");
@@ -294,7 +300,7 @@ int zirmeto_llama_rt_complete(void * opaque,
         }
         llama_batch next = llama_batch_get_one(&tok, 1);
         int rc = llama_decode(impl->ctx, next);
-        if (impl->cancelled.load(std::memory_order_relaxed)) {
+        if (impl->cancelled.load(std::memory_order_acquire)) {
             llama_sampler_free(sampler);
             out_result->cancelled = true;
             out_result->finish_reason = strdup("cancelled");
@@ -320,7 +326,7 @@ int zirmeto_llama_rt_complete(void * opaque,
 void zirmeto_llama_rt_cancel(void * opaque) {
     auto * impl = static_cast<zirmeto_llama_impl *>(opaque);
     if (impl) {
-        impl->cancelled.store(true, std::memory_order_relaxed);
+        impl->cancelled.store(true, std::memory_order_release);
     }
 }
 
@@ -339,7 +345,7 @@ void zirmeto_llama_rt_close(void * opaque) {
     if (!impl) {
         return;
     }
-    impl->cancelled.store(true, std::memory_order_relaxed);
+    impl->cancelled.store(true, std::memory_order_release);
     if (impl->ctx) {
         llama_free(impl->ctx);
         impl->ctx = nullptr;

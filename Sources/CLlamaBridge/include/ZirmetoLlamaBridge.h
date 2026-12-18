@@ -68,6 +68,13 @@ void zirmeto_llama_result_free(zirmeto_llama_result * result);
 /// Releases the llama.cpp context, model weights, KV cache, and dlopen handle.
 void zirmeto_llama_close(zirmeto_llama_context * ctx);
 
+/// Test-only hook invoked between the bridge's initial cancellation check and
+/// acquiring the mutex / entering the runtime's `complete` entry point.
+typedef void (*zirmeto_llama_pre_runtime_hook)(void * user_data);
+void zirmeto_llama_set_pre_runtime_hook_for_testing(zirmeto_llama_context * ctx,
+                                                    zirmeto_llama_pre_runtime_hook hook,
+                                                    void * user_data);
+
 #ifdef __cplusplus
 }
 #endif

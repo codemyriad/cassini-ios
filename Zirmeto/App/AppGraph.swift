@@ -282,12 +282,18 @@ import ZirmetoWhistle
             localLLMModels.onModelReady = { [titles] in
                 await titles?.conditionsChanged()
             }
-            localLLMModels.onBeforeRemove = { [titles, summaryService] in
+            localLLMModels.onBeforeRemove = { [titles] in
                 await titles?.beginPreemption()
+            }
+            localLLMModels.onAfterRemove = { [titles] _ in
+                await titles?.endPreemption()
+            }
+        }
+        if let summaryModels = environment.summaryModels {
+            summaryModels.onBeforeRemove = { [summaryService] in
                 await summaryService?.beginPreemption()
             }
-            localLLMModels.onAfterRemove = { [titles, summaryService] _ in
-                await titles?.endPreemption()
+            summaryModels.onAfterRemove = { [summaryService] _ in
                 await summaryService?.endPreemption()
             }
         }
@@ -396,6 +402,7 @@ import ZirmetoWhistle
         processing.speechModels = environment.speechModels
         processing.semanticSearchModels = environment.semanticSearchModels
         processing.localLLMModels = environment.localLLMModels
+        processing.summaryModels = environment.summaryModels
         return processing
     }
 
@@ -539,16 +546,28 @@ import ZirmetoWhistle
                 await localLLMModels.settleVerification()
             }
         }
+        if let summaryModels = environment.summaryModels {
+            startup.register(.load) {
+                summaryModels.refresh()
+                await summaryModels.settleVerification()
+            }
+        }
         if let localLLMModels = environment.localLLMModels {
             localLLMModels.onModelReady = { [titles] in
                 await titles?.conditionsChanged()
             }
-            localLLMModels.onBeforeRemove = { [titles, summaryService] in
+            localLLMModels.onBeforeRemove = { [titles] in
                 await titles?.beginPreemption()
+            }
+            localLLMModels.onAfterRemove = { [titles] _ in
+                await titles?.endPreemption()
+            }
+        }
+        if let summaryModels = environment.summaryModels {
+            summaryModels.onBeforeRemove = { [summaryService] in
                 await summaryService?.beginPreemption()
             }
-            localLLMModels.onAfterRemove = { [titles, summaryService] _ in
-                await titles?.endPreemption()
+            summaryModels.onAfterRemove = { [summaryService] _ in
                 await summaryService?.endPreemption()
             }
         }

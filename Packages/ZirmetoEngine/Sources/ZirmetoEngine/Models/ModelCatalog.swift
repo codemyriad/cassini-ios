@@ -301,11 +301,31 @@ public enum ModelCatalog {
         [titleRefinementModel]
     )
 
+    /// Pinned local summary GGUF models published in `cassini-ux/contract/MODELS.md` on `dist.gocassini.com`.
+    /// Empty until `MODELS.md` publishes pinned summary weights (per `HARMONY.md` and `LOCAL-LLM-TIERS.md`:
+    /// catalog entries in `local-llm-tiers.json` alone never authorize downloads, and `titleRefinement` is
+    /// exclusively for Stage 2 titles).
+    public static let summaryModels: [ModelDescriptor] = []
+
+    /// Looks up a pinned summary model descriptor by tier catalog model id.
+    public static func summaryModel(for id: String, in catalog: [ModelDescriptor] = summaryModels) -> ModelDescriptor? {
+        catalog.first { $0.id == id }
+    }
+
     /// The models one consented download installs, in install order. The detector is fetched separately.
     public static let consented: [ModelDescriptor] = [parakeet, diarization, voiceprint]
 
-    /// Every manifest-backed model of the catalog (`titleRefinement` is installed directly by immutable URL pin).
+    /// Every manifest-backed model of the catalog (`titleRefinement` and pinned summary models are installed
+    /// directly by immutable URL pin).
     public static let all: [ModelDescriptor] = [parakeet, cohereNano, vad, diarization, voiceprint, semanticSearch]
+
+    /// Models installed directly by immutable URL + SHA-256 pin without requiring `manifest.json`
+    /// (D-1530 / `contract/MODELS.md`).
+    public static let directPinned: [ModelDescriptor] = [titleRefinement] + summaryModels
+
+    /// Every pinned model the app may install on disk (manifest-backed and direct-pinned).
+    /// `ModelRepository.prune(root:)` retains the pinned revision and resumable staging directory of every model here.
+    public static let retained: [ModelDescriptor] = all + directPinned
 
     /// The hosts a model download may reach (`RedirectPolicy`): the model host alone. An entry `*.example.com` would
     /// match every subdomain of example.com but not example.com itself; any other entry matches exactly. The manifest,
@@ -326,7 +346,7 @@ public enum ModelCatalog {
     /// The model host's notices in an installed revision under `root` (the newest, when several are installed); nil
     /// before the first model is installed.
     public static func installedNotice(in root: URL) -> URL? {
-        all.filter { $0.ready(in: root) }
+        retained.filter { $0.ready(in: root) }
             .map { URL(fileURLWithPath: $0.path(in: root, ModelDescriptor.noticeFile)) }
             .max { modified($0) < modified($1) }
     }

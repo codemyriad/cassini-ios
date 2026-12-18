@@ -258,4 +258,122 @@ struct MeetingSummaryServiceTests {
         await diskService.settle()
         #expect(await diskService.state(for: note.id) == .failed(.insufficientDisk))
     }
+
+    @Test func installedPinnedSummaryModelResolvesThroughModelDescriptorPathAndSummarizes() async throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let modelRoot = dir.appendingPathComponent("models-root", isDirectory: true)
+        try FileManager.default.createDirectory(at: modelRoot, withIntermediateDirectories: true)
+
+        let note = sampleNote()
+        try await store.create(note)
+
+        let payload = "pinned-gemma-4-e2b-it-iq4_xs-weights"
+        let payloadData = Data(payload.utf8)
+        let sha = NoteSummary.sha256Hex(payload)
+        let filename = "gemma-4-e2b-it-iq4_xs.gguf"
+        let artifact = Artifact(filename, Int64(payloadData.count), sha)
+        let pinnedSummary = ModelDescriptor("gemma-4-e2b-it-iq4_xs", sha, [artifact])
+        let verifier = ModelVerifier()
+
+        // 1. A stray unverified <root>/<modelId>.gguf file is ignored and pruned.
+        let stray = modelRoot.appendingPathComponent(filename)
+        try payloadData.write(to: stray)
+
+        let loader = SummaryModelResolver.makeBackendLoader(
+            root: modelRoot,
+            summaryModels: [pinnedSummary],
+            verifier: verifier,
+            isRuntimeAvailable: { true },
+            makeBackend: { resolved in
+                #expect(resolved.modelPath == pinnedSummary.path(in: modelRoot, filename))
+                #expect(resolved.modelPin == pinnedSummary.pin)
+                return ScriptedBackend(responses: [
+                    "Q4 Release Checklist",
+                    Self.validSummaryMarkdown,
+                    Self.refinedTitleJSON,
+                ])
+            }
+        )
+
+        let service = MeetingSummaryService(
+            notes: store,
+            hardware: { self.capableIPhone },
+            loadBackend: loader,
+            isSuspended: { false }
+        )
+
+        // Before pinned install, summary fails with .modelNotInstalled (stray root GGUF is not trusted).
+        await service.summarize(noteID: note.id)
+        await service.settle()
+        #expect(await service.state(for: note.id) == .failed(.modelNotInstalled))
+
+        // 2. Install through LocalLLMModelInstall -> ModelRepository.installModel into <root>/models/<id>/<sha>/.
+        let repo = ModelRepository(
+            root: modelRoot,
+            consent: InMemoryConsent(),
+            fetcher: StubSummaryFetcher(payload: payloadData),
+            verifier: verifier
+        )
+        let installer = LocalLLMModelInstall(
+            model: pinnedSummary,
+            root: modelRoot,
+            storage: FakeStorage(availableBytes: 10_000_000_000),
+            online: { true },
+            installAction: { descriptor, progress in
+                try await repo.installModel(descriptor, progress: progress)
+            }
+        )
+        await installer.start().value
+        #expect(installer.state == .idle)
+        #expect(pinnedSummary.ready(in: modelRoot))
+
+        // Prune removes the stray root file while retaining the pinned summary model.
+        ModelRepository.prune(root: modelRoot, retaining: ModelCatalog.retained + [pinnedSummary])
+        #expect(!FileManager.default.fileExists(atPath: stray.path))
+        #expect(pinnedSummary.ready(in: modelRoot))
+
+        // Reset session cache so SummaryModelResolver must verify SHA-256 on disk before loading.
+        verifier.reset()
+
+        // 3. Production resolver loads via ModelDescriptor.path, verifies SHA-256, and persists <id>@<sha>.
+        await service.summarize(noteID: note.id)
+        await service.settle()
+        #expect(await service.state(for: note.id) == .idle)
+
+        let saved = try #require(await store.note(note.id))
+        let summary = try #require(saved.summary)
+        #expect(summary.modelId == pinnedSummary.pin)
+        #expect(summary.markdown.contains("# Meeting Summary"))
+
+        // 4. Corrupting the installed artifact fails verification and rejects summarization.
+        verifier.reset()
+        let installedFile = URL(fileURLWithPath: pinnedSummary.path(in: modelRoot, filename))
+        var corrupted = payloadData
+        corrupted[0] ^= 0xFF
+        try corrupted.write(to: installedFile)
+
+        await service.summarize(noteID: note.id)
+        await service.settle()
+        #expect(await service.state(for: note.id) == .failed(.modelNotInstalled))
+    }
+}
+
+private struct InMemoryConsent: ModelConsentRecords {
+    func consentAt() async -> Date? { nil }
+    func recordConsent() async {}
+    func recordDeclined() async {}
+}
+
+private struct StubSummaryFetcher: ModelFetching {
+    let payload: Data
+
+    func fetch(_ model: ModelDescriptor, into directory: URL,
+               progress: @escaping @Sendable (Int64, Bool) -> Void) async throws {
+        try Data("NOTICE".utf8).write(to: directory.appendingPathComponent(ModelDescriptor.noticeFile))
+        for artifact in model.artifacts {
+            try payload.write(to: directory.appendingPathComponent(artifact.name))
+            progress(Int64(payload.count), true)
+        }
+    }
 }

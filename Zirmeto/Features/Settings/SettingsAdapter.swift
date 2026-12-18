@@ -34,6 +34,7 @@ import ZirmetoNotebook
     var speechModels: SpeechModelsStore? { processing.speechModels }
     var semanticSearchModels: SemanticSearchModelStore? { processing.semanticSearchModels }
     var localLLMModels: LocalLLMModelStore? { processing.localLLMModels }
+    var summaryModels: LocalLLMModelStore? { processing.summaryModels }
     var modelStatuses: [ModelPart: ModelPartStatus] {
         var statuses = processing.models.statuses
         if let speechModels, speechModels.parakeetCapable {
@@ -54,9 +55,11 @@ import ZirmetoNotebook
         speechModels?.refresh()
         semanticSearchModels?.refresh()
         localLLMModels?.refresh()
+        summaryModels?.refresh()
         await speechModels?.settleVerification()
         await semanticSearchModels?.settleVerification()
         await localLLMModels?.settleVerification()
+        await summaryModels?.settleVerification()
         // Model rows must read the newly verified files before Settings publishes its loaded marker.
         await processing.models.refresh()
     }
