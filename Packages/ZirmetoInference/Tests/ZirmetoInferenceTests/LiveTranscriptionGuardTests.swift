@@ -14,7 +14,7 @@ import Testing
 ///   with zero dropped segments.
 /// - Monotonic generation coordination preventing stale wakeups after `stop(noteID:)` or `preempt()`.
 @Suite(.serialized) struct LiveTranscriptionGuardTests {
-    private final class EventGate: Sendable {
+    final class EventGate: Sendable {
         private let lock = Mutex<(signaled: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
 
         func signal() {
@@ -111,7 +111,7 @@ import Testing
             pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false },
                             isMemoryWarningActive: { warning.withLock { $0 } }),
             pollInterval: .seconds(60),
-            onLiveWords: { note, words in
+            onLiveWords: { note, words, _ in
                 #expect(note == id)
                 if words.count == 5 { first.signal() }
                 if words.count == 20 { complete.signal() }
@@ -142,6 +142,24 @@ import Testing
         #expect(!pre.hasPrecomputeCheckpoint(for: id))
     }
 
+    @Test func switchingEnginesBeforeStopDoesNotKeepTheCAFForAnIncompatibleCache() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in })
+        let useCohere = Mutex(true)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: NativeBudget(),
+            mode: { .transcribeWhileRecording }, engine: { useCohere.withLock { $0 } ? .cohere(transcriber) : .none },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false })
+        )
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        await pre.runOnce(noteID: id, captureURL: url)
+        try #require(pre.hasPrecomputeCheckpoint(for: id))
+        useCohere.withLock { $0 = false }
+        #expect(!pre.hasPrecomputeCheckpoint(for: id))
+    }
+
     @Test func cohereLiveImmediateResumeDuringDecodeRejectsOldGeneration() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -159,7 +177,7 @@ import Testing
             checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
             mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
             pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
-            onLiveWords: { _, _ in published.withLock { $0 += 1 }; resumed.signal() }
+            onLiveWords: { _, _, _ in published.withLock { $0 += 1 }; resumed.signal() }
         )
         pre.start(noteID: id, captureURL: url)
         await entered.wait()
@@ -171,6 +189,37 @@ import Testing
         #expect(calls.withLock { $0 } == 2)
         #expect(published.withLock { $0 } == 1)
         #expect(!budget.isHeld)
+    }
+
+    @Test func stoppingAndRemovingAModelMustJoinTheSameInFlightDecode() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), url = root.appendingPathComponent("capture.caf")
+        let budget = NativeBudget(), entered = EventGate(), finish = DispatchSemaphore(value: 0)
+        let transcriber = try HeadStartPrecomputeTests.recordingCohere(root: root, onDecode: { _ in
+            entered.signal()
+            finish.wait()
+        })
+        try Self.writeCAF(to: url, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false })
+        )
+        pre.start(noteID: id, captureURL: url)
+        await entered.wait()
+        #expect(pre.cancelCurrent(noteID: UUID()) == nil)
+        let stop = pre.cancelCurrent(noteID: id)
+        let removal = pre.cancelCurrent()
+        #expect(stop != nil)
+        #expect(stop == removal)
+        #expect(budget.isHeld)
+        finish.signal()
+        await removal?.value
+        await stop?.value
+        #expect(!budget.isHeld)
+        #expect(pre.cancelCurrent() == nil)
+        #expect(!pre.hasPrecomputeCheckpoint(for: id))
     }
 
     @Test func cohereCancelDuringNativeCallLeavesWriterFreeAndRejectsLateWords() async throws {
@@ -188,7 +237,7 @@ import Testing
             checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
             mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
             pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
-            onLiveWords: { _, _ in published.withLock { $0 += 1 } }
+            onLiveWords: { _, _, _ in published.withLock { $0 += 1 } }
         )
         let running = Task { await pre.runOnce(noteID: id, captureURL: url) }
         await entered.wait()
@@ -374,7 +423,7 @@ import Testing
             pressure: PrecomputePressure(isAppActive: { true }, thermalState: { .nominal }, availableMemory: { 2 << 30 },
                                          isLowPowerModeEnabled: { false }, physicalMemory: { 4 << 30 }),
             safetyMarginFrames: 4_800,
-            onLiveWords: { _, words in refWords.withLock { $0 = words } }
+            onLiveWords: { _, words, _ in refWords.withLock { $0 = words } }
         )
         await refPre.runOnce(noteID: refNote.id, captureURL: refURL)
         let expectedWords = refWords.withLock { $0 }
@@ -411,7 +460,7 @@ import Testing
             ),
             safetyMarginFrames: 4_800,
             pollInterval: .seconds(60),
-            onLiveWords: { _, words in
+            onLiveWords: { _, words, _ in
                 latestWords.withLock { $0 = words }
                 if words.count >= 3 { gotFirstBatch.signal() }
                 if words.count >= targetCount { gotAllWords.signal() }
@@ -491,7 +540,7 @@ import Testing
             ),
             safetyMarginFrames: 4_800,
             pollInterval: .seconds(60),
-            onLiveWords: { _, words in
+            onLiveWords: { _, words, _ in
                 collectedWords.withLock { $0 = words }
                 if !words.isEmpty { liveWordsGate.signal() }
             },
@@ -553,7 +602,7 @@ import Testing
             ),
             safetyMarginFrames: 4_800,
             pollInterval: .seconds(60),
-            onLiveWords: { _, words in
+            onLiveWords: { _, words, _ in
                 if !words.isEmpty { gotWords.signal() }
             }
         )

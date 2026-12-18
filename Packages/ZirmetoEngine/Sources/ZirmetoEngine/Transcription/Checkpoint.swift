@@ -9,6 +9,8 @@ public protocol CheckpointStoring: Sendable {
     func save(_ state: CheckpointState, for noteID: UUID) throws
     /// Removes the note's job work (`work/`); nothing when there is none.
     func discard(_ noteID: UUID) throws
+    /// Drop incompatible precomputed cursor data without evicting independently keyed Cohere spans.
+    func discardPrecomputeCursor(_ noteID: UUID) throws
     func exists(_ noteID: UUID) -> Bool
     /// Where a streaming job keeps the note's voice clips (`work/clips.pcm`), beside the checkpoint that counts them;
     /// nil keeps them in memory.
@@ -18,6 +20,7 @@ public protocol CheckpointStoring: Sendable {
 }
 
 extension CheckpointStoring {
+    public func discardPrecomputeCursor(_ noteID: UUID) throws { try discard(noteID) }
     public func clipsURL(for noteID: UUID) -> URL? { nil }
     public func cohereCacheURL(for noteID: UUID) -> URL? { nil }
 }
@@ -130,6 +133,14 @@ public struct CheckpointFiles: CheckpointStoring {
                 throw CheckpointSpaceError()
             }
             throw error
+        }
+    }
+
+    public func discardPrecomputeCursor(_ noteID: UUID) throws {
+        let folder = directory(for: noteID)
+        for name in [Self.backupFilename, Self.filename, Self.clipsFilename] {
+            let url = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
     }
 

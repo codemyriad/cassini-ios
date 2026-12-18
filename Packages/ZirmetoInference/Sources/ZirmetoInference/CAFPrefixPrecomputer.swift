@@ -292,7 +292,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     private let pollInterval: Duration
     private let whistleCheckpointIntervalSeconds: UInt64
     private let onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)?
-    private let onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)?
+    private let onLiveWords: (@Sendable (UUID, [DraftWord], SpeechRecognizer) -> Void)?
     private let onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)?
     private let onBeginAudioWork: (@Sendable () async -> Void)?
     private let onEndAudioWork: (@Sendable () async -> Void)?
@@ -309,7 +309,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         pollInterval: Duration = .milliseconds(500),
         whistleCheckpointIntervalSeconds: UInt64 = defaultWhistleCheckpointIntervalSeconds,
         onCheckpointSaved: (@Sendable (UUID, CheckpointState) -> Void)? = nil,
-        onLiveWords: (@Sendable (UUID, [DraftWord]) -> Void)? = nil,
+        onLiveWords: (@Sendable (UUID, [DraftWord], SpeechRecognizer) -> Void)? = nil,
         onPressureStateChanged: (@Sendable (UUID, PrecomputePressure.YieldReason?) -> Void)? = nil,
         onBeginAudioWork: (@Sendable () async -> Void)? = nil,
         onEndAudioWork: (@Sendable () async -> Void)? = nil
@@ -330,13 +330,9 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     }
 
     public func start(noteID: UUID, captureURL: URL) {
-        let policy = TranscriptionModePolicy.evaluate(
-            rawMode: mode().rawValue,
-            hasForegroundSavedJob: pressure.hasForegroundSavedJob(),
-            manualTranscribeRequested: false,
-            platformSupportsPrecompute: true
-        )
-        guard policy.spawnWorkerDuringRecording else { return }
+        // A foreground job is temporary. Keep the request parked without
+        // loading a model or opening the capture until that job is done.
+        guard mode().allowsPrecomputeDuringRecording else { return }
         // Physical RAM below the 3 GB class floor cannot recover during a recording.
         guard pressure.physicalMemory() >= PrecomputePressure.minimumPhysicalMemoryBytes else { return }
 
@@ -367,20 +363,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     }
 
     public func stop(noteID: UUID) async {
-        let running: (Task<Void, Never>?, CancelFlag?) = state.withLock { s in
-            guard s.noteID == noteID else { return (nil, nil) }
-            s.cancelFlag?.set()
-            s.generation &+= 1
-            let pair = (s.task, s.cancelFlag)
-            s.noteID = nil
-            s.task = nil
-            s.cancelFlag = nil
-            return pair
-        }
-        running.1?.set()
-        wakeSignal.signal()
-        running.0?.cancel()
-        await running.0?.value
+        await cancelCurrent(noteID: noteID)?.value
     }
 
     public func suspend() {
@@ -391,15 +374,17 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
         await cancelCurrent()?.value
     }
 
-    private func cancelCurrent() -> Task<Void, Never>? {
-        // Keep the task reachable until it drains. Stop can still join it and a same-note restart will
-        // serialize behind it instead of waking a cancelled worker and losing the restart.
-        let running = state.withLock { s in
+    // Stop, a saved job and model deletion may overlap. All must join the
+    // same worker until its last native call ends. Only followLoop clears it.
+    func cancelCurrent(noteID: UUID? = nil) -> Task<Void, Never>? {
+        let running = state.withLock { s -> Task<Void, Never>? in
+            if let noteID, s.noteID != noteID { return nil }
             s.cancelFlag?.set()
             return s.task
         }
+        guard let running else { return nil }
         wakeSignal.signal()
-        running?.cancel()
+        running.cancel()
         return running
     }
 
@@ -411,9 +396,18 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
     public func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool {
         // Transcoding to AAC changes the PCM. Preserve the CAF for exact matching even though there is
         // no resumable cursor. This existence check never authorizes reuse of an individual span.
-        if let url = checkpoints.cohereCacheURL(for: noteID), CohereDiskRawCache.hasData(at: url) { return true }
-        guard let loaded = (try? checkpoints.load(noteID)) ?? nil else { return false }
-        return loaded.isPrecompute && loaded.committedPrefix != nil
+        let recognizer: SpeechRecognizer
+        switch engine() {
+        case .none: return false
+        case .cohere:
+            guard let url = checkpoints.cohereCacheURL(for: noteID) else { return false }
+            return CohereDiskRawCache.hasData(at: url)
+        case .parakeet: recognizer = .parakeet
+        case .whistle: recognizer = .whistle
+        }
+        guard let loaded = try? checkpoints.load(noteID) else { return false }
+        return loaded.isPrecompute && loaded.committedPrefix != nil &&
+            loaded.model == recognizer.checkpointModel(language: "")
     }
 
     public func discardPrecomputedSpans(for noteID: UUID) {
@@ -460,13 +454,15 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
 
         while !cancel.isSet && !Task.isCancelled && isCurrent(generation: generation) {
             let epoch = wakeSignal.currentEpoch()
-            let policy = TranscriptionModePolicy.evaluate(
-                rawMode: mode().rawValue,
-                hasForegroundSavedJob: pressure.hasForegroundSavedJob(),
-                manualTranscribeRequested: false,
-                platformSupportsPrecompute: true
-            )
-            guard policy.spawnWorkerDuringRecording else { break }
+            guard mode().allowsPrecomputeDuringRecording else { break }
+            if pressure.hasForegroundSavedJob() {
+                if pausedReason != .foregroundJob {
+                    pausedReason = .foregroundJob
+                    onPressureStateChanged?(noteID, .foregroundJob)
+                }
+                await wakeSignal.wait(since: epoch, timeout: pollInterval, cancel: cancel)
+                continue
+            }
 
             let chosen = engine()
             guard case .none = chosen else {
@@ -666,7 +662,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         // After resuming a long recording, replay cached words as one snapshot. Rebuilding
                         // the entire board for every old phrase makes catch-up quadratic.
                         if words.count > publishedCount, loaded || safe - cursor < UInt64(rate) {
-                            onLiveWords?(noteID, words)
+                            onLiveWords?(noteID, words, .cohereNano)
                             publishedCount = words.count
                         }
                         continue
@@ -922,7 +918,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                 let restoredWords = resumed.draftWords
                 if !restoredWords.isEmpty {
                     config.drafts?.mutate(noteID) { $0.observingWords(restoredWords) }
-                    onLiveWords?(noteID, restoredWords)
+                    onLiveWords?(noteID, restoredWords, .parakeet)
                 }
                 if !trailing.isEmpty {
                     input?.append(trailing)
@@ -974,7 +970,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     let liveWords = st.words.map { DraftWord(speaker: $0.speaker, startMs: $0.startMs, endMs: $0.endMs, text: $0.text) }
                     if !liveWords.isEmpty {
                         config.drafts?.mutate(noteID) { $0.observingWords(liveWords) }
-                        onLiveWords?(noteID, liveWords)
+                        onLiveWords?(noteID, liveWords, .parakeet)
                     }
                     let recognition = RecognitionCheckpoint(st)
                     let minRequired = CommittedPrefix.minRequiredCafSourceFrames(
@@ -1217,7 +1213,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                         segments = loaded.segments
                         reportedLanguage = loaded.reportedLanguage
                         if !segments.isEmpty {
-                            onLiveWords?(noteID, segments.flatMap(\.draftWords))
+                            onLiveWords?(noteID, segments.flatMap(\.draftWords), .whistle)
                         }
                     }
                 }
@@ -1284,7 +1280,7 @@ public final class CAFPrefixPrecomputer: RecordingPrecomputing, Sendable {
                     let segment = TranscriptSegment(text: result.text, start: offset, end: segmentEnd, words: words)
                     if !segment.text.isEmpty {
                         segments.append(segment)
-                        onLiveWords?(noteID, segments.flatMap(\.draftWords))
+                        onLiveWords?(noteID, segments.flatMap(\.draftWords), .whistle)
                     }
                     if let known = TranscriptLanguage.known(result.language) {
                         reportedLanguage = reportedLanguage == nil || reportedLanguage == known ? known : "mul"

@@ -107,7 +107,7 @@ import Testing
                                  availableMemory: { 2 << 30 }, physicalCores: { 4 })
     }
 
-    private func cohereLane(prefix: Data?, final: Data) async throws -> (note: Note, live: [DraftWord], calls: [String]) {
+    private func cohereLane(prefix: Data?, final: Data, switchFromWhistle: Bool = false) async throws -> (note: Note, live: [DraftWord], calls: [String]) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try NoteStore(root: root.appendingPathComponent("notes"))
@@ -124,19 +124,37 @@ import Testing
         })
         if let prefix {
             try Self.writeCAF(to: url, pcm: prefix, finalized: false)
+            let useCohere = Mutex(!switchFromWhistle)
+            let whistle = CAFPrefixPrecomputer.WhistleEngine(
+                acceptance: { WhistleCapability(arm64: true, operatingSystemSupported: true, cpuSupported: true,
+                                                bundleVerified: true, pipelineAccepted: true, deviceAccepted: true) },
+                backend: Self.deterministicWhistleBackend(), skipBundleVerification: true)
             let follower = CAFPrefixPrecomputer(
-                checkpoints: files, budget: budget, mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+                checkpoints: files, budget: budget, mode: { .transcribeWhileRecording },
+                engine: { useCohere.withLock { $0 } ? .cohere(transcriber) : .whistle(whistle) },
                 pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 }, isLowPowerModeEnabled: { false }),
-                onLiveWords: { _, words in live.withLock { $0 = words } }
+                onLiveWords: { _, words, _ in live.withLock { $0 = words } }
             )
+            if switchFromWhistle {
+                await follower.runOnce(noteID: note.id, captureURL: url)
+                try #require(follower.hasPrecomputeCheckpoint(for: note.id))
+                useCohere.withLock { $0 = true }
+                #expect(!follower.hasPrecomputeCheckpoint(for: note.id))
+            }
             await follower.runOnce(noteID: note.id, captureURL: url)
             #expect(follower.hasPrecomputeCheckpoint(for: note.id))
-            #expect(try files.load(note.id) == nil)
+            if !switchFromWhistle {
+                #expect(try files.load(note.id) == nil)
+                useCohere.withLock { $0 = false }
+                #expect(!follower.hasPrecomputeCheckpoint(for: note.id))
+                useCohere.withLock { $0 = true }
+            }
             #expect(!budget.isHeld)
             #expect(calls.withLock { $0.count } == 4)
             // A pause/resume on the same writer cannot flush or re-decode the last open phrase.
             await follower.runOnce(noteID: note.id, captureURL: url)
             #expect(calls.withLock { $0.count } == 4)
+            await follower.stop(noteID: note.id)
         }
         calls.withLock { $0.removeAll() }
         try Self.writeCAF(to: url, pcm: final, finalized: true)
@@ -157,6 +175,99 @@ import Testing
         return (try #require(await store.note(note.id)), live.withLock { $0 }, calls.withLock { $0 })
     }
 
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func continueTakesTheLiveBudgetThroughSpeakerAnalysisAndReturnsItBeforeStop() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = "zirmeto.live-priority.\(UUID())"
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        let notes = try NoteStore(root: root.appendingPathComponent("notes"))
+        try await notes.load()
+        let jobs = JobStore(repository: JobRepository(root: root))
+        let clock = FakeClock()
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!, clock: clock, defaultLanguage: "en")
+        let liveID = UUID(), liveURL = root.appendingPathComponent("live.caf")
+        let budget = NativeBudget(), blocked = Mutex(false), starts = Mutex(0)
+        let ready = LiveTranscriptionGuardTests.EventGate(), parked = LiveTranscriptionGuardTests.EventGate()
+        let resumed = LiveTranscriptionGuardTests.EventGate(), speakers = Mutex(false)
+        let transcriber = try Self.recordingCohere(root: root)
+        let pre = CAFPrefixPrecomputer(
+            checkpoints: CheckpointFiles(noteDirectory: { _ in root }), budget: budget,
+            mode: { .transcribeWhileRecording }, engine: { .cohere(transcriber) },
+            pressure: .init(thermalState: { .nominal }, availableMemory: { 2 << 30 },
+                            hasForegroundSavedJob: { blocked.withLock { $0 } }, isLowPowerModeEnabled: { false }),
+            pollInterval: .seconds(60), onLiveWords: { _, _, _ in ready.signal() },
+            onPressureStateChanged: { _, reason in if reason == .foregroundJob { parked.signal() } },
+            onBeginAudioWork: {
+                if starts.withLock({ $0 += 1; return $0 }) > 1 { resumed.signal() }
+            }
+        )
+        // Cohere's whole-file speaker pass checks model status after the word
+        // decoder released its budget and before acquiring it for analysis.
+        let analyzer = DeterministicSpeakerAnalyzer(engines: DeterministicSpeakerEngines(), beforeAnalysis: {
+            #expect(!budget.isHeld)
+            #expect(blocked.withLock { $0 })
+            pre.start(noteID: liveID, captureURL: liveURL)
+            await parked.wait()
+            #expect(!budget.isHeld)
+            #expect(starts.withLock { $0 } == 1)
+        })
+        let runner = TranscriptionJob(
+            notes: notes, transcriber: transcriber, analyzer: analyzer, checkpoints: CheckpointFiles(notes: notes),
+            provenance: ProvenanceFiles(notes: notes), host: TestJobHost(store: notes, identifySpeakers: true) { _ in
+                #expect(blocked.withLock { $0 })
+                speakers.withLock { $0 = true }
+            }, clock: clock, budget: budget, availableMemory: { 2 << 30 })
+        let coordinator = TranscriptionCoordinator(.init(
+            jobs: jobs, notes: notes, runner: runner, checkpoints: NoteWorkFolders(notes: notes),
+            consent: ModelConsent { _, _ in true }, notifier: FakeNotifier(), background: FakeBackgroundRunner(),
+            clock: clock, recognizer: SpeechRecognizer.cohereNano.rawValue,
+            onPreemptPrecompute: { await pre.preempt() }), settings: settings)
+        coordinator.onRecordingWorkBlocked = { active in
+            blocked.withLock { $0 = active }
+            pre.wake()
+        }
+        try await coordinator.reconcileOnStart()
+        var saved = Note(title: "Saved", audioFilename: "capture.caf")
+        saved.duration = 6
+        try await notes.save(saved)
+        try Self.writeCAF(to: notes.audioURL(for: saved), pcm: Self.make48kPCM16LE(seconds: 6), finalized: true)
+        settings.queueHold = .user
+        try await jobs.enqueue(saved.id, kind: .transcribe, language: "", now: clock.now,
+                               recognizer: SpeechRecognizer.cohereNano.rawValue)
+        try Self.writeCAF(to: liveURL, pcm: Self.make48kPCM16LE(seconds: 3), finalized: false)
+        pre.start(noteID: liveID, captureURL: liveURL)
+        await ready.wait()
+        #expect(budget.isHeld)
+        coordinator.continueQueue()
+        await coordinator.awaitIdle()
+        #expect(await jobs.all().isEmpty)
+        #expect(speakers.withLock { $0 })
+        #expect(!blocked.withLock { $0 })
+        await resumed.wait()
+        #expect(budget.isHeld)
+        await pre.stop(noteID: liveID)
+        #expect(!budget.isHeld)
+    }
+
+    private func normalized(_ note: Note) -> [DraftWord] {
+        note.transcript.flatMap(\.draftWords).map {
+            var word = $0
+            word.speaker = String($0.speaker.split(separator: "_").last ?? "")
+            return word
+        }
+    }
+
+    @Test func switchingFromWhistleMustKeepTheNewCohereHitsThroughStop() async throws {
+        let pcm = Self.make48kPCM16LE(seconds: 6)
+        let warm = try await cohereLane(prefix: pcm, final: pcm, switchFromWhistle: true)
+        let cold = try await cohereLane(prefix: nil, final: pcm)
+        #expect(warm.calls == Array(cold.calls.suffix(2)))
+        #expect(normalized(warm.note) == normalized(cold.note))
+    }
+
     @Test func cohereReplaysClosedSpansOnStopAndChecksRepairedAudioByContent() async throws {
         let original = Self.make48kPCM16LE(seconds: 6)
         let changedFirst = Self.make48kPCM16LE(seconds: 7).suffix(96_000)
@@ -173,13 +284,6 @@ import Testing
             } else {
                 #expect(warm.calls.first == cold.calls.first)
                 #expect(warm.note.transcript.flatMap(\.draftWords).first?.text == "Buonasera")
-            }
-            func normalized(_ note: Note) -> [DraftWord] {
-                note.transcript.flatMap(\.draftWords).map {
-                    var word = $0
-                    word.speaker = String($0.speaker.split(separator: "_").last ?? "")
-                    return word
-                }
             }
             #expect(normalized(warm.note) == normalized(cold.note))
             #expect(Set(normalized(warm.note).map(\.speaker)) == ["one", "two"])
@@ -1152,8 +1256,12 @@ private struct DeterministicSpeakerEngines: SpeakerEngines {
 private struct DeterministicSpeakerAnalyzer: SpeakerAnalyzing {
     let engines: any SpeakerEngines
     var turns: [SpeakerTurn] = []
+    var beforeAnalysis: (@Sendable () async -> Void)?
     var modelInstallBytes: Int64 { 0 }
-    func modelStatus() async -> ModelPartStatus { .ready }
+    func modelStatus() async -> ModelPartStatus {
+        await beforeAnalysis?()
+        return .ready
+    }
     func refreshModelStatus() async -> ModelPartStatus { .ready }
     func printsReady() async -> Bool { true }
     func installModels(progress: @escaping @Sendable (InstallProgress) -> Void) async throws {}

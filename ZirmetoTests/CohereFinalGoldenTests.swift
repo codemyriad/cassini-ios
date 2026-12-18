@@ -56,8 +56,14 @@ final class CohereFinalGoldenTests: XCTestCase {
         // Select Cohere, then remove it (D117) -> falls back to Whistle and deletes files on disk.
         store.refreshCohere()
         await store.settleVerification()
+        var choices: [SpeechRecognizer] = []
+        store.onChange = { [weak store] in
+            if let current = store?.displayRecognizer { choices.append(current) }
+        }
         store.choose(.cohereNano)
         XCTAssertEqual(store.displayRecognizer, .cohereNano)
+        store.choose(.cohereNano)
+        XCTAssertEqual(choices, [.cohereNano])
 
         let fellBackToWhistle = try await store.removeCohereNano()
         XCTAssertTrue(fellBackToWhistle)

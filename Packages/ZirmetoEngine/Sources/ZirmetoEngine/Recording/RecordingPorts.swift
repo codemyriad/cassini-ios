@@ -63,9 +63,9 @@ public protocol RecordingPrecomputing: Sendable {
     func stop(noteID: UUID) async
     /// Cancel this generation synchronously before a rapid resume can start another one. Capture never waits.
     func suspend()
-    /// Immediately preempts any active follower (pause, interruption, backgrounding, manual transcribe, trash).
+    /// Drains the current follower before a saved job or model removal uses its resources.
     func preempt() async
-    /// True when a precompute checkpoint exists on disk for `noteID` (so Stop preserves `capture.caf` for resume).
+    /// True when the selected engine can use precomputed work for `noteID` (so Stop preserves `capture.caf`).
     func hasPrecomputeCheckpoint(for noteID: UUID) -> Bool
     /// Drop any raw results when Stop won't hand the original audio to a job.
     func discardPrecomputedSpans(for noteID: UUID)

@@ -92,12 +92,19 @@ public final class RecordingController {
         didSet {
             if !isAppActive {
                 parts.precompute?.suspend()
-            } else if let active = state.activeRecording, active.pause == nil, let url = captureURL,
-                      parts.settings.transcriptionMode.allowsPrecomputeDuringRecording {
-                parts.precompute?.start(noteID: active.noteID, captureURL: url)
+            } else {
+                resumeRecordingWorkIfActive()
             }
         }
     }
+    /// Re-evaluate the live recording after a saved job releases the worker
+    /// or the selected model changes. Never resume capture on the user's behalf.
+    public func resumeRecordingWorkIfActive() {
+        guard isAppActive, let active = state.activeRecording, active.pause == nil, let url = captureURL,
+              parts.settings.transcriptionMode.allowsPrecomputeDuringRecording else { return }
+        parts.precompute?.start(noteID: active.noteID, captureURL: url)
+    }
+
     /// The compression of a finished recording failed; its original audio stays the recording.
     @ObservationIgnored public var onCompressionFailed: (@MainActor (UUID) -> Void)?
 

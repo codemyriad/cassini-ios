@@ -149,16 +149,19 @@ import ZirmetoWhistle
             || (recognizer == .parakeet && canChooseParakeet)
             || (recognizer == .cohereNano && canChooseCohere)
         guard allowed else { return }
+        let previous = preference
         switch recognizer {
         case .whistle: preference = .whistle
         case .parakeet: preference = .parakeet
         case .cohereNano: preference = .cohereNano
         case .appleSpeech: return
         }
+        guard previous != preference else { return }
         defaults.set(preference.rawValue, forKey: Key.preference)
         let value = preference
         selection.withLock { $0.preference = value }
         updatePromotion()
+        onChange()
     }
 
     /// Removes the downloaded Parakeet Ultra files off-main, resets an explicit Parakeet preference, and publishes

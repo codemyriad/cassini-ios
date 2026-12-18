@@ -83,6 +83,7 @@ extension RecordingController {
         setFinalizing(id, true)
         parts.handoff.audioFinalizing(id)
         let preserveCAFForResume = transcribe && (parts.precompute?.hasPrecomputeCheckpoint(for: id) ?? false)
+        if transcribe && !preserveCAFForResume { parts.precompute?.discardPrecomputedSpans(for: id) }
         compressions[id] = Task { [weak self] in
             guard let self else { return }
             defer { compressions[id] = nil } // Last, so `settle()` waits for the hand-off too.

@@ -8,6 +8,42 @@ import ZirmetoNotebook
 @MainActor @Suite(.serialized) struct TranscriptionCoordinatorTests {
     // MARK: Order, stop and holds
 
+    @Test func continuingAQueueAndRemovingModelsBothDrainAnExistingFollower() async throws {
+        var drains = 0
+        let h = try QueueHarness(onPreemptPrecompute: { drains += 1 })
+        defer { h.tearDown() }
+        var blockedStates = [Bool]()
+        h.coordinator.onRecordingWorkBlocked = { blockedStates.append($0) }
+        try await h.start()
+        h.settings.queueHold = .user
+        let id = try await h.note("Saved")
+        try await h.jobs.enqueue(id, kind: .transcribe, language: "", now: h.clock.now)
+        h.coordinator.continueQueue()
+        let run = try await h.run(0)
+        #expect(drains == 1)
+        #expect(blockedStates == [true])
+        let blocked = try await h.coordinator.withIdleModelExclusion { true }
+        #expect(blocked == nil)
+        run.finish(.done)
+        await h.coordinator.awaitIdle()
+        #expect(blockedStates == [true, false])
+        let removal = try await h.coordinator.withIdleModelExclusion {
+            #expect(drains == 2)
+            #expect(blockedStates.last == true)
+            return true
+        }
+        #expect(removal == true)
+        do {
+            let _: Bool? = try await h.coordinator.withIdleModelExclusion {
+                #expect(drains == 3)
+                #expect(blockedStates.last == true)
+                throw CancellationError()
+            }
+            Issue.record("Cancellation was swallowed")
+        } catch is CancellationError {}
+        #expect(blockedStates == [true, false, true, false, true, false])
+    }
+
     // ports: ProcessingCoordinatorTest#jobsRunOneAtATimeInQueueOrder
     @Test func jobsRunOneAtATimeInQueueOrder() async throws {
         let h = try QueueHarness(); defer { h.tearDown() }
