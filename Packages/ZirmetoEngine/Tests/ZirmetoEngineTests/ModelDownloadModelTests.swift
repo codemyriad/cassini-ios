@@ -344,9 +344,8 @@ import ZirmetoNotebook
     }
 
     // ports: ModelDownloadViewModelTest#showsTheMissingPartsWithTheirSizesAndTheSpaceTheInstallNeeds (the figures)
-    /// On a Parakeet device speech shows Ultra's download ("443 MB", D16: the speech detector has no row of its own),
-    /// the speakers part both speaker models', the body their total, and the space check asks for the whole install,
-    /// the detector included (Android's `ModelPlan`). iOS shows the two speaker models as one part.
+    /// The speech row advertises Ultra alone. A fresh transfer and the install space both include
+    /// the shared speech detector, which has no row of its own.
     @Test func aParakeetDeviceShowsEachPartsDownloadAndTheSpaceOfTheWholeInstall() {
         let fresh = ModelPlan.of { _ in false }
         let plan = ModelDownloadPlan.plan(speech: .notDownloaded, speakers: .notDownloaded, forNote: false,
@@ -356,10 +355,12 @@ import ZirmetoNotebook
         let speech: Int64 = 465_446_146, speakers: Int64 = 64_915_668 + 27_138_478
         #expect(plan.downloadBytes == [.speech: speech, .speakers: speakers])
         #expect(plan.totalDownloadBytes == fresh.totalBytes - ModelCatalog.vad.downloadBytes)
+        #expect(plan.remainingDownloadBytes == fresh.totalBytes)
         #expect(plan.requiredFreeBytes == fresh.requiredFreeBytes, "the speech detector counts in the free space")
         #expect(SizeText(bytes: plan.downloadBytes[.speech]!).english() == "444 MB", "D4 and D16")
         #expect(SizeText(bytes: plan.downloadBytes[.speakers]!).english() == "88 MB")
         #expect(SizeText(bytes: plan.totalDownloadBytes!).english() == "532 MB")
+        #expect(SizeText(bytes: fresh.totalBytes).english() == "533 MB")
         #expect(SizeText(bytes: plan.requiredFreeBytes).english() == "1.2 GB")
     }
 

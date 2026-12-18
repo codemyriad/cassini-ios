@@ -46,7 +46,7 @@ final class ModelDownloadFlowTests: XCTestCase {
                           "the language's name, as Settings shows it, not its code: \(name)")
         } else {
             XCTAssertEqual(part(app, "Speech recognition").label, "Speech recognition, 444 MB")
-            XCTAssertTrue(app.staticTexts["modelDownloadRemaining"].label.contains("532\u{00A0}MB left to download"))
+            XCTAssertTrue(app.staticTexts["modelDownloadRemaining"].label.contains("533\u{00A0}MB left to download"))
             XCTAssertFalse(language.exists, "Parakeet hears the language")
         }
 
@@ -95,8 +95,8 @@ final class ModelDownloadFlowTests: XCTestCase {
         XCTAssertEqual(part(app, "Speech recognition").label, "Speech recognition, 444 MB")
         XCTAssertEqual(part(app, "Telling speakers apart").label, "Telling speakers apart, 62 MB")
         XCTAssertEqual(part(app, "Recognising saved voices").label, "Recognising saved voices, 26 MB")
-        // The figure keeps its unit on its line: a no-break space.
-        XCTAssertEqual(app.staticTexts["modelDownloadRemaining"].label, "532\u{00A0}MB left to download")
+        // A fresh transfer includes the shared speech detector. Keep the unit beside the figure.
+        XCTAssertEqual(app.staticTexts["modelDownloadRemaining"].label, "533\u{00A0}MB left to download")
         let sources = app.buttons["modelDownloadSources"]
         XCTAssertTrue(sources.exists)
         XCTAssertTrue(sources.label.contains("Needs about 1.2 GB free to install. Each file is checked before it’s used."), sources.label)

@@ -4,10 +4,9 @@ import ZirmetoNotebook
 
 /// The models a job still needs, the download each one shows and the free space their install asks for, as the Model
 /// download screen shows them. On a Parakeet device (decision D2) the figures are the catalog's (`ModelPlan`): speech
-/// shows Ultra's download alone, as D16's model rows do (its speech detector, under 1 MB, has no row of its own but is
-/// installed with it and counts in the free space); the speakers row shows the download of each speaker model still
-/// missing; the free space is the whole install's. On a device that keeps Apple Speech the speech part is Apple's
-/// assets, whose size iOS does not tell: it shows none, and the free space uses an estimate (`speechInstallBytes`).
+/// shows Ultra's download alone. A missing speech detector counts toward the remaining transfer and install space.
+/// The two speaker models share one install group and show their sizes separately. Apple Speech provides no advance
+/// size, so the screen omits the total and estimates the required space.
 public struct ModelDownloadPlan: Hashable, Sendable {
     /// Missing parts, in `ModelPart` order.
     public var missing: [ModelPart]
@@ -124,9 +123,7 @@ public struct ModelDownloadPlan: Hashable, Sendable {
         part == .speakers ? ModelPart.speakers.models + ModelPart.voices.models : part.models
     }
 
-    /// The download a part shows when nothing of it is installed: Ultra's for speech ("443 MB", D16; the speech
-    /// detector has no row of its own), the diarizer and CAM++ for the speakers row (Settings shows the voices row as
-    /// coming with it).
+    /// The advertised download covers Ultra for speech and both the diarizer and CAM++ for speakers.
     public static func fullDownloadBytes(_ part: ModelPart) -> Int64 {
         if part == .speech { return part.primary.downloadBytes }
         return models(of: part == .voices ? .speakers : part).reduce(0) { $0 + $1.downloadBytes }
@@ -134,8 +131,7 @@ public struct ModelDownloadPlan: Hashable, Sendable {
 
     public var isEmpty: Bool { missing.isEmpty }
 
-    /// The one-time download the body quotes ("about 531 MB"): the sum of the parts' downloads, nil when a part shows
-    /// none.
+    /// Sum of the advertised model sizes. The transfer shown on the consent screen uses remainingDownloadBytes.
     public var totalDownloadBytes: Int64? {
         guard !missing.isEmpty, missing.allSatisfy({ downloadBytes[$0] != nil }) else { return nil }
         return missing.reduce(0) { $0 + (downloadBytes[$1] ?? 0) }
