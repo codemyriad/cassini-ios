@@ -83,10 +83,20 @@ public struct PortableExportService: Sendable {
             current.segments = note.transcript
             current.speakers = note.speakers ?? []
             current.language = note.language
-            if note.selectedVersionID == nil { current.writingDown = note.recordingDetails?.writingDown }
-            // An imported version is sealed again only over audio that vouches for it; otherwise the newest version
-            // made here is the default.
-            if current.segments.isEmpty || (!verified && note.showsImportedVersion), let last = versions.popLast() { current = last }
+            if current.segments.isEmpty {
+                // Preserve an actual selected result. A loose hint on a note with no version cannot claim a style.
+                if !note.showsStyledNoSpeechResult || !Self.hasEmptyResult(current, source: source) {
+                    current.writingDown = nil
+                }
+            } else if note.selectedVersionID == nil {
+                current.writingDown = note.recordingDetails?.writingDown
+            }
+            // Older unversioned no-speech results still use the newest local words. An imported version needs
+            // verified source audio before it may be sealed again.
+            if (current.segments.isEmpty && current.writingDown?.transcriptStyle == nil) || (!verified && note.showsImportedVersion),
+               let last = versions.lastIndex(where: { !$0.segments.isEmpty }) {
+                current = versions.remove(at: last)
+            }
             for (index, version) in versions.enumerated() {
                 try Task.checkCancellation()
                 let next = work.appendingPathComponent("version-\(index).opus")
@@ -108,11 +118,18 @@ public struct PortableExportService: Sendable {
         }
     }
 
-    /// The versions besides the current one that the export adds as variants, oldest first: the ones with words made
-    /// on this device. An imported version is either kept by its verified source or not sealed again.
+    /// An imported empty version needs its style and empty payload verified against the source variant.
+    private static func hasEmptyResult(_ version: TranscriptVersion, source: ZirmetoDocument?) -> Bool {
+        if version.isLocalTranscript { return true }
+        guard let id = version.portableID, let style = version.writingDown?.transcriptStyle,
+              let source, source.state == .ok, source.transcriptStyles[Data(id.utf8)] == style else { return false }
+        return source.variants.first { $0.id.utf8.elementsEqual(id.utf8) }?.transcript?.words.isEmpty == true
+    }
+
+    /// Local results besides the current one, oldest first. A verified source already keeps its imported variants.
     static func versionsToSeal(of note: Note) -> [TranscriptVersion] {
         (note.versions ?? []).filter { version in
-            version.id != note.selectedVersionID && !version.segments.isEmpty && version.portableID == nil
+            version.id != note.selectedVersionID && version.isLocalTranscript
         }
     }
 

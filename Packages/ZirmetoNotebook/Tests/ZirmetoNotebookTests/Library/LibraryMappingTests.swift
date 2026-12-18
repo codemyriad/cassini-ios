@@ -260,6 +260,23 @@ struct LibraryMappingTests {
         #expect(LibraryMapping.recordingCard(.active(active)) == .init(noteID: id, title: "Standup", elapsed: 1_447, paused: true))
     }
 
+    @Test func emptyStyledResultKeepsItsLibraryActionsAfterAFailedRetry() {
+        var saved = note("Silence")
+        saved.saveTranscriptionVersion(id: UUID(), date: now, writingDown: .init(transcriptStyle: .clean))
+        saved.status = .failed
+        let retry = job(saved.id, .failed, kind: .transcribeAgain)
+        let facts = RowFacts(saved, jobState: .failed, activeNoteID: nil)
+        #expect(facts.audioKind == .document && facts.documentState == .ok)
+        #expect(RowStatus.of(facts) == .failed)
+        #expect(LibraryMapping.transcribeAction(saved, job: retry, voiceModelReady: false)
+            == .transcribeAgain(nextVersion: 2, namesCarry: false))
+        for state in [DocumentState.unverified, .unknownFormat] {
+            saved.document = DocumentInfo(state: state)
+            #expect(RowFacts(saved, jobState: .failed, activeNoteID: nil).documentState == state)
+            #expect(LibraryMapping.transcribeAction(saved, job: retry, voiceModelReady: false) == .transcribeAgainUnavailable)
+        }
+    }
+
     // ports: LibraryMappingTest#actionsSheetRows
     @Test func actionsSheetRows() {
         let plain = note("p")

@@ -90,9 +90,19 @@ extension Note {
         saveCurrentVersion(kind, id: versionID, date: date, editedFrom: selectedVersionID)
     }
 
+    /// A completed styled decode owns a version even when it found no words. Only a fresh decoder result
+    /// can create one, so an empty edit or a loose style on an old note cannot manufacture a completion.
+    package mutating func saveTranscriptionVersion(id: UUID, date: Date, writingDown: RecordingDetails.WritingDown?) {
+        selectedVersionID = nil
+        setWritingDown(writingDown)
+        saveCurrentVersion(.transcription, id: id, date: date, editedFrom: nil,
+                           keepEmpty: writingDown?.transcriptStyle != nil)
+    }
+
     /// `saveCurrentVersion(_:id:date:)` for a transcript that is an edited copy of version `base`.
-    mutating func saveCurrentVersion(_ kind: TranscriptVersionKind, id versionID: UUID, date: Date, editedFrom base: UUID?) {
-        guard !transcript.isEmpty else { return }
+    mutating func saveCurrentVersion(_ kind: TranscriptVersionKind, id versionID: UUID, date: Date,
+                                     editedFrom base: UUID?, keepEmpty: Bool = false) {
+        guard keepEmpty || !transcript.isEmpty else { return }
         guard shownVersionIndex == nil else { return }
         var history = versions ?? []
         var version = TranscriptVersion(kind: kind, segments: transcript, speakers: speakers ?? [], language: language)
@@ -124,6 +134,14 @@ extension Note {
 
     /// The id of the selected version when it holds the transcript and speakers shown.
     public var shownVersionID: UUID? { shownVersionIndex.flatMap { versions?[$0].id } }
+
+    /// Only a selected decoder result or a verified imported variant can establish a styled no-speech result.
+    package var showsStyledNoSpeechResult: Bool {
+        guard transcript.isEmpty, let index = shownVersionIndex, let version = versions?[index],
+              version.writingDown?.transcriptStyle != nil else { return false }
+        return version.isLocalTranscript ||
+            (version.kind == .imported && version.portableID?.isEmpty == false && document?.state == .ok)
+    }
 
     /// The index of the selected version when it holds the transcript and speakers shown.
     var shownVersionIndex: Int? {

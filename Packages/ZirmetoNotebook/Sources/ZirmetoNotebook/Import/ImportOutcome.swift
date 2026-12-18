@@ -80,6 +80,6 @@ public enum ImportedNote {
     /// Whether a just imported note may be queued for transcription on its own: never when it brought a transcript
     /// it can show, nor for a document in a newer format, nor when its audio does not play.
     public static func wantsTranscription(_ note: Note) -> Bool {
-        note.transcript.isEmpty && note.audio.isPlayable && note.document?.state != .unknownFormat
+        note.transcript.isEmpty && !note.showsStyledNoSpeechResult && note.audio.isPlayable && note.document?.state != .unknownFormat
     }
 }

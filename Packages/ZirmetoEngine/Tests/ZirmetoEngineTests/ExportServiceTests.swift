@@ -170,6 +170,140 @@ struct ExportServiceTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func emptyStyledResultSurvivesEarlierWordsAndVersionSwitching(imported: Bool) async throws {
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root); try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let source = base.appendingPathComponent(imported ? "source.opus" : "source.m4a")
+        if imported {
+            try Data(ImportFixtures.document("Earlier", title: "Meeting")).write(to: source)
+            let original = try #require(PortableTranscript.read(from: source))
+            var note = ImportedNote.make(id: h.noteID, displayName: nil, fallbackTitle: "Meeting",
+                                         sha256: "", importedAt: Date(), audio: .init(filename: "audio.m4a", duration: 10),
+                                         document: original)
+            note.duration = 10
+            try await h.notes.save(note)
+        } else {
+            try Data(ImportFixtures.m4a).write(to: source)
+            let prior = CohereStyleVectorTests.Speech(text: "Earlier", style: .verbatim)
+            #expect(await h.run(transcriptStyle: .verbatim, using: prior).outcome == .done)
+        }
+        let clean = CohereStyleVectorTests.Speech(text: "", style: .clean)
+        #expect(await h.run(kind: .transcribeAgain, using: clean).outcome == .done)
+        var saved = try #require(try NoteRepository(root: h.root).load().notes.first)
+        #expect(saved.transcript.isEmpty && saved.versions?.count == 2)
+        let earlier = try #require(saved.versions?.first?.id)
+        let portable = PortableExportService(audio: FakeAudioProcessing(), provenance: h.provenanceFiles,
+                                             unassignedLabel: "Unknown speaker")
+        for showEarlier in [false, true] {
+            if showEarlier { saved.selectVersion(earlier) }
+            #expect(!ArchiveContents.preservesOriginal(saved))
+            let folder = base.appendingPathComponent("selection-\(showEarlier)")
+            let single = try await portable.export(saved, original: source, playable: source, into: folder, filename: "single")
+            let archive = try await portable.archiveSnapshot(saved, original: source, playable: source, into: folder)
+            for output in [single, archive] {
+                let result = try #require(PortableTranscript.read(from: output))
+                #expect(result.selected?.segments.isEmpty == !showEarlier)
+                let empty = result.versions.filter { $0.segments.isEmpty }
+                #expect(empty.count == 1)
+                #expect(empty.first?.writingDown?.transcriptStyle == .clean)
+                #expect(empty.first?.portableID != nil)
+                let words = try #require(result.versions.first { !$0.segments.isEmpty })
+                #expect(words.writingDown?.transcriptStyle == (imported ? nil : .verbatim))
+            }
+        }
+    }
+
+    @Test func emptyStyledResultsWithIdenticalPayloadsKeepDistinctStyles() async throws {
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root); try? FileManager.default.removeItem(at: base) }
+        for style in [TranscriptStyle.verbatim, .clean] {
+            let speech = CohereStyleVectorTests.Speech(text: "", style: style)
+            #expect(await h.run(transcriptStyle: style, using: speech).outcome == .done)
+        }
+        let saved = try #require(try NoteRepository(root: h.root).load().notes.first)
+        #expect(Set((saved.versions ?? []).map(\.id)).count == 2)
+        try Data(ImportFixtures.m4a).write(to: h.audioURL)
+        let output = try await PortableExportService(audio: FakeAudioProcessing(), provenance: h.provenanceFiles,
+                                                     unassignedLabel: "Unknown speaker")
+            .export(saved, original: h.audioURL, playable: h.audioURL, into: base, filename: "empty")
+        let result = try #require(PortableTranscript.read(from: output))
+        #expect(Set(result.versions.compactMap(\.portableID)).count == 2)
+        #expect(result.versions.map { $0.writingDown?.transcriptStyle } == [.verbatim, .clean])
+        #expect(result.selected?.writingDown?.transcriptStyle == .clean)
+    }
+
+    @Test func emptyTranscriptWithoutAVersionCannotClaimAStyle() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        var note = Note(title: "No saved result")
+        note.status = .ready
+        note.setWritingDown(.init(transcriptStyle: .clean))
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let source = base.appendingPathComponent("source.m4a")
+        try Data(ImportFixtures.m4a).write(to: source)
+        let output = try await PortableExportService(audio: FakeAudioProcessing(), provenance: FakeProvenance(),
+                                                     unassignedLabel: "Unknown speaker")
+            .export(note, original: source, playable: source, into: base, filename: "empty")
+        let result = try #require(PortableTranscript.read(from: output))
+        #expect(result.selected?.writingDown?.transcriptStyle == nil)
+        let imported = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Audio", sha256: "", importedAt: Date(),
+                                         audio: .init(filename: "empty.opus", duration: 10), document: result)
+        #expect(ImportedNote.wantsTranscription(imported), "Plain audio exported with an empty body can still transcribe")
+        let unstyled = TranscriptVersion(kind: .transcription, segments: [], speakers: [])
+        note.versions = [unstyled]
+        note.selectedVersionID = unstyled.id
+        #expect(!note.showsStyledNoSpeechResult)
+    }
+
+    @Test(arguments: [DocumentState.ok, .staleAudio, .unverified, .unknownFormat])
+    func emptyImportedStyleRequiresItsVerifiedVariant(_ state: DocumentState) async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let earlier = try ImportFixtures.documentWithPrivateData()
+        let styled = try ZirmetoDocument.create(earlier, transcript: Transcript([]), title: "Two", processing: JSONObject(),
+                                                existing: ZirmetoDocument.read(earlier), transcriptStyle: .verbatim)
+        let bytes: [UInt8]
+        switch state {
+        case .ok: bytes = styled
+        case .staleAudio: bytes = try ImportFixtures.staleTwin(styled)
+        case .unverified: bytes = try ImportFixtures.unverifiedTwin(styled)
+        case .unknownFormat:
+            let comments = ZirmetoDocument.read(styled).comments.map {
+                $0.hasPrefix("CASSINI_FORMAT=") ? "CASSINI_FORMAT=org.cassini.portable-meeting/2" : $0
+            }
+            bytes = try OggOpus.mux(OggOpus.read(styled), tags: ZirmetoDocument.tagsPacket(comments))
+        default: throw CancellationError()
+        }
+        let source = base.appendingPathComponent("source.opus")
+        try Data(bytes).write(to: source)
+        let imported = try #require(PortableTranscript.read(from: source))
+        try #require(imported.state == state)
+        var note = ImportedNote.make(id: UUID(), displayName: nil, fallbackTitle: "Two", sha256: "", importedAt: Date(),
+                                     audio: .init(filename: "source.opus", duration: 10), document: imported)
+        #expect(note.showsStyledNoSpeechResult == (state == .ok))
+        #expect(ImportedNote.wantsTranscription(note) == (state == .staleAudio || state == .unverified),
+                "Only a verified no-speech result can suppress automatic transcription of a supported format")
+        let service = PortableExportService(audio: FakeAudioProcessing(), provenance: FakeProvenance(),
+                                            unassignedLabel: "Unknown speaker")
+        if state == .ok {
+            let copy = try await service.export(note, original: source, playable: source, into: base, filename: "verified")
+            #expect(PortableTranscript.read(from: copy)?.selected?.writingDown?.transcriptStyle == .verbatim)
+            let index = try #require(note.shownVersionIndex)
+            note.versions?[index].writingDown = .init(transcriptStyle: .clean)
+            note.setWritingDown(.init(transcriptStyle: .clean))
+            let changed = try await service.export(note, original: source, playable: source, into: base, filename: "changed")
+            #expect(PortableTranscript.read(from: changed)?.selected?.writingDown?.transcriptStyle == nil)
+        } else {
+            note.saveTranscriptionVersion(id: UUID(), date: Date(), writingDown: .init(transcriptStyle: .clean))
+            let single = try await service.export(note, original: source, playable: source, into: base, filename: "single")
+            let archive = try await service.archiveSnapshot(note, original: source, playable: source, into: base)
+            #expect(try Data(contentsOf: single) == Data(bytes))
+            #expect(try Data(contentsOf: archive) == Data(bytes))
+        }
+        #expect(try Data(contentsOf: source) == Data(bytes))
+    }
+
     @Test(arguments: [DocumentState.invalidMetadata, .unreadable])
     func archivePreservesTheNonOKOriginalWithoutResigningLocalWords(state: DocumentState) async throws {
         defer { try? FileManager.default.removeItem(at: base) }

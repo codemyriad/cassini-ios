@@ -382,10 +382,15 @@ extension Note {
         shownVersionIndex.map { versions?[$0].portableID != nil } ?? false
     }
 
-    /// Whether the note holds nothing made on this device beside its imported document: it shows an imported version
-    /// as it was read, and every version with words is a variant of the document. An export of such a note from a
-    /// document it does not trust is that document byte for byte, as Android's Save a copy is.
+    /// Whether the note shows an imported version as read and has no local results to save.
     public var holdsOnlyImportedVersions: Bool {
-        showsImportedVersion && (versions ?? []).allSatisfy { $0.segments.isEmpty || $0.portableID != nil }
+        showsImportedVersion && !(versions ?? []).contains(where: \.isLocalTranscript)
+    }
+}
+
+extension TranscriptVersion {
+    /// A completed no-speech result with a recorded decoder style also needs its own portable variant.
+    package var isLocalTranscript: Bool {
+        portableID == nil && (!segments.isEmpty || (kind == .transcription && writingDown?.transcriptStyle != nil))
     }
 }

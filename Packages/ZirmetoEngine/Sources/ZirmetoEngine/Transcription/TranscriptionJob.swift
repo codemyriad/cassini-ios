@@ -503,14 +503,13 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                 note.transcript = segments
                 note.language = language
                 note.speakers = segments.isEmpty ? [] : [voice]
-                note.selectedVersionID = nil
+                let writingDown: RecordingDetails.WritingDown?
                 if context.recognizer == .cohereNano && (words.recognitionProfile != nil || words.transcriptStyle != nil) {
-                    note.setWritingDown(.init(recognitionProfile: words.recognitionProfile,
-                                              transcriptStyle: words.transcriptStyle))
+                    writingDown = .init(recognitionProfile: words.recognitionProfile, transcriptStyle: words.transcriptStyle)
                 } else {
-                    note.setWritingDown(nil)
+                    writingDown = nil
                 }
-                note.saveCurrentVersion(.transcription, id: after, date: date)
+                note.saveTranscriptionVersion(id: after, date: date, writingDown: writingDown)
                 note.failure = nil
                 note.speakerAnalysisFailure = nil
             }

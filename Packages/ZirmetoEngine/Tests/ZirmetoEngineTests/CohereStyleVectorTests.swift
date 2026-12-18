@@ -32,16 +32,18 @@ import ZirmetoNotebook
         }
     }
 
-    private struct Speech: Transcribing {
+    struct Speech: Transcribing {
         var text: String
         var style: TranscriptStyle
-        let recognizer = SpeechRecognizer.cohereNano
+        var recognizer = SpeechRecognizer.cohereNano
+        var reportsStyle = true
         func transcribe(_ request: TranscriptionRequest,
                         events: @escaping @Sendable (TranscriptionEvent) -> Void) async throws -> TranscriptionResult {
             #expect(request.transcriptStyle == style)
             events(.progress(done: 10, total: 10))
-            return .init(segments: [TranscriptSegment(text: text, start: 0, end: 10)],
-                         recognitionProfile: CohereFinalProfile.default.rawValue, transcriptStyle: request.transcriptStyle)
+            return .init(segments: text.isEmpty ? [] : [TranscriptSegment(text: text, start: 0, end: 10)],
+                         recognitionProfile: recognizer == .cohereNano ? CohereFinalProfile.default.rawValue : nil,
+                         transcriptStyle: reportsStyle ? request.transcriptStyle : nil)
         }
         func assetStatus(locale: Locale) async -> ModelPartStatus { .ready }
         func speechLanguages() async -> [SpeechLanguage] { [] }
@@ -124,6 +126,45 @@ import ZirmetoNotebook
                 #expect(try queue.reopened().settings.newJobTranscriptStyle == .clean)
             }
         }
+    }
+
+    @MainActor @Test(arguments: [TranscriptStyle.clean, .verbatim])
+    func emptyStyledResultCompletesTheQueueAndReopensAsNoSpeech(_ style: TranscriptStyle) async throws {
+        let suite = "zirmeto.empty-style.\(UUID().uuidString)"
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let clock = FakeClock()
+        let settings = SettingsStore(defaults: UserDefaults(suiteName: suite)!, clock: clock, defaultLanguage: "en-US")
+        settings.chooseTranscriptStyle(style)
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root) }
+        let speech = Speech(text: "", style: style)
+        let runner = TranscriptionJob(notes: h.notes, transcriber: speech, analyzer: h.analyzer,
+                                      checkpoints: h.files, provenance: h.provenanceFiles, host: h.host,
+                                      clock: clock, budget: h.budget)
+        let queue = TranscriptionCoordinator(.init(
+            jobs: JobStore(repository: JobRepository(root: h.root)), notes: h.notes, runner: runner,
+            checkpoints: NoteWorkFolders(notes: h.notes), consent: .always, notifier: FakeNotifier(),
+            background: FakeBackgroundRunner(), clock: clock, recognizer: speech.recognizer.rawValue), settings: settings)
+        try await queue.reconcileOnStart()
+        #expect(await queue.transcribe(h.noteID) == .queued(changed: true))
+        await queue.awaitIdle()
+        let saved = try #require(try NoteRepository(root: h.root).load().notes.first)
+        #expect(saved.status == .ready && saved.hasFinishedTranscript)
+        #expect(saved.transcript.isEmpty && saved.shownVersionID != nil)
+        #expect(saved.versions?.count == 1)
+        #expect(saved.versions?.first?.writingDown?.transcriptStyle == style)
+        #expect(ExportSheetState.portableSnapshot(saved).recordingDetails?.writingDown?.transcriptStyle == style)
+    }
+
+    @Test(arguments: [SpeechRecognizer.appleSpeech, .cohereNano])
+    func emptyResultWithoutDecoderStyleKeepsItsExistingBehavior(_ recognizer: SpeechRecognizer) async throws {
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root) }
+        let speech = Speech(text: "", style: .clean, recognizer: recognizer, reportsStyle: false)
+        #expect(await h.run(using: speech).outcome == .done)
+        let saved = try #require(await h.note())
+        #expect(saved.selectedVersionID == nil && saved.versions?.isEmpty != false)
+        #expect(saved.recordingDetails?.writingDown?.transcriptStyle == nil)
     }
 
     @Test func identicalWordsOnResumeCanBelongToANewStyle() async throws {

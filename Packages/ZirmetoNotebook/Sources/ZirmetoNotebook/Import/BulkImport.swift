@@ -50,6 +50,7 @@ public enum ArchiveContents {
               note.userStartedAt == document.userStartedAt,
               sameMoments(effectiveBookmarks, document.moments) else { return false }
         if let title = NoteTitles.fit(document.title), note.title != title { return false }
+        guard note.versions?.contains(where: \.isLocalTranscript) != true else { return false }
         let versions = (note.versions ?? []).filter { !$0.segments.isEmpty }
         var originals: [String: TranscriptVersion] = [:]
         for version in document.versions where !version.segments.isEmpty {
@@ -107,10 +108,10 @@ public enum ArchiveContents {
         // documents) or seal a Zirmeto document (for plain audio), rather than copying raw bytes.
         let sealsPortableMetadata = (note.userStartedAt != nil || !note.bookmarks.isEmpty)
             && (note.document == nil || note.document?.state == .ok)
-        let hasLocalWords = note.versions?.contains { $0.portableID == nil && !$0.segments.isEmpty } ?? false
+        let hasLocalResults = note.versions?.contains(where: \.isLocalTranscript) ?? false
         if !note.hasFinishedTranscript && !sealsPortableMetadata { return true }
         // An imported document already carries its empty default and any earlier variants.
-        if note.document != nil && note.transcript.isEmpty && !hasLocalWords && !sealsPortableMetadata { return true }
+        if note.document != nil && note.transcript.isEmpty && !hasLocalResults && !sealsPortableMetadata { return true }
         return false
     }
 }

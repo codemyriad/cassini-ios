@@ -86,9 +86,12 @@ extension NoteMode {
 }
 
 extension Note {
+    /// A retry changes the queue status while the selected result remains available in the reader and Library.
+    var hasShownTranscript: Bool { !transcript.isEmpty || status == .ready || showsStyledNoSpeechResult }
+
     /// The note has a transcript to read, was transcribed and found no words, or came from a Zirmeto document (whose
     /// transcript may be unreadable): it opens in reading mode (Android's DOCUMENT audio kind).
-    public var hasDocument: Bool { !transcript.isEmpty || document != nil || status == .ready }
+    public var hasDocument: Bool { document != nil || hasShownTranscript }
 
     /// "No speech" shows only for a transcript that was read and has no words: not for a draft, and not for a
     /// document whose transcript cannot be read.

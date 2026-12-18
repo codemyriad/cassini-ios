@@ -190,7 +190,10 @@ extension TranscriptionCoordinator {
             try await parts.notes.mutate(noteID) { note in
                 let wasWorking = note.status == .queued || note.status == .transcribing
                 if job != nil || wasWorking { note.captureTranscriptStyle = nil }
-                note.status = .mirroring(job, hasTranscript: !note.transcript.isEmpty)
+                // A finished Clean transcript may have no words after disfluencies were omitted.
+                // Only a matching selected version can attest to an empty styled result.
+                let hasTranscript = !note.transcript.isEmpty || note.showsStyledNoSpeechResult
+                note.status = .mirroring(job, hasTranscript: hasTranscript)
                 switch job?.state {
                 case .failed: note.failure = job?.failure
                 case .queued, .running: note.failure = nil

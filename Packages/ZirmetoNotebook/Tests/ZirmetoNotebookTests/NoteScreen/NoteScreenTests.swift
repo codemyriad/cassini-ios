@@ -63,6 +63,23 @@ import Testing
                 "reading retains the meeting date and duration")
     }
 
+    @Test(arguments: [TranscriptStyle.clean, .verbatim])
+    func emptyStyledResultStaysReadableDuringARetry(_ style: TranscriptStyle) {
+        var note = Note(title: "Silence")
+        note.saveTranscriptionVersion(id: UUID(), date: note.createdAt, writingDown: .init(transcriptStyle: style))
+        for state in [JobState.queued, .failed] {
+            note.status = state == .queued ? .queued : .failed
+            let retry = job(state, .transcribeAgain, for: note)
+            let mode = NoteMode.of(note, job: retry)
+            #expect(mode.showsReading && !mode.showsDraft)
+            #expect(note.saysNoSpeech(in: mode))
+            #expect(NoteChips.of(note) != nil)
+            #expect(TranscribeRow.of(note, job: retry) == (state == .queued ? .removeFromQueue : .transcribeAgain))
+        }
+        note.selectedVersionID = nil
+        #expect(!note.hasDocument, "A style hint without a selected result cannot replace the retry draft")
+    }
+
     @Test(arguments: [MeetingTime.unknown, .instant(Date(timeIntervalSince1970: 0)), .local("1970-01-01T00:15:00")])
     func readingHeaderPreservesResolvedMeetingTimeWithoutCreationFallback(_ time: MeetingTime) throws {
         var calendar = Calendar(identifier: .gregorian)
