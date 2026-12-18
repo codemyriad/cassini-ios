@@ -78,7 +78,7 @@ jobs:
     name: Full simulator gate (observational)
     # Evaluate before runner allocation/checkout. Server-side fork exclusion is also
     # required: a PR-editable condition cannot enforce policy for the runner pool.
-    if: github.repository == 'codemyriad/cassini-ios' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') && (github.event.action != 'opened' || !contains(github.event.pull_request.labels.*.name, 'full-ci'))) || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'))
+    if: github.repository == 'codemyriad/zirmeto-ios' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') && (github.event.action != 'opened' || !contains(github.event.pull_request.labels.*.name, 'full-ci'))) || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, macOS, ARM64, cm-mac-m4]
     # Leave the lock deadline plus a full run and cleanup within the runner deadline.
     timeout-minutes: 155
@@ -110,7 +110,7 @@ jobs:
           path: zirmeto-ios
       - uses: actions/checkout@v7
         with:
-          repository: codemyriad/cassini-format
+          repository: codemyriad/zirmeto-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
           persist-credentials: false
           path: cassini-format

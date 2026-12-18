@@ -65,7 +65,7 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
     def test_apps_json_and_command_script_wiring(self):
         gate = load_refresh_gate()
         config = gate.load_config(str(VENDOR_DIR / "apps.json"))
-        app_id, app = gate.app_for(config, "codemyriad/cassini-ios")
+        app_id, app = gate.app_for(config, "codemyriad/zirmeto-ios")
         self.assertEqual(app_id, "ios")
         self.assertEqual(app["shots"], ["docs/screenshots"])
         self.assertEqual(app["command"], "scripts/screenshot-refresh.sh")
@@ -189,7 +189,7 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
     def test_refresh_gate_check_and_collect_on_temp_repo(self):
         gate = load_refresh_gate()
         config = gate.load_config(str(VENDOR_DIR / "apps.json"))
-        _, app = gate.app_for(config, "codemyriad/cassini-ios")
+        _, app = gate.app_for(config, "codemyriad/zirmeto-ios")
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = pathlib.Path(tmp) / "repo"
@@ -254,7 +254,7 @@ class ScreenshotRefreshWiringTests(unittest.TestCase):
     def test_refresh_gate_uses_screenshot_source_trailer_after_squash_merge(self):
         gate = load_refresh_gate()
         config = gate.load_config(str(VENDOR_DIR / "apps.json"))
-        _, app = gate.app_for(config, "codemyriad/cassini-ios")
+        _, app = gate.app_for(config, "codemyriad/zirmeto-ios")
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = pathlib.Path(tmp) / "repo"

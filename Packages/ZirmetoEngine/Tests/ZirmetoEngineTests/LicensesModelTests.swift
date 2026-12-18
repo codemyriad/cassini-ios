@@ -45,7 +45,7 @@ import ZirmetoEngine
         #expect(model.open == nil)
         #expect(reads.list.isEmpty)
         #expect(effects.list == [.openURL(sourceCodeURL)])
-        #expect(sourceCodeURL.absoluteString == "https://github.com/codemyriad/cassini-ios")
+        #expect(sourceCodeURL.absoluteString == "https://github.com/codemyriad/zirmeto-ios")
         #expect(helpURL.absoluteString == "https://zirmeto.talk/help")
         #expect(reportProblemURL.absoluteString == "https://zirmeto.talk/report")
     }

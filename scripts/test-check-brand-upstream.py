@@ -101,14 +101,14 @@ class UpstreamTests(unittest.TestCase):
         condition = next(line.strip()[4:] for line in step.splitlines() if line.strip().startswith('if: '))
         expression = condition.replace('&&', ' and ').replace('||', ' or ')
         for event, repository, head, expected in [
-            ('push', 'codemyriad/cassini-ios', None, True),
-            ('schedule', 'codemyriad/cassini-ios', None, True),
-            ('workflow_dispatch', 'codemyriad/cassini-ios', None, True),
-            ('pull_request', 'codemyriad/cassini-ios', 'codemyriad/cassini-ios', True),
-            ('pull_request', 'codemyriad/cassini-ios', 'outsider/zirmeto-ios', False),
-            ('pull_request', 'codemyriad/cassini-ios', None, False),
+            ('push', 'codemyriad/zirmeto-ios', None, True),
+            ('schedule', 'codemyriad/zirmeto-ios', None, True),
+            ('workflow_dispatch', 'codemyriad/zirmeto-ios', None, True),
+            ('pull_request', 'codemyriad/zirmeto-ios', 'codemyriad/zirmeto-ios', True),
+            ('pull_request', 'codemyriad/zirmeto-ios', 'outsider/zirmeto-ios', False),
+            ('pull_request', 'codemyriad/zirmeto-ios', None, False),
             ('push', 'outsider/zirmeto-ios', None, False),
-            ('issue_comment', 'codemyriad/cassini-ios', 'codemyriad/cassini-ios', False),
+            ('issue_comment', 'codemyriad/zirmeto-ios', 'codemyriad/zirmeto-ios', False),
         ]:
             with self.subTest(event=event, repository=repository, head=head):
                 github = SimpleNamespace(repository=repository, event_name=event,
