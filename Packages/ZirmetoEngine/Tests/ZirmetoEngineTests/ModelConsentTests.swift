@@ -37,6 +37,65 @@ import ZirmetoNotebook
         #expect(await !blocked.allows(.transcribe, ""))
     }
 
+    @Test(arguments: [false, true])
+    func installedCohereHandsOffTheRecordingWithItsOriginalStyle(declined: Bool) async throws {
+        defer { cleanUp() }
+        let settings = settings()
+        let ready = consent(settings, speech: .ready, speakers: false, recognizer: .cohereNano)
+        let h = try RecordingHarness(consented: false, consent: ready)
+        defer { h.tearDown() }
+        if declined { settings.recordDeclined(); h.settings.recordDeclined() }
+        h.settings.chooseTranscriptStyle(.verbatim)
+        let active = try await h.startRecording()
+        h.settings.chooseTranscriptStyle(.clean)
+        h.controller.finish()
+        #expect(try await h.awaitEnded() == .ended(noteID: active.noteID, outcome: .saved(.transcribe)))
+        await h.controller.settle()
+        #expect(h.handoff.handedOff == [active.noteID])
+        #expect(await h.note(active.noteID)?.captureTranscriptStyle == .verbatim)
+        #expect(settings.modelsDeclinedAt == (declined ? clock.now : nil))
+        #expect(!settings.downloadsAllowed && !settings.speakerDownloadsAllowed)
+    }
+
+    @Test func installedCohereRunsWithoutInstallingSpeechOrSpeakerModels() async throws {
+        defer { cleanUp() }
+        let settings = settings()
+        let installs = FakeModelInstallRecorder()
+        let speech = FakeTranscriber(.returns(TranscriptionJobTests.ScriptedTranscriber.seventySeconds, total: 70),
+                                     recognizer: .cohereNano, installRecorder: installs)
+        let speakers = FakeAnalyzer(modelIdentity: nil, installRecorder: installs)
+        let ready = ModelConsent.recorded(settings: settings, speech: speech, speakers: speakers, parakeetReady: { false })
+        #expect(await ready.allows(.transcribe, ""))
+        #expect(await ready.allows(.transcribeAgain, ""))
+        #expect(await !ready.allows(.speakersOnly, ""))
+        #expect(await !consent(settings, speech: .notDownloaded, speakers: false, recognizer: .parakeet)
+            .allows(.transcribe, ""))
+        let job = JobSettings(allowSpeechDownload: settings.downloadsAllowed, identifySpeakers: true,
+                              allowSpeakerDownload: settings.speakerDownloadsAllowed)
+        let h = try await TranscriptionJobTests.Harness(analyzer: speakers, settings: job, engine: speech)
+        defer { try? FileManager.default.removeItem(at: h.root) }
+        #expect(await h.run().outcome == .done)
+        #expect(await h.note()?.transcript.isEmpty == false)
+        #expect(speakers.analyzeCount == 0)
+        #expect(installs.snapshot.requested.isEmpty)
+    }
+
+    @Test(arguments: [ModelPartStatus.notDownloaded, .checking, .downloading(0.5), .failed(.fileCheckFailed), .unsupported])
+    func unavailableCohereNeverAsksForAnotherModelsDownload(_ status: ModelPartStatus) async {
+        defer { cleanUp() }
+        let settings = settings()
+        let missing = consent(settings, speech: status, speakers: true, recognizer: .cohereNano)
+        #expect(await missing.unavailability(.transcribe, "") != nil)
+        #expect(await !missing.allows(.transcribe, ""))
+        #expect(await !consent(settings, speech: status, speakers: true, parakeet: true, recognizer: .cohereNano)
+            .allows(.transcribeAgain, ""))
+        settings.recordConsent()
+        #expect(await missing.unavailability(.transcribeAgain, "") != nil)
+        #expect(await !missing.allows(.transcribeAgain, ""))
+        #expect(await missing.unavailability(.speakersOnly, "") == nil)
+        #expect(await missing.allows(.speakersOnly, ""))
+    }
+
     @Test func consentNeverMakesAnUnsupportedSpeechCandidateAvailable() async {
         defer { cleanUp() }
         let settings = settings()
