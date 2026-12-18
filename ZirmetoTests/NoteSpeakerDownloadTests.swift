@@ -71,7 +71,7 @@ import ZirmetoNotebook
             facts: NoteBannerFacts(speakerModelsMissing: true), failureText: { $0.code }).first { $0.kind == .txOneVoice })
         XCTAssertEqual(banner.actions, [.download])
         var screen = NoteScreenState()
-        guard case .transcribe(let kind) = screen.bannerAction(.download, note: note, job: job) else {
+        guard case .transcribe(.enqueue(let kind)) = screen.bannerAction(.download, note: note, job: job) else {
             XCTFail("Expected the speaker-only Download action")
             throw XCTUnwrapError()
         }
@@ -121,9 +121,9 @@ import ZirmetoNotebook
         XCTAssertEqual(banner.actions, [.download])
         var screen = NoteScreenState()
         let effect = screen.bannerAction(.download, note: note, job: nil)
-        guard case .transcribe(let kind) = effect else { return XCTFail("Expected speaker download action") }
-        XCTAssertEqual(kind, .speakersOnly)
-        let outcome = await test.graph.processing.transcribe(note.id, kind: kind)
+        guard case .transcribe(let intent) = effect else { return XCTFail("Expected speaker download action") }
+        XCTAssertEqual(intent, .enqueue(.speakersOnly))
+        let outcome = await test.graph.processing.transcribe(note.id, intent: intent)
         XCTAssertEqual(outcome, .needsConsent)
         XCTAssertEqual(test.graph.processing.state.jobs[note.id]?.kind, .speakersOnly)
         let ports = try XCTUnwrap(test.graph.processing.modelDownload)
