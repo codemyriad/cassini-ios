@@ -762,10 +762,10 @@ auto_workers() {
 # ---------------------------------------------------------------- builds
 
 conformance_env() {
-    # Worktrees sit away from the cassini-format checkout the tests look for beside the repository.
+    # Worktrees sit away from the zirmeto-format checkout the tests look for beside the repository.
     if [ -z "${ZIRMETO_CONFORMANCE:-}" ]; then
         local candidate
-        for candidate in "$root/../cassini-format" "$(dirname "$(dirname "$common")")/cassini-format"; do
+        for candidate in "$root/../zirmeto-format" "$(dirname "$(dirname "$common")")/zirmeto-format" "$root/../cassini-format" "$(dirname "$(dirname "$common")")/cassini-format"; do
             if [ -d "$candidate/spec/conformance" ]; then
                 export ZIRMETO_CONFORMANCE="$(cd "$candidate/spec/conformance" && pwd)"; break
             fi

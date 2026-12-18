@@ -21,7 +21,7 @@
 #   ZIRMETO_BENCH_ONLY          bench, job or dc runs only that test (default all three)
 #   ZIRMETO_DC_VECTOR           the directory with D26.1's dc-quiet-jfk-v1 WAVs (default ux-draft/dc in
 #                               ~/dev/zirmeto-coordination; without it the dc test is left out)
-#   ZIRMETO_ANDROID             the cassini-android checkout with the fixtures and goldens (default ~/dev/cassini-android,
+#   ZIRMETO_ANDROID             the zirmeto-android checkout with the fixtures and goldens (default ~/dev/cassini-android,
 #                               the plan's baseline at main, then ../cassini-android beside the main checkout)
 #   ZIRMETO_BENCH_LONG_SECONDS  the long run in 28 s windows (default 3600; 0 skips it)
 #   ZIRMETO_BENCH_SPEAKERS      a model root with the diarizer and CAM++ installed: with Ultra still loaded, stream 60 s
@@ -73,11 +73,11 @@ case "${ZIRMETO_BENCH_ONLY:-}" in
 esac
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 android=${ZIRMETO_ANDROID:-}
-for candidate in "$HOME/dev/cassini-android" "$(dirname "$(dirname "$common")")/cassini-android"; do
+for candidate in "$HOME/dev/zirmeto-android" "$(dirname "$(dirname "$common")")/zirmeto-android" "$HOME/dev/cassini-android" "$(dirname "$(dirname "$common")")/cassini-android"; do
     [ -n "$android" ] && break
     [ -d "$candidate/fixtures/audio" ] && android=$candidate
 done
-[ -n "$android" ] || { echo "error: set ZIRMETO_ANDROID to a cassini-android checkout" >&2; exit 1; }
+[ -n "$android" ] || { echo "error: set ZIRMETO_ANDROID to a zirmeto-android checkout" >&2; exit 1; }
 audio=${ZIRMETO_PARAKEET_AUDIO:-$android/fixtures/audio/fleurs-it-short.wav}
 golden=${ZIRMETO_PARAKEET_GOLDEN-$android/app/src/androidTest/assets/goldens/fleurs-it-short.txt}
 for f in "$models/encoder.int8.onnx" "$audio" ${golden:+"$golden"}; do [ -f "$f" ] || { echo "error: missing $f" >&2; exit 1; }; done

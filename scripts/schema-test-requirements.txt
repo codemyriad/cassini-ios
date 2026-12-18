@@ -1,7 +1,7 @@
 # D95 independent Draft 2020-12 schema tests; all runtime dependencies are pinned explicitly.
 # scripts/test.sh prepares a cached venv. For standalone swift test, first run:
 # export ZIRMETO_SCHEMA_PYTHON="$(scripts/prepare-schema-tests.sh "$ZIRMETO_TEST_CACHE")"
-# ZIRMETO_CONFORMANCE must point to cassini-format/spec/conformance at the repository's format pin.
+# ZIRMETO_CONFORMANCE must point to zirmeto-format/spec/conformance at the repository's format pin.
 jsonschema==4.23.0
 rfc3339-validator==0.1.4
 attrs==24.2.0

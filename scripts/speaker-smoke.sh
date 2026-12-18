@@ -12,7 +12,7 @@
 #   ZIRMETO_SPEAKER_MODELS  the model root with the diarizer and CAM++ installed (default .tools/models, which
 #                           scripts/fetch-ci-models.py --dest .tools/models fills); it is also the job's model root
 #   ZIRMETO_SPEAKER_JOB     0 skips the end-to-end job
-#   ZIRMETO_ANDROID         the cassini-android checkout with fixtures/audio/fleurs-it-short.wav (default
+#   ZIRMETO_ANDROID         the zirmeto-android checkout with fixtures/audio/fleurs-it-short.wav (default
 #                           ~/dev/cassini-android, then ../cassini-android beside the main checkout)
 #   ZIRMETO_IPHONE          the device type to clone (default "iPhone 17")
 #   ZIRMETO_SHERPA_LOCAL    1 builds with the runtime of scripts/build-sherpa-xcframework.sh in .tools/sherpa
@@ -45,11 +45,11 @@ audio=$root/.tools/fixtures/fleurs-two-speakers.wav
 if [ ! -f "$audio" ]; then
     common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
     android=${ZIRMETO_ANDROID:-}
-    for candidate in "$HOME/dev/cassini-android" "$(dirname "$(dirname "$common")")/cassini-android"; do
+    for candidate in "$HOME/dev/zirmeto-android" "$(dirname "$(dirname "$common")")/zirmeto-android" "$HOME/dev/cassini-android" "$(dirname "$(dirname "$common")")/cassini-android"; do
         [ -n "$android" ] && break
         [ -f "$candidate/fixtures/audio/fleurs-it-short.wav" ] && android=$candidate
     done
-    [ -n "$android" ] || { echo "error: set ZIRMETO_ANDROID to a cassini-android checkout" >&2; exit 1; }
+    [ -n "$android" ] || { echo "error: set ZIRMETO_ANDROID to a zirmeto-android checkout" >&2; exit 1; }
     python=$(command -v python3.14 || command -v python3)
     "$python" -I scripts/fetch-speaker-fixture.py --android "$android" --dest "$root/.tools/fixtures"
 fi

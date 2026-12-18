@@ -3,19 +3,19 @@ import Foundation
 import Testing
 
 /**
- * The published suite lives in ../cassini-format; ZIRMETO_CONFORMANCE overrides the location, and
+ * The published suite lives in ../zirmeto-format; ZIRMETO_CONFORMANCE overrides the location, and
  * ZIRMETO_CONFORMANCE_REQUIRED=1 turns a missing suite into a failure instead of skipped tests.
  */
 enum Conformance {
     static let environment = ProcessInfo.processInfo.environment
     static let required = environment["ZIRMETO_CONFORMANCE_REQUIRED"] == "1"
     static let directory = environment["ZIRMETO_CONFORMANCE"].map { URL(fileURLWithPath: $0) } ??
-        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../cassini-format/spec/conformance").standardized
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../zirmeto-format/spec/conformance").standardized
     static let available: Bool = {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }()
-    static let missing = "Check out cassini-format beside this repository for the published conformance suite"
+    static let missing = "Check out zirmeto-format beside this repository for the published conformance suite"
 
     static func vector(_ name: String) throws -> [UInt8] { try bytes(directory.appendingPathComponent("opus/\(name).opus")) }
 }

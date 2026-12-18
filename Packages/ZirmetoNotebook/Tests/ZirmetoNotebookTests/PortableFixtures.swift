@@ -60,9 +60,9 @@ enum PortableFixtures {
 enum Conformance {
     static let directory = ProcessInfo.processInfo.environment["ZIRMETO_CONFORMANCE"].map { URL(fileURLWithPath: $0) } ??
         URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../../cassini-format/spec/conformance").standardized
+            .appendingPathComponent("../../../../../zirmeto-format/spec/conformance").standardized
     static let available = FileManager.default.fileExists(atPath: directory.appendingPathComponent("index.json").path)
-    static let missing = "Check out cassini-format beside this repository for the published conformance suite"
+    static let missing = "Check out zirmeto-format beside this repository for the published conformance suite"
 
     static func vector(_ name: String) -> URL { directory.appendingPathComponent("opus/\(name).opus") }
 }

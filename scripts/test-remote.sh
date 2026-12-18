@@ -25,8 +25,10 @@ fi
 ssh "$host" 'mkdir -p ~/dev'
 rsync -az --delete --exclude .build --exclude .git --exclude DerivedData --exclude DerivedData.noindex --exclude .test-cache --exclude .tools --exclude '*.xcodeproj' \
     "$here/" "$host:dev/zirmeto-ios/"
-format="$here/../cassini-format"
-# A worktree sits deeper than the checkout that cassini-format is beside.
+format="$here/../zirmeto-format"
+[ -d "$format" ] || format="$here/../cassini-format"
+# A worktree can sit away from the main checkout.
+[ -d "$format" ] || format="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")/../zirmeto-format"
 [ -d "$format" ] || format="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")/../cassini-format"
 rsync -az --delete --exclude .git --exclude site --exclude node_modules "$format/" "$host:dev/cassini-format/"
 quoted=""

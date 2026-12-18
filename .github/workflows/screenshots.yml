@@ -45,7 +45,7 @@ jobs:
           repository: codemyriad/zirmeto-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
           persist-credentials: false
-          path: cassini-format
+          path: zirmeto-format
       - name: Toolchain and simulators
         working-directory: zirmeto-ios
         run: |

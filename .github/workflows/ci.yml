@@ -1,4 +1,4 @@
-# An off-host check of what drmeyers' gate cannot see: a clean checkout with nothing but the repository, cassini-format
+# An off-host check of what drmeyers' gate cannot see: a clean checkout with nothing but the repository, zirmeto-format
 # and the network. It runs `scripts/test.sh fast` (the string catalogs and the Swift package tests, with the
 # conformance vectors required) and `scripts/test.sh build` (the app, its extension and the test bundles, built for the
 # iOS Simulator, then checked that no embedded binary needs a newer iOS than the app). The simulator tiers (hosted and
@@ -177,7 +177,7 @@ jobs:
         with:
           repository: codemyriad/zirmeto-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
-          path: cassini-format
+          path: zirmeto-format
       # A named path, not a glob or the image's default (Xcode 27.1 there): a new default must not change the toolchain.
       - name: Select Xcode 27.0
         run: |
