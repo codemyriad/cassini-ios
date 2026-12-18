@@ -1,8 +1,32 @@
 @testable import ZirmetoCore
+import Foundation
 import Testing
+#if canImport(Darwin)
+import Darwin
+#endif
 
 @Suite struct WordBodyBudgetTests {
     func actual(_ words: [Word], language: String = "") -> Int64 { Int64(Transcript(words, language: language).json().utf8.count) }
+
+    #if canImport(Darwin)
+    /// Run just this test in a fresh process, once per size. The peak covers the whole
+    /// process. One Opus packet isolates the cost of the transcript and its verification.
+    /// ZIRMETO_MEASURE_SEAL_MINUTES=240 swift test -c release --filter saveAndVerifyLongTranscript
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ZIRMETO_MEASURE_SEAL_MINUTES"] != nil))
+    func saveAndVerifyLongTranscript() throws {
+        let minutes = try #require(ProcessInfo.processInfo.environment["ZIRMETO_MEASURE_SEAL_MINUTES"].flatMap(Int64.init))
+        try #require((1...720).contains(minutes))
+        let words = LongRun().words(minutes * 60_000)
+        let audio = try silence()
+        let started = ContinuousClock.now
+        let saved = try ZirmetoDocument.create(audio, transcript: Transcript(words), title: "Test", processing: JSONObject())
+        let duration = started.duration(to: .now)
+        var usage = rusage()
+        try #require(getrusage(RUSAGE_SELF, &usage) == 0)
+        print("minutes=\(minutes) words=\(words.count) savedBytes=\(saved.count) peakResidentBytes=\(usage.ru_maxrss) time=\(duration)")
+        #expect(saved.count > audio.count)
+    }
+    #endif
 
     // ports: WordBodyBudgetTest#theCountIsAnUpperBoundWithinOnePercent
     @Test func theCountIsAnUpperBoundWithinOnePercent() {
