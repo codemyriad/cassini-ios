@@ -24,7 +24,7 @@ concurrency:
 jobs:
   screenshots:
     name: Screenshots (artifact only)
-    if: github.repository == 'codemyriad/cassini-ios' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.label.name == 'screenshots' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.repository == 'codemyriad/zirmeto-ios' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.label.name == 'screenshots' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: [self-hosted, macOS, ARM64, cm-mac-m4]
     timeout-minutes: 150
     env:
@@ -42,7 +42,7 @@ jobs:
           path: zirmeto-ios
       - uses: actions/checkout@v7
         with:
-          repository: codemyriad/cassini-format
+          repository: codemyriad/zirmeto-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
           persist-credentials: false
           path: cassini-format

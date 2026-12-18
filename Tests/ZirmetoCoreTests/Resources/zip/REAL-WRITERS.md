@@ -43,7 +43,7 @@ has `0x000a` timestamp extras absent from local headers. Those are not Unicode-p
 
 ## Existing immutable Android ditto capture
 
-`finder-ditto-android.zip` is copied from `codemyriad/cassini-android` commit
+`finder-ditto-android.zip` is copied from `codemyriad/zirmeto-android` commit
 `e6303be5349d09c0de5f17bfca98154134218cef`, path `data/src/test/resources/zip/finder-ditto.zip`.
 Its source README records `/usr/bin/ditto -c -k --sequesterRsrc --keepParent Notes finder-ditto.zip`.
 It is exactly 460 bytes, SHA-256 `273cb72f566c6d17dc77e308c76e8ef80b99f0cfb0a9c54a2786011e9087ed4f`,

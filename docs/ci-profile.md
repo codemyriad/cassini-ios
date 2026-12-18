@@ -28,12 +28,12 @@ The iOS 18 leg totals (179/368 s) contain hosted, admission and UI steps already
 ranked again. Default package-lane elapsed time includes compilation and all package test products.
 
 CI job-step timestamps (one-second precision):
-[42976867764](https://github.com/codemyriad/cassini-ios/actions/runs/42976867764),
-[42972286291](https://github.com/codemyriad/cassini-ios/actions/runs/42972286291),
-[42972232244](https://github.com/codemyriad/cassini-ios/actions/runs/42972232244),
-[42972224163](https://github.com/codemyriad/cassini-ios/actions/runs/42972224163),
-[42970102285](https://github.com/codemyriad/cassini-ios/actions/runs/42970102285),
-[42963881354](https://github.com/codemyriad/cassini-ios/actions/runs/42963881354).
+[42976867764](https://github.com/codemyriad/zirmeto-ios/actions/runs/42976867764),
+[42972286291](https://github.com/codemyriad/zirmeto-ios/actions/runs/42972286291),
+[42972232244](https://github.com/codemyriad/zirmeto-ios/actions/runs/42972232244),
+[42972224163](https://github.com/codemyriad/zirmeto-ios/actions/runs/42972224163),
+[42970102285](https://github.com/codemyriad/zirmeto-ios/actions/runs/42970102285),
+[42963881354](https://github.com/codemyriad/zirmeto-ios/actions/runs/42963881354).
 CI build-for-testing is next at 38 s median (37–44 s). Whistle regressions are below timestamp resolution in these
 samples; GUI regressions take 1–2 s.
 Raw job metadata and full-gate summaries are retained under `~/coordination/evidence/scw-ios-d82/` on the
@@ -80,7 +80,7 @@ load above 430; runtime harness duration alone varied from 153.670 to 606.382 s.
 overlapping, the second much faster. The measured scheduling effect is that the package/build lane completes
 while the independent harness is still running. No CPU savings or fixed latency gain is claimed.
 
-The first actual [two-job CI run](https://github.com/codemyriad/cassini-ios/actions/runs/42981112548) passed on
+The first actual [two-job CI run](https://github.com/codemyriad/zirmeto-ios/actions/runs/42981112548) passed on
 `5721186`: harness job 280 s, package/build job 406 s, starts one second apart. The entire harness job overlaps the
 package/build job; their command intervals overlap for 254 s. This confirms the removed dependency in GitHub
 Actions. Runner queue time and contention can still dominate. Both jobs retain their failure behavior; a passing

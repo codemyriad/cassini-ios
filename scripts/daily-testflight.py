@@ -30,7 +30,7 @@ from testflight_notes import (FALLBACK_NOTES, collect_fragments, github_release_
 
 NOTES_FORMAT = 'user-fragments-v1'
 
-REPOSITORY = 'codemyriad/cassini-ios'
+REPOSITORY = 'codemyriad/zirmeto-ios'
 # Fresh registration only. No fallback to a previous release destination. main() fills both from the private config;
 # Apple.guard() rejects missing or wrong values before any delivery.
 APP = ''

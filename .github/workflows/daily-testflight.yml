@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   testflight:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'codemyriad/cassini-ios' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'codemyriad/zirmeto-ios' && github.ref == 'refs/heads/main'
     # Exclusive drmeyers label; NEVER replace with cm-mac-m4, a rented Mac, or a hosted image.
     runs-on: [self-hosted, macOS, ARM64, zirmeto-ios-release-drmeyers]
     timeout-minutes: 240

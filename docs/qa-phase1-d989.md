@@ -9,12 +9,12 @@ It does not certify the unmerged implementations. Recheck those surfaces after t
 
 | Surface | Baseline finding | Disposition |
 | --- | --- | --- |
-| Library | Finished rows still have a Transcribed chip and quote; speaker and bookmark counts lack the final pill anatomy. | Existing WP2 [#145](https://github.com/codemyriad/cassini-ios/pull/145), D-954. |
+| Library | Finished rows still have a Transcribed chip and quote; speaker and bookmark counts lack the final pill anatomy. | Existing WP2 [#145](https://github.com/codemyriad/zirmeto-ios/pull/145), D-954. |
 | Search | A Thursday result displays only “…pause.” because paragraph breaks consume its two-line snippet. Library and Find also match synthetic inline-speaker labels. The top capsule/result heading remain WP2 work. | Fix spoken-word matching and single-line snippets here; retain existing WP2 #145 and filters (L-34/L-35 remain open). |
 | Meeting | One-step open, inline speakers, Find, speed-left/bookmark-right player, and scrolled title are implemented. Header speaker names use ink while their dots and transcript labels use the assigned speaker colour. | Fix the header names to use the same speaker tint (BRAND, HARMONY 10.10). Keep unnamed stone and existing rename targets. |
-| Recording | Forced dark brand ground and waveform are present. Final Stop/All meetings/Pause layout and terminology are pending. | Existing WP4 [#146](https://github.com/codemyriad/cassini-ios/pull/146), D-960. |
-| Transcribing | Live draft is present; the expanded processing card has not yet become the compact status line/details sheet. | Existing WP5 [#148](https://github.com/codemyriad/cassini-ios/pull/148), D-964. |
-| Name a speaker | Native sheet, sample, saved voices and remember control are present. Final neutral duplicate notice and single-column layout are pending. | Existing WP6 [#147](https://github.com/codemyriad/cassini-ios/pull/147), D-968. |
+| Recording | Forced dark brand ground and waveform are present. Final Stop/All meetings/Pause layout and terminology are pending. | Existing WP4 [#146](https://github.com/codemyriad/zirmeto-ios/pull/146), D-960. |
+| Transcribing | Live draft is present; the expanded processing card has not yet become the compact status line/details sheet. | Existing WP5 [#148](https://github.com/codemyriad/zirmeto-ios/pull/148), D-964. |
+| Name a speaker | Native sheet, sample, saved voices and remember control are present. Final neutral duplicate notice and single-column layout are pending. | Existing WP6 [#147](https://github.com/codemyriad/zirmeto-ios/pull/147), D-968. |
 
 ## Contract boundaries
 
@@ -57,7 +57,7 @@ The iOS 18 combined accessibility audit has a separately documented baseline fai
 
 `SearchSpokenWordsTests` reproduces the search defects against the baseline and covers label-only matches, genuinely spoken names across a cached rename, inline-reply source mapping, a phrase crossing an inline label, paragraph-spanning snippets, and an eleven-hour transcript’s CPU scaling.
 
-The isolated worktree has no sibling cassini-format checkout. Validation therefore fetches the public `32f37a6200c88bdd4d23c1f44497f1761f3401da` vectors into the ignored build area and sets `ZIRMETO_CONFORMANCE` to that `spec/conformance` directory, with conformance required. The complete fast tier passes with independent schema validation enabled. The D84 integration check explicitly distinguishes labelled viewer text from spoken-only search text.
+The isolated worktree has no sibling zirmeto-format checkout. Validation therefore fetches the public `32f37a6200c88bdd4d23c1f44497f1761f3401da` vectors into the ignored build area and sets `ZIRMETO_CONFORMANCE` to that `spec/conformance` directory, with conformance required. The complete fast tier passes with independent schema validation enabled. The D84 integration check explicitly distinguishes labelled viewer text from spoken-only search text.
 
 ## iOS 18 XCTest logging crash
 

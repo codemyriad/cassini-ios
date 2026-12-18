@@ -35,7 +35,7 @@ build for the UI-test launches, and is empty in Release, where every source is c
 
 | Module | What it holds |
 |---|---|
-| `ZirmetoCore` (`Sources/ZirmetoCore`) | The cassini-format document: Ogg Opus pages, the comment packet, verification, seal, relabel and retitle, `WordBodyBudget`, `SpeakerMerges`. It is tested against the format's conformance vectors. |
+| `ZirmetoCore` (`Sources/ZirmetoCore`) | The zirmeto-format document: Ogg Opus pages, the comment packet, verification, seal, relabel and retitle, `WordBodyBudget`, `SpeakerMerges`. It is tested against the format's conformance vectors. |
 | `ZirmetoNotebook` | The note model (`Note`, versions, speakers, bookmarks, jobs) and every pure rule: search and previews, day groups, row statuses, the Note screen's modes and state, banners (`BannerKind`) and notice facts, progress tracking, checkpoints, recording policy, speaker naming and matching, trash arithmetic, and the text, subtitle and JSON exports. It also has the file formats: `NoteRepository`, `JobRepository`, `VoiceLibrary`, `SettingsKeys` and `DurableFile`. |
 | `ZirmetoEngine` | The stateful parts, which work through ports: `NoteStore` and `JobStore` (actors), `LibraryStore`, `VoicesStore`, `SettingsStore`, the `TranscriptionCoordinator` and the `TranscriptionJob`, `RecordingController`, `PlaybackController`, `TrashService`, `NoticeCenter`, `ModelInstalls`, `ImportService` and `ExportService`, the screen models (`LibraryScreenModel`, `NoteScreenModel`, `NameSpeakerModel`, `RecordingScreenModel`, `SettingsModel`,
 `ModelDownloadModel`, `LicensesModel`), navigation (`Route`, `ScreenStack`, `DeepLinks`) and `Startup`. |

@@ -1,6 +1,6 @@
 # Differences from Android
 
-Zirmeto for iOS is a port of [Zirmeto for Android](https://github.com/codemyriad/cassini-android/tree/rebuild)
+Zirmeto for iOS is a port of [Zirmeto for Android](https://github.com/codemyriad/zirmeto-android/tree/rebuild)
 (branch `rebuild`). It keeps Android's behaviour and copy and ports its tests (each marked `// ports:
 <AndroidTest>#<name>`). Where the two disagree, Android's behaviour wins, unless the difference is an iOS-only extra or
 a platform constraint. This page lists every difference that remains and the reason for it. The
@@ -589,7 +589,7 @@ without claiming backed-up audio never leaves the device. Browser Companion is d
 
 ### The format layer (ZirmetoCore)
 
-The format layer follows [cassini-format](https://github.com/codemyriad/cassini-format)'s SPEC.md wherever Android is
+The format layer follows [zirmeto-format](https://github.com/codemyriad/zirmeto-format)'s SPEC.md wherever Android is
 stricter or looser than the spec.
 
 - **Verification gate.** Verification is blocked only when `CASSINI_AUDIO_OPUS_SHA256` disagrees ("the manifest
@@ -681,7 +681,7 @@ stricter or looser than the spec.
   every expectation through the reader (`ZirmetoDocument.read`, audio verified) and through the import, down to the
   words the Note screen opens on. `two-versions-default-switched.opus` (D53.3, the shape Android writes when you choose
   a version) opens on `second-pass`, "ONE TWO. THREE.", with no change to the reader. `android-written-v1.opus`, a note
-  written by cassini-android's own writers, opens on its speaker merge `words-78fd7ee6` with all five words by "Anna".
+  written by zirmeto-android's own writers, opens on its speaker merge `words-78fd7ee6` with all five words by "Anna".
   Its first version shows "Anna" and "Voce 2", the Italian placeholder as stored, under any UI language (D47). Its
   `diar_<run>_n` ids, languages (`und`), title, tags (no DATE), indented bodies and provenance (`x-speakerMerges`, the
   float-widened diarization numbers) read as the vector says, with no change to the reader. A key in `expected.json`

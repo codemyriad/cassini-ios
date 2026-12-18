@@ -112,7 +112,7 @@ jobs:
       - name: Compare brand bytes with pinned cassini-ux source
         # The private source is read with the trusted runner's existing read-only gh access.
         # Fork jobs remain on hosted runners and run offline checks without private access.
-        if: github.repository == 'codemyriad/cassini-ios' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        if: github.repository == 'codemyriad/zirmeto-ios' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
         working-directory: zirmeto-ios
         run: python3 scripts/check-brand-upstream.py
       - name: Test harness regressions
@@ -175,7 +175,7 @@ jobs:
       # Beside the repository, where scripts/test.sh looks for the conformance vectors.
       - uses: actions/checkout@v7
         with:
-          repository: codemyriad/cassini-format
+          repository: codemyriad/zirmeto-format
           ref: 32f37a6200c88bdd4d23c1f44497f1761f3401da
           path: cassini-format
       # A named path, not a glob or the image's default (Xcode 27.1 there): a new default must not change the toolchain.

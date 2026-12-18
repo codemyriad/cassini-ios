@@ -228,7 +228,7 @@ private struct SettingsForm: View {
                             // Keep the disclosure beside the mark so long translations use the card's full width.
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
-                                    PineconeMark(size: 36)
+                                    PineconeMark(drawnHeight: 28, frameSize: SettingsAnswerRow.iconSize)
                                     Spacer()
                                     Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                                 }
@@ -240,7 +240,7 @@ private struct SettingsForm: View {
                             }
                         } else {
                             HStack(spacing: 12) {
-                                PineconeMark(size: 36)
+                                PineconeMark(drawnHeight: 28, frameSize: SettingsAnswerRow.iconSize)
                                 SettingsRowLabel(title: SettingsPhase2Copy.nameVersion.replacingOccurrences(of: "{version}", with: model.version),
                                                  subtitle: SettingsPhase2Copy.aboutSubtitle)
                             }
@@ -431,6 +431,8 @@ private struct SettingsForm: View {
 // MARK: - Subviews
 
 private struct SettingsAnswerRow: View {
+    static let iconSize: CGFloat = 30
+
     let title: String
     let answer: String
     var icon: String? = nil
@@ -440,7 +442,7 @@ private struct SettingsAnswerRow: View {
         HStack(spacing: 12) {
             if let icon {
                 Image(systemName: icon).font(.body).foregroundStyle(Color.accentInk)
-                    .frame(width: 30, height: 30).background(Color.accentTint, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(width: Self.iconSize, height: Self.iconSize).background(Color.accentTint, in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityHidden(true)
             }
             if typeSize.isAccessibilitySize {

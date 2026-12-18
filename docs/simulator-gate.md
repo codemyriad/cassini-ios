@@ -11,7 +11,7 @@ There are no signing, keychain, archive, TestFlight or App Store steps.
 
 ## Trust and source
 
-The job is eligible only in `codemyriad/cassini-ios`, for nightly main schedules, manual main dispatches and same-repository
+The job is eligible only in `codemyriad/zirmeto-ios`, for nightly main schedules, manual main dispatches and same-repository
 pull requests (opened, synchronized, reopened, or labeled `full-ci`). An opened PR already labeled `full-ci`
 skips the opened gate: its labeled event starts the full gate. Reopening still starts a full gate because it emits
 no labeled event. Unrelated label events do not allocate a runner.
@@ -31,7 +31,7 @@ settings could not be inspected with the available token; no new group/label or 
 
 The app checkout is the immutable PR head SHA (the same source the legacy status tested), or the scheduled/dispatch SHA.
 Full history supports the existing test script's change detection. Conformance vectors use the same pinned
-cassini-format revision as ordinary CI. Xcode 27.0 is selected per process using `DEVELOPER_DIR`, without changing
+zirmeto-format revision as ordinary CI. Xcode 27.0 is selected per process using `DEVELOPER_DIR`, without changing
 the machine's global toolchain. Pool hosts must already have XcodeGen and iOS 27/18.2 runtimes; missing prerequisites
 fail the job rather than silently omitting coverage. A PR's check is head evidence, not proof of a future merge SHA.
 
@@ -41,13 +41,13 @@ The verified pool label is `self-hosted, macOS, ARM64, cm-mac-m4`. These runners
 on the rented Macs; this label must never be attached to drmeyers. Serial UI mode bounds this run to one booted
 test simulator at a time, including the iPad. On a host with `~/bin/heavy-run`, it acquires a configured host slot
 on `.big-heavy.slot.{1,2,3}`. That wrapper's `ZIRMETO_HEAVY_LOCK_HELD=1` does **not** prove ownership of
-`~/.zirmeto-heavy.lock`. The test script also takes that shared flock, which `cassini-mac/scripts/ci-heavy.py` uses,
+`~/.zirmeto-heavy.lock`. The test script also takes that shared flock, which `zirmeto-mac/scripts/ci-heavy.py` uses,
 so Mac jobs cannot overlap the iOS build/simulator tiers merely because they hold a different fleet slot.
 Only `ZIRMETO_IOS_LOCK_HELD=1` bypasses a nested acquisition: the iOS 18 child and the repository's lockf-based
 screenshot/benchmark/speaker wrappers use it. Those wrappers also pass the legacy marker to their locked command
 for older checkout compatibility, but never trust that marker to skip acquisition. The flock helper waits on process
 events and releases only after
-owned children stop; the lock inode is retained. To avoid starving concurrent `cassini-mac` jobs on shared hosts
+owned children stop; the lock inode is retained. To avoid starving concurrent `zirmeto-mac` jobs on shared hosts
 across a ~70-minute two-leg run, `scripts/test.sh` releases `~/.zirmeto-heavy.lock` at clean zero-simulator phase
 boundaries when it owns the lock itself: after `build_for_testing` in serial mode (before any simulator boots) and
 after `shutdown_clones` before the iOS 18 `prebuilt` leg acquires it fresh. The local PR screenshot driver rejects

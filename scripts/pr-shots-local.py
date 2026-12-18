@@ -64,7 +64,7 @@ def run_render(command, **kwargs):
         raise subprocess.CalledProcessError(code, command)
 
 
-def render(head, base_ref, out, diff_tool=None, pr=None, repo="codemyriad/cassini-ios", render_only=False):
+def render(head, base_ref, out, diff_tool=None, pr=None, repo="codemyriad/zirmeto-ios", render_only=False):
     if any(os.environ.get(key) == "1" for key in ("ZIRMETO_IOS_LOCK_HELD", "ZIRMETO_HEAVY_LOCK_HELD")):
         raise ValueError("run outside the heavy lock; each screenshots.sh acquires it")
     head = head.resolve()
@@ -156,7 +156,7 @@ def main():
     p.add_argument("--base", default="origin/main", help="ref whose merge base with head is rendered")
     p.add_argument("--out", type=Path, required=True, help="new output folder")
     p.add_argument("--pr", type=int, help="PR number, required only for canonical diff")
-    p.add_argument("--repo", default="codemyriad/cassini-ios")
+    p.add_argument("--repo", default="codemyriad/zirmeto-ios")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--diff-tool", type=Path, help="canonical tool, once merged; never publish")
     mode.add_argument("--render-only", action="store_true", help="render without the optional canonical diff")

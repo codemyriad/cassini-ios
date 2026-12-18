@@ -48,8 +48,8 @@ command below runs from the repository root, not from a folder under `Packages/`
     covers 0;
   - a translation that drops "Zirmeto";
   - stale or missing keys, and any literal on screen that is not in a table.
-- **ZirmetoCore** (85). The format's own tests, and the published cassini-format conformance vectors. Set
-  `ZIRMETO_CONFORMANCE` to a checkout's `spec/conformance`, or keep `../cassini-format` beside the repository, which
+- **ZirmetoCore** (85). The format's own tests, and the published zirmeto-format conformance vectors. Set
+  `ZIRMETO_CONFORMANCE` to a checkout's `spec/conformance`, or keep `../zirmeto-format` beside the repository, which
   `scripts/test.sh` finds. With `ZIRMETO_CONFORMANCE_REQUIRED=1`, which `scripts/test-remote.sh` sets, missing vectors
   fail the run instead of being skipped.
 - **ZirmetoNotebook** (502). The pure rules ported from Android's `:core` and view-model tests: search, previews, day groups

@@ -79,8 +79,8 @@ def select_runner(
     variables: dict[str, str],
     *,
     event_name: str = "push",
-    head_repo: str | None = "codemyriad/cassini-ios",
-    repository: str = "codemyriad/cassini-ios",
+    head_repo: str | None = "codemyriad/zirmeto-ios",
+    repository: str = "codemyriad/zirmeto-ios",
 ):
     if not (runs_on.startswith("${{") and runs_on.endswith("}}")):
         return runs_on
@@ -187,10 +187,10 @@ class CiRunnerSelectionTests(unittest.TestCase):
             for action, added in [("opened", ""), ("synchronize", ""), ("reopened", ""),
                                   ("labeled", "full-ci"), ("labeled", "unrelated")]:
                 for labels in [[], ["full-ci"]]:
-                    github = SimpleNamespace(event_name=event, repository="codemyriad/cassini-ios",
+                    github = SimpleNamespace(event_name=event, repository="codemyriad/zirmeto-ios",
                         ref="refs/heads/main", event=SimpleNamespace(action=action,
                         label=SimpleNamespace(name=added), pull_request=SimpleNamespace(
-                        head=SimpleNamespace(repo=SimpleNamespace(full_name="codemyriad/cassini-ios")))))
+                        head=SimpleNamespace(repo=SimpleNamespace(full_name="codemyriad/zirmeto-ios")))))
                     with self.subTest(event=event, action=action, added=added, labels=labels):
                         self.assertEqual(eval(mode, {"__builtins__": {}}, dict(github=github, labels=labels,
                             contains=lambda values, value: value in values)),
@@ -309,14 +309,14 @@ class CiRunnerSelectionTests(unittest.TestCase):
         self.assertNotIn("pull_request_target:", text)
         self.assertIn("contents: read", text)
         for event in ["push", "workflow_dispatch", "pull_request", "schedule", "pull_request_target"]:
-            for repo in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
-                for head in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
+            for repo in ["codemyriad/zirmeto-ios", "fork/zirmeto-ios"]:
+                for head in ["codemyriad/zirmeto-ios", "fork/zirmeto-ios"]:
                     for label in ["screenshots", "full-ci"]:
                         for ref in ["refs/heads/main", "refs/heads/feature"]:
                             github = SimpleNamespace(event_name=event, repository=repo, ref=ref, event=SimpleNamespace(
                                 label=SimpleNamespace(name=label),
                                 pull_request=SimpleNamespace(head=SimpleNamespace(repo=SimpleNamespace(full_name=head)))))
-                            expected = repo == "codemyriad/cassini-ios" and (
+                            expected = repo == "codemyriad/zirmeto-ios" and (
                                 (event == "workflow_dispatch" and ref == "refs/heads/main") or
                                 (event == "pull_request" and label == "screenshots" and head == repo))
                             with self.subTest(event=event, repo=repo, head=head, label=label, ref=ref):
@@ -329,15 +329,15 @@ class CiRunnerSelectionTests(unittest.TestCase):
         guard = guard.replace("github.event.pull_request.labels.*.name", "labels")
         self.assertNotIn("pull_request_target:", text)
         for event in ["push", "workflow_dispatch", "pull_request", "schedule", "pull_request_target", "workflow_run", "issue_comment"]:
-            for repo in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
-                for head in ["codemyriad/cassini-ios", "fork/zirmeto-ios", "", None]:
+            for repo in ["codemyriad/zirmeto-ios", "fork/zirmeto-ios"]:
+                for head in ["codemyriad/zirmeto-ios", "fork/zirmeto-ios", "", None]:
                     for ref in ["refs/heads/main", "refs/heads/feature", "refs/pull/123/merge"]:
                         metadata = _NULL if head is None else SimpleNamespace(full_name=head)
                         payload = SimpleNamespace(pull_request=SimpleNamespace(head=SimpleNamespace(repo=metadata)),
                                                   action="synchronize", label=_NULL)
                         github = SimpleNamespace(event_name=event, repository=repo, ref=ref,
                                                  event=payload if event in ("pull_request", "pull_request_target") else _NULL)
-                        expected = repo == "codemyriad/cassini-ios" and (
+                        expected = repo == "codemyriad/zirmeto-ios" and (
                             (event == "pull_request" and head == repo) or
                             (event in ("schedule", "workflow_dispatch") and ref == "refs/heads/main"))
                         with self.subTest(event=event, repo=repo, head=head, ref=ref):
@@ -391,11 +391,11 @@ class CiRunnerSelectionTests(unittest.TestCase):
         guard = re.search(r"(?m)^    if: (.+)$", text).group(1).replace("&&", " and ")
         for event in ["workflow_dispatch", "push", "schedule", "pull_request", "pull_request_target", "workflow_run"]:
             for ref in ["refs/heads/main", "refs/heads/feature", "refs/pull/123/merge"]:
-                for repository in ["codemyriad/cassini-ios", "fork/zirmeto-ios"]:
+                for repository in ["codemyriad/zirmeto-ios", "fork/zirmeto-ios"]:
                     github = SimpleNamespace(event_name=event, ref=ref, repository=repository)
                     actual = eval(guard, {"__builtins__": {}}, {"github": github})
                     self.assertEqual(actual, event == "workflow_dispatch" and ref == "refs/heads/main"
-                                     and repository == "codemyriad/cassini-ios")
+                                     and repository == "codemyriad/zirmeto-ios")
 
     def test_selector_routes_only_allowlisted_trusted_events_to_self_hosted(self):
         for wf, job, value in job_runs_on_values():
@@ -406,7 +406,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
                 ("push", None),
                 ("schedule", None),
                 ("workflow_dispatch", None),
-                ("pull_request", "codemyriad/cassini-ios"),
+                ("pull_request", "codemyriad/zirmeto-ios"),
             ):
                 for setting in (
                     None,
@@ -457,7 +457,7 @@ class CiRunnerSelectionTests(unittest.TestCase):
                             value,
                             {"CM_MAC_RUNNER": "cm-mac-m4"},
                             event_name=prohibited_event,
-                            head_repo="codemyriad/cassini-ios",
+                            head_repo="codemyriad/zirmeto-ios",
                         ),
                         "xcode-27",
                     )

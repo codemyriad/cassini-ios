@@ -27,7 +27,7 @@ public let helpURL = URL(string: "https://zirmeto.talk/help")!
 /// The page the About › "Report a problem" row opens (D110).
 public let reportProblemURL = URL(string: "https://zirmeto.talk/report")!
 /// The repository the "Source code on GitHub" row opens.
-public let sourceCodeURL = URL(string: "https://github.com/codemyriad/cassini-ios")!
+public let sourceCodeURL = URL(string: "https://github.com/codemyriad/zirmeto-ios")!
 
 /// The text of each row, from the app's bundled files:
 ///

@@ -3,7 +3,7 @@
 Zirmeto records audio and makes the transcript on your iPhone or iPad. It labels the speakers and can remember the
 voices of the people you name. Search, playback and export all work on the device, with no account and no server.
 
-This is the iOS port of [Zirmeto for Android](https://github.com/codemyriad/cassini-android/tree/rebuild) (branch
+This is the iOS port of [Zirmeto for Android](https://github.com/codemyriad/zirmeto-android/tree/rebuild) (branch
 `rebuild`). It ports Android's behaviour and keeps Android's tests: each ported test is marked `// ports:
 <AndroidTest>#<name>`. Where the two apps disagree, Android's behaviour wins, unless the difference is an iOS-only
 extra or a platform constraint. [Differences from Android](#differences-from-android) lists what remains different and
@@ -627,4 +627,4 @@ the licences of the dependencies and the models, including every library of the 
 (`scripts/native-dependencies.json`, checked by `LicenseAssetsTests`); `ONNXRuntime-ThirdPartyNotices.txt` next to it is
 ONNX Runtime 1.27.1's own notices for the libraries inside it. Both show under Settings → Source code and notices. The
 portable format is specified in
-[cassini-format](https://github.com/codemyriad/cassini-format).
+[zirmeto-format](https://github.com/codemyriad/zirmeto-format).
