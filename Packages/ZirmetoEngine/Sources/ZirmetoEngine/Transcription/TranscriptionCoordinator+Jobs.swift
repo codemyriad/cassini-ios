@@ -32,7 +32,7 @@ extension TranscriptionCoordinator {
         await adoptsSelectedRecognizer(existing, selected: parts.selectedRecognizer)
     }
     func adoptsSelectedRecognizer(_ existing: Job?, selected: String?) async -> Bool {
-        guard let existing, existing.state == .failed, existing.kind != .speakersOnly,
+        guard let existing, existing.state == .failed, existing.needsWorkReset != true, existing.kind != .speakersOnly,
               let selected, SpeechRecognizer(rawValue: selected) != nil,
               existing.recognizer != selected,
               existing.recognizer.map({ SpeechRecognizer(rawValue: $0) != nil }) ?? true else { return false }
@@ -55,8 +55,10 @@ extension TranscriptionCoordinator {
     /// it is the language of the words it shows, which only a finished run changes (`TranscriptLanguage`).
     func language(for noteID: UUID, kind: JobKind) async -> String? {
         guard let spoken = EnqueueRules.language(for: kind, speechLanguage: settings.speechLanguage) else { return nil }
+        let existing = await parts.jobs.job(noteID)
+        if let existing, existing.needsWorkReset == true { return existing.language }
         if case .saved = await parts.checkpoints.status(of: noteID) {
-            let job = await parts.jobs.job(noteID)?.language ?? ""
+            let job = existing?.language ?? ""
             let began = job.isEmpty ? await parts.checkpoints.language(of: noteID) : job
             if let began, !began.isEmpty { return began }
         }
@@ -83,13 +85,29 @@ extension TranscriptionCoordinator {
             guard let note = await parts.notes.note(noteID) else { return .refused(.noNote) }
             if let refusal = EnqueueRules.refusal(for: note) { return .refused(refusal) }
             guard await parts.jobs.job(noteID) == previous else { return .queued(changed: false) }
-            if previous != nil {
-                do { try await parts.checkpoints.discard(noteID) }
-                catch { return .refused(.queueUnavailable) }
+            if let previous {
+                // Persist the replacement *before* removing a saved draft. A failed initial write
+                // leaves the old job, words and draft intact. If killed between these two writes,
+                // the new job is visibly failed, never runnable with the previous job's checkpoint.
+                var staged = Job(noteID: noteID, seq: previous.seq, kind: .transcribeAgain, state: .failed,
+                                 failure: .save, language: language, enqueuedAt: parts.clock.now,
+                                 recognizer: selected, transcriptStyle: style)
+                staged.needsWorkReset = true
+                guard await write({ try await $0.replace([staged]) }) != nil else { return .refused(.queueUnavailable) }
+                guard await resetPreviousWork(staged) else {
+                    await write { try await $0.replace([previous]) }
+                    await mirror(noteID)
+                    await refresh()
+                    return .refused(.queueUnavailable)
+                }
             }
             guard await write({ try await $0.enqueue(noteID, kind: .transcribeAgain, language: language,
                 now: self.parts.clock.now, waitingForConsent: !allowed, recognizer: selected, replacingRequest: true,
-                transcriptStyle: style) }) != nil else { return .refused(.queueUnavailable) }
+                transcriptStyle: style) }) != nil else {
+                await mirror(noteID)
+                await refresh()
+                return .refused(.queueUnavailable)
+            }
             if allowed, EnqueueRules.clears(settings.queueHold, origin: origin, resume: false) { setHold(nil) }
             trashed.remove(noteID)
             await setFallbackFailure(noteID, nil)
@@ -101,6 +119,16 @@ extension TranscriptionCoordinator {
         return result
     }
 
+    /// Idempotent after interruption. Only a successful enqueue clears the marker.
+    private func resetPreviousWork(_ job: Job?) async -> Bool {
+        guard let job, job.needsWorkReset == true else { return true }
+        do { try await parts.checkpoints.discard(job.noteID); return true }
+        catch {
+            log.error("Cannot remove the previous work of \(job.noteID): \(String(describing: error))")
+            return false
+        }
+    }
+
     func enqueue(_ noteID: UUID, kind: JobKind, language: String?) async -> TranscribeOutcome {
         await enqueue(noteID, kind: kind, language: language, selected: parts.selectedRecognizer,
                       style: settings.newJobTranscriptStyle)
@@ -109,6 +137,7 @@ extension TranscriptionCoordinator {
                  style: TranscriptStyle) async -> TranscribeOutcome {
         let existing = await parts.jobs.job(noteID)
         if let existing, existing.state == .queued || existing.state == .running { return .queued(changed: false) }
+        guard await resetPreviousWork(existing) else { return .refused(.queueUnavailable) }
         let adopts = await adoptsSelectedRecognizer(existing, selected: selected)
         guard await write({ try await $0.enqueue(noteID, kind: kind, language: language, now: self.parts.clock.now,
             recognizer: selected, replacingRequest: adopts, transcriptStyle: style) }) != nil else {
@@ -129,6 +158,7 @@ extension TranscriptionCoordinator {
                      style: TranscriptStyle) async -> TranscribeOutcome {
         let now = parts.clock.now
         let existing = await parts.jobs.job(noteID)
+        guard await resetPreviousWork(existing) else { return .refused(.queueUnavailable) }
         let adopts = await adoptsSelectedRecognizer(existing, selected: selected)
         switch existing?.state {
         case .running:

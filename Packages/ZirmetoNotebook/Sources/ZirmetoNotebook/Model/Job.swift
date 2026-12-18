@@ -170,6 +170,9 @@ public struct Job: Codable, Hashable, Identifiable, Sendable {
     /// original behavior across relaunch, fallback and resume.
     public var transcriptStyle: TranscriptStyle?
     public var effectiveTranscriptStyle: TranscriptStyle { transcriptStyle ?? .verbatim }
+    /// Only a failed, unclaimable replacement can own this marker. Its work folder still belongs
+    /// to the previous request until the coordinator removes it. Older jobs have no marker.
+    package var needsWorkReset: Bool?
     public var enqueuedAt: Date
     public var updatedAt: Date
 

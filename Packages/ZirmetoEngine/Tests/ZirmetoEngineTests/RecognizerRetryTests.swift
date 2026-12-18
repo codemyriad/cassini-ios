@@ -5,6 +5,80 @@ import ZirmetoEngineTesting
 import ZirmetoNotebook
 
 @MainActor @Suite(.serialized) struct RecognizerRetryTests {
+    @Test func aFailedQueueWriteDoesNotDeleteThePreviousDraftOrItsStyle() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue)
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        let id = try await h.note("Document")
+        try await h.jobs.enqueue(id, kind: .transcribeAgain, language: "en-US", now: h.clock.now,
+                                 recognizer: "whistle", transcriptStyle: .verbatim)
+        try await h.jobs.transition(id, now: h.clock.now) { $0.state = .failed; $0.failure = .model }
+        let previous = try #require(await h.job(id))
+        let progress = CheckpointStatus.saved(doneMs: 200, totalMs: 1000, words: 1)
+        h.checkpoints.save(id, progress, language: "en-US", recognizer: "whistle")
+        h.checkpoints.addNames(id)
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: h.root.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: h.root.path) }
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .refused(.queueUnavailable))
+        #expect(await h.job(id) == previous)
+        #expect(try JobRepository(root: h.root).load() == [previous])
+        #expect(await h.checkpoints.status(of: id) == progress)
+        #expect(!h.checkpoints.discarded.contains(id))
+    }
+
+    @Test func interruptedReplacementNeverRunsAnOldDraftEvenIfTheModelAndLanguageMatch() async throws {
+        let cohere = SpeechRecognizer.cohereNano.rawValue
+        for waiting in [false, true] {
+            let h = try QueueHarness(recognizer: cohere)
+            defer { h.tearDown() }
+            try await h.start(visible: false)
+            let id = try await h.note("Document")
+            var staged = Job(noteID: id, seq: 1, kind: .transcribeAgain, state: .failed, failure: .save,
+                             language: "en-US", enqueuedAt: h.clock.now, recognizer: cohere, transcriptStyle: .clean)
+            staged.needsWorkReset = true
+            try await h.jobs.replace([], adding: [staged])
+            if waiting {
+                h.checkpoints.save(id, .saved(doneMs: 200, totalMs: 1000, words: 1), language: "en-US", recognizer: cohere)
+                h.checkpoints.addNames(id)
+            } // The other crash point is after removal and before the queue write.
+            let reopened = try h.reopened()
+            try await reopened.start(visible: false)
+            reopened.settings.speechLanguage = "it-IT"
+            reopened.settings.chooseTranscriptStyle(.verbatim)
+            reopened.consented = !waiting
+            #expect(try await reopened.jobs.claimNext(now: h.clock.now) == nil)
+            let outcome = await reopened.coordinator.transcribe(id, kind: .transcribeAgain)
+            #expect(outcome == (waiting ? .needsConsent : .queued(changed: true)))
+            let request = try #require(await reopened.job(id))
+            #expect(request.needsWorkReset == nil)
+            #expect(request.language == "en-US" && request.recognizer == cohere)
+            #expect(request.effectiveTranscriptStyle == .clean && request.doneMs == 0)
+            #expect(!(await reopened.checkpoints.holdsDraft(id)))
+            #expect(try JobRepository(root: h.root).load() == [request])
+        }
+    }
+
+    @Test func anUndeletableDraftLeavesThePriorRequestUnchanged() async throws {
+        let h = try QueueHarness(recognizer: SpeechRecognizer.cohereNano.rawValue,
+                                 work: { _ in UndeletableDraft() })
+        defer { h.tearDown() }
+        try await h.start(visible: false)
+        let id = try await h.note("Document")
+        let previous = try await h.jobs.enqueue(id, kind: .transcribeAgain, language: "en-US", now: h.clock.now,
+                                                waitingForConsent: true, recognizer: "whistle", transcriptStyle: .verbatim)
+        #expect(await h.coordinator.transcribe(id, intent: .newVersion) == .refused(.queueUnavailable))
+        #expect(await h.job(id) == previous)
+        #expect(try JobRepository(root: h.root).load() == [previous])
+        #expect(try await h.jobs.claimNext(now: h.clock.now) == nil)
+    }
+
+    private struct UndeletableDraft: JobCheckpoints {
+        func status(of noteID: UUID) async -> CheckpointStatus { .saved(doneMs: 200, totalMs: 1000, words: 1) }
+        func discard(_ noteID: UUID) async throws { throw CocoaError(.fileWriteNoPermission) }
+        func notesWithWork() async -> Set<UUID> { [] }
+    }
+
     @Test func explicitVersionReplacesAnOlderRequestButConsentAndRetryContinueTheSameRequest() async throws {
         let cohere = SpeechRecognizer.cohereNano.rawValue
         for prior in [JobKind.speakersOnly, .transcribeAgain] {

@@ -134,6 +134,7 @@ extension Job {
         job.seq = seq
         job.kind = kind
         job.state = .queued
+        job.needsWorkReset = nil
         job.pauseReason = nil
         job.failure = nil
         job.attempts = 0
