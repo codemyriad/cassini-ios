@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /**
@@ -23,6 +24,46 @@ extension ZirmetoDocument {
      */
     public static func readChecked(_ url: URL, verify: Bool = true) -> ZirmetoDocument {
         read(verify: verify, reportsIOErrors: true) { try FileSource(url) }
+    }
+
+    /// An upgraded import must still be the exact file originally copied, including
+    /// its private metadata. Hash the bytes of the reader's full verification pass.
+    package static func readOriginal(_ url: URL, sha256: String) -> ZirmetoDocument? {
+        var header: FingerprintedSource?, source: FingerprintedSource?
+        let document = read(verify: true, reportsIOErrors: true) {
+            let opened = try FingerprintedSource(url, header: header)
+            if header == nil { header = opened }
+            source = opened
+            return opened
+        }
+        guard document.state == .ok, let source, source.matchesHeader,
+              OggOpus.hex(Array(source.digest.finalize())) == sha256 else { return nil }
+        return document
+    }
+
+    private final class FingerprintedSource: ByteSource {
+        let file: FileSource
+        let header: FingerprintedSource?
+        var bytes = 0
+        var matchesHeader = false
+        var digest = SHA256()
+        init(_ url: URL, header: FingerprintedSource?) throws {
+            file = try FileSource(url)
+            self.header = header
+        }
+        func read(into buffer: UnsafeMutablePointer<UInt8>, count: Int) throws -> Int {
+            let read = try file.read(into: buffer, count: count)
+            guard read > 0 else { return read }
+            digest.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: read))
+            bytes += read
+            // The reader opens the file again to scan its audio. Reject a replacement
+            // between opens even when it has identical audio and different private tags.
+            if let header, bytes == header.bytes {
+                let prefix = digest
+                matchesHeader = prefix.finalize() == header.digest.finalize()
+            }
+            return read
+        }
     }
 
     /// Reads and verifies only the comment envelope and manifest payload. Transcript descriptors are

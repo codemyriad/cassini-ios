@@ -36,9 +36,15 @@ public struct NoteRepository: Sendable {
 
     /// Reads every note, after finishing the deletes Zirmeto closed in the middle of.
     public func load() throws -> LoadReport {
+        try load(readMetadata: ZirmetoDocument.readMetadataChecked)
+    }
+
+    func load(readMetadata: (URL) -> ZirmetoDocument) throws -> LoadReport {
         let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         removeInterruptedDeletes(in: folders)
         var report = LoadReport()
+        // Only a legacy candidate needs this snapshot. An unreadable queue blocks recovery.
+        lazy var jobs = try? Set(JobRepository(root: root).load().map(\.noteID))
         for folder in folders where UUID(uuidString: folder.lastPathComponent) != nil {
             do {
                 let stored = try JSONDecoder().decode(StoredNote.self, from: Data(contentsOf: folder.appendingPathComponent(Self.metadataFilename)))
@@ -46,9 +52,12 @@ public struct NoteRepository: Sendable {
                 guard note.id.uuidString == folder.lastPathComponent, Self.isValid(note) else { throw RepositoryError.invalidDocument }
                 let needsMeetingTime = note.origin == .importedDocument && !stored.hadMeetingTime
                 let needsMoments = note.origin == .importedDocument && !note.portableMomentsSynced
-                if needsMeetingTime || needsMoments {
-                    let metadata = ZirmetoDocument.readMetadataChecked(originalAudioURL(for: note))
+                let needsStyles = Self.needsImportedStyles(note) && jobs?.contains(note.id) == false
+                if needsMeetingTime || needsMoments || needsStyles {
+                    let original = originalAudioURL(for: note)
+                    let metadata = readMetadata(original)
                     if PortableTranscript.readableStates.contains(metadata.state), metadata.manifest != nil {
+                        let restored = needsStyles && Self.recoverStyles(&note, header: metadata, original: original)
                         if needsMeetingTime {
                             note.meetingTime = MeetingTime.read(metadata)
                         }
@@ -59,7 +68,7 @@ public struct NoteRepository: Sendable {
                         // A valid manifest can also establish that the start is unknown or that there are no portable moments.
                         // Persist either result once. Failed I/O or unsupported/damaged metadata never replaces existing values.
                         // A failed metadata save leaves the legacy file intact and eligible for another attempt.
-                        try? save(note)
+                        if needsMeetingTime || needsMoments || restored { try? save(note) }
                     }
                 }
                 report.notes.append(note)
@@ -70,6 +79,55 @@ public struct NoteRepository: Sendable {
         report.notes.sort { $0.sortDate > $1.sortDate }
         report.unreadable.sort { $0.lastPathComponent < $1.lastPathComponent }
         return report
+    }
+
+    private static func needsImportedStyles(_ note: Note) -> Bool {
+        guard note.origin == .importedDocument, note.document?.state == .ok,
+              note.document?.transcriptStylesRead == nil, note.document?.unavailableVariants.isEmpty == true,
+              note.sourceSha256?.utf8.count == 64, note.status == .ready, note.trashedAt == nil,
+              note.trashedJob == nil, note.recordingDetails?.writingDown == nil,
+              let index = note.shownVersionIndex, let versions = note.versions,
+              note.language.utf8.elementsEqual(versions[index].language.utf8) else { return false }
+        return versions.allSatisfy { $0.kind == .imported && $0.portableID?.isEmpty == false && $0.writingDown == nil }
+    }
+
+    /// The header only rules out files without styles. Recover nothing until the
+    /// verified bytes and each stored version match, including identical empty bodies.
+    private static func recoverStyles(_ note: inout Note, header: ZirmetoDocument, original: URL) -> Bool {
+        guard var versions = note.versions, let selected = note.shownVersionIndex, let sha256 = note.sourceSha256,
+              let meeting = note.document?.meetingID,
+              header.manifest?["meeting"]?.object?["id"]?.string?.utf8.elementsEqual(meeting.utf8) == true,
+              !header.transcriptStyles.isEmpty,
+              let verified = ZirmetoDocument.readOriginal(original, sha256: sha256),
+              let source = PortableTranscript(verified), source.meetingID?.utf8.elementsEqual(meeting.utf8) == true,
+              source.unavailableVariants.isEmpty, source.versions.count == versions.count,
+              source.versions.contains(where: { $0.writingDown?.transcriptStyle != nil }) else { return false }
+        for index in versions.indices {
+            let saved = versions[index], imported = source.versions[index]
+            guard let id = saved.portableID, imported.portableID?.utf8.elementsEqual(id.utf8) == true,
+                  saved.language.utf8.elementsEqual(imported.language.utf8), saved.speakers == imported.speakers,
+                  sameImportedSegments(saved.segments, imported.segments) else { return false }
+            versions[index].writingDown = imported.writingDown
+        }
+        note.versions = versions
+        note.setWritingDown(versions[selected].writingDown)
+        note.document?.transcriptStylesRead = true
+        return true
+    }
+
+    /// Import mints UI UUIDs for segments and words. All saved content must still match.
+    private static func sameImportedSegments(_ saved: [TranscriptSegment], _ imported: [TranscriptSegment]) -> Bool {
+        guard saved.count == imported.count else { return false }
+        return zip(saved, imported).allSatisfy { left, right in
+            guard left.text.utf8.elementsEqual(right.text.utf8), left.words.count == right.words.count else { return false }
+            var normalized = right
+            normalized.id = left.id
+            for index in left.words.indices {
+                guard left.words[index].text.utf8.elementsEqual(right.words[index].text.utf8) else { return false }
+                normalized.words[index].id = left.words[index].id
+            }
+            return normalized == left
+        }
     }
 
     /// Inspect root-key presence using the same decoder/map as Note, without parsing its transcript JSON twice.
