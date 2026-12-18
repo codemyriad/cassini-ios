@@ -101,6 +101,54 @@ struct ExportServiceTests {
         #expect(try String(contentsOf: text, encoding: .utf8).contains("Hand edited finished words"))
     }
 
+    @Test(arguments: [TranscriptStyle.clean, .verbatim], [false, true])
+    func passageEditsKeepStyleOnlyOnUnchangedWords(style: TranscriptStyle, speakerFirst: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        var note = transcribedNote()
+        let profile = CohereFinalProfile.default.rawValue
+        note.setWritingDown(.init(recognitionProfile: profile, transcriptStyle: style))
+        note.saveCurrentVersion(.transcription)
+        let decoded = try #require(note.versions?.first)
+        let first = try #require(note.transcript.first)
+        #expect(note.revisePassage(first, to: first, stamp: .init(date: .now)) == .unchanged)
+        if speakerFirst {
+            // An existing editedPassages version is updated in place on the next save.
+            let moved = first.revised(text: first.text, speakerID: "S2", speakers: note.speakers ?? [])
+            #expect(note.revisePassage(first, to: moved, stamp: .init(date: .now)) == .saved)
+            #expect(note.versions?.last?.writingDown == decoded.writingDown)
+            let stale = first.revised(text: "Outdated", speakerID: "S1", speakers: note.speakers ?? [])
+            #expect(note.revisePassage(first, to: stale, stamp: .init(date: .now)) == .changed)
+        }
+        #expect(note.recordingDetails?.writingDown?.transcriptStyle == style)
+        for text in ["A correction.", "The final correction."] {
+            let passage = try #require(note.transcript.first)
+            let revised = passage.revised(text: text, speakerID: passage.speakerID, speakers: note.speakers ?? [])
+            #expect(note.revisePassage(passage, to: revised, stamp: .init(date: .now)) == .saved)
+            #expect(note.versions?.count == 2)
+            #expect(note.versions?.first == decoded)
+            #expect(note.recordingDetails?.writingDown?.recognitionProfile == profile)
+            #expect(note.recordingDetails?.writingDown?.transcriptStyle == nil)
+            #expect(note.versions?.last?.writingDown == note.recordingDetails?.writingDown)
+        }
+        note = try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(note))
+        let edited = try #require(note.selectedVersionID)
+        note.selectVersion(decoded.id)
+        #expect(note.recordingDetails?.writingDown?.transcriptStyle == style)
+        note.selectVersion(edited)
+        #expect(DocumentInfoFacts.of(note, provenance: nil, fileBytes: nil, speechModels: [:]).transcriptStyle == nil)
+        #expect(note.recordingDetails?.writingDown?.recognitionProfile == profile)
+
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        let source = base.appendingPathComponent("source.m4a")
+        try Data(ImportFixtures.m4a).write(to: source)
+        let output = try await PortableExportService(audio: FakeAudioProcessing(), provenance: FakeProvenance(), unassignedLabel: "Unknown speaker")
+            .export(note, original: source, playable: source, into: base, filename: "edited")
+        let imported = try #require(PortableTranscript.read(from: output))
+        #expect(imported.versions.map { $0.writingDown?.transcriptStyle } == [style, nil])
+        #expect(imported.selected?.writingDown?.transcriptStyle == nil)
+        #expect(imported.segments.first?.text.hasPrefix("The final correction.") == true)
+    }
+
     @Test(arguments: [NoteStatus.ready, .queued, .transcribing, .failed])
     func noSpeechCompletionStillExportsAnEmptyTranscript(status: NoteStatus) async throws {
         defer { try? FileManager.default.removeItem(at: base) }

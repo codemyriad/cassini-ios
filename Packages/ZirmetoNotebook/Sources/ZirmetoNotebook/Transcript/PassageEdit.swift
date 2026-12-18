@@ -48,16 +48,21 @@ extension Note {
                                        stamp: VersionStamp) -> PassageEdit {
         guard revised != original else { return .unchanged }
         guard let index = transcript.firstIndex(of: original) else { return .changed }
-        if let edited = shownEditedVersionIndex {
-            transcript[index] = revised
-            versions?[edited].segments = transcript
-            return .saved
-        }
-        saveCurrentVersion(.beforePassageEdit, id: stamp.before, date: stamp.date)
+        let edited = shownEditedVersionIndex
+        if edited == nil { saveCurrentVersion(.beforePassageEdit, id: stamp.before, date: stamp.date) }
         let base = selectedVersionID
         transcript[index] = revised
-        selectedVersionID = nil
-        saveCurrentVersion(.editedPassages, id: stamp.after, date: stamp.date, editedFrom: base)
+        // D127 binds the style to the decoded words. A speaker change leaves those words intact.
+        if revised.text != original.text {
+            recordingDetails?.writingDown?.transcriptStyle = nil
+            if let edited { versions?[edited].writingDown?.transcriptStyle = nil }
+        }
+        if let edited {
+            versions?[edited].segments = transcript
+        } else {
+            selectedVersionID = nil
+            saveCurrentVersion(.editedPassages, id: stamp.after, date: stamp.date, editedFrom: base)
+        }
         return .saved
     }
 
