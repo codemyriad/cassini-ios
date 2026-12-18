@@ -288,7 +288,18 @@ import Testing
             x["gocassini.com"] = .object(shared)
             TranscriptStyleIndex.write(known, x: &x, defaultID: "t", payloads: payloads)
             #expect(x["gocassini.com"]?.object?["recordingDetails"]?.object?["writingDown"] == value)
+            #expect(x["gocassini.com"]?.object?["transcriptStylePayloads"] == nil)
             #expect(TranscriptStyleIndex.read(x: x, defaultID: "t", payloads: payloads).isEmpty)
+
+            let versions = JSONObject(["a", "b", "c"].map { ($0, JSON.string(String(repeating: $0, count: 64))) })
+            let old = JSONObject([("b", JSON.string("clean")), ("c", .string("verbatim"))])
+            let native = JSONObject([("schema", JSON.number("1")), ("meeting", .object(JSONObject())),
+                                     ("transcriptStyles", .object(old))])
+            x = JSONObject([("codemyriad.io", .object(native)), ("gocassini.com", value)])
+            let surviving: [Data: TranscriptStyle] = [Data("c".utf8): .verbatim]
+            TranscriptStyleIndex.write(surviving, x: &x, defaultID: "a", payloads: versions)
+            #expect(x["gocassini.com"] == value)
+            #expect(TranscriptStyleIndex.read(x: x, defaultID: "a", payloads: versions) == surviving)
         }
     }
 

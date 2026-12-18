@@ -61,10 +61,20 @@ package enum TranscriptStyleIndex {
     package static func write(_ known: [Data: TranscriptStyle], x: inout JSONObject,
                               defaultID: String, payloads: JSONObject) {
         let local = native(x)
-        let useLocal = local?["meeting"]?.object?["recordingDetails"]?.object?["writingDown"] != nil
+        let nativeDetails = local?["meeting"]?.object?["recordingDetails"]
+        let useLocal = nativeDetails?.object?["writingDown"] != nil
+        let blocked = !useLocal && x.has(shared) && x[shared]?.object == nil
+        let selected = useLocal ? nativeDetails : x[shared]?.object?["recordingDetails"]
+        let writing = selected?.object?["writingDown"]
+        let canWriteDefault = !blocked && (selected == nil || selected?.object != nil) &&
+            (writing == nil || writing?.object != nil)
         var hashes = JSONObject(), values = JSONObject()
         for (id, value) in payloads.pairs {
             guard let style = known[Data(id.utf8)], valid(value.string) else { continue }
+            if sameBytes(id, defaultID), !canWriteDefault { continue }
+            // An opaque shared namespace cannot receive new facts. Prune stale
+            // legacy claims while retaining unaffected alternates.
+            if blocked, local?[styles]?.object?[id]?.string != style.rawValue { continue }
             hashes[id] = value
             values[id] = .string(style.rawValue)
         }
@@ -72,10 +82,11 @@ package enum TranscriptStyleIndex {
             let isLocal = key == library
             if isLocal && local == nil { continue } // preserve unknown schemas opaquely
             if x[key] != nil && x[key]?.object == nil { continue }
-            let target = useLocal == isLocal
+            let target = (useLocal || blocked) == isLocal
             var domain = x[key]?.object ?? JSONObject()
             domain[styles] = target && !values.pairs.isEmpty && payloads.pairs.count > 1 ? .object(values) : nil
-            domain[bindings] = target && !hashes.pairs.isEmpty ? .object(hashes) : nil
+            let writeHashes = target && !hashes.pairs.isEmpty && (!blocked || domain.has(bindings))
+            domain[bindings] = writeHashes ? .object(hashes) : nil
             let originalDetails = (isLocal ? domain["meeting"]?.object : domain)?["recordingDetails"]
             var details = originalDetails?.object ?? JSONObject()
             var writing = details["writingDown"]?.object ?? JSONObject()
