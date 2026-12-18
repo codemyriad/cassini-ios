@@ -31,8 +31,10 @@ import ZirmetoNotebook
     func plan(for noteID: UUID?, part: ModelPart?) async -> ModelDownloadPlan {
         if speechOnly {
             let plan = ModelPlan((await Self.catalog(at: models)).missing.filter { $0.part == .speech })
+            let remaining = await Self.remainingBytes(for: plan, at: models)
             return ModelDownloadPlan(missing: plan.parts, requiredFreeBytes: plan.requiredFreeBytes,
-                                     downloadBytes: plan.downloadBytes)
+                                     downloadBytes: plan.downloadBytes, remainingBytes: remaining,
+                                     recognizer: .parakeet)
         }
         let context: SpeechDownloadContext?
         if let noteID { context = await processing.coordinator?.modelDownloadContext(for: noteID) }
@@ -47,11 +49,25 @@ import ZirmetoNotebook
             speech = candidate
         } else { speech = transcriber }
         let sizes = await Self.installBytes(speech: speech, analyzer: analyzer)
-        return ModelDownloadPlan.plan(speech: await speech.assetStatus(locale: Locale(identifier: context?.language ?? settings.speechLanguage)),
-                                      speakers: await analyzer.modelStatus(), forNote: noteID != nil,
-                                      identifySpeakers: settings.identifySpeakers, speakersOnly: speakersOnly,
-                                      speakersInstallBytes: sizes.speakers, speechInstallBytes: sizes.speech,
-                                      recognizer: speech.recognizer, catalog: await Self.catalog(at: models), requestedPart: part)
+        let language = context?.language ?? settings.speechLanguage
+        return await Self.downloadPlan(
+            speech: await speech.assetStatus(locale: Locale(identifier: language)), speakers: await analyzer.modelStatus(),
+            forNote: noteID != nil, identifySpeakers: settings.identifySpeakers, speakersOnly: speakersOnly,
+            sizes: sizes, recognizer: speech.recognizer, part: part, root: models
+        )
+    }
+
+    // Both the catalogue and the transfer estimate inspect installed and staged files.
+    @concurrent private static func downloadPlan(
+        speech: ModelPartStatus, speakers: ModelPartStatus, forNote: Bool, identifySpeakers: Bool,
+        speakersOnly: Bool, sizes: (speech: Int64, speakers: Int64), recognizer: SpeechRecognizer,
+        part: ModelPart?, root: URL
+    ) async -> ModelDownloadPlan {
+        ModelDownloadPlan.plan(speech: speech, speakers: speakers, forNote: forNote,
+                               identifySpeakers: identifySpeakers, speakersOnly: speakersOnly,
+                               speakersInstallBytes: sizes.speakers, speechInstallBytes: sizes.speech,
+                               recognizer: recognizer, catalog: ModelPlan.of(root: root),
+                               requestedPart: part, root: root)
     }
 
     func speechLanguage(for noteID: UUID?) async -> String? {
@@ -75,6 +91,9 @@ import ZirmetoNotebook
     }
 
     @concurrent private static func catalog(at root: URL) async -> ModelPlan { ModelPlan.of(root: root) }
+    @concurrent private static func remainingBytes(for plan: ModelPlan, at root: URL) async -> [ModelPart: Int64] {
+        plan.missing.reduce(into: [:]) { $0[$1.part] = $1.remainingDownloadBytes(in: root) }
+    }
     @concurrent private static func available(storage: any StorageProbe, root: URL) async -> Int64 {
         storage.availableBytes(at: root)
     }

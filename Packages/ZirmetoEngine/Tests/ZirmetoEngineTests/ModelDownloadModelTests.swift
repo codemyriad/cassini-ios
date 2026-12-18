@@ -344,9 +344,8 @@ import ZirmetoNotebook
     }
 
     // ports: ModelDownloadViewModelTest#showsTheMissingPartsWithTheirSizesAndTheSpaceTheInstallNeeds (the figures)
-    /// On a Parakeet device speech shows Ultra's download ("443 MB", D16: the speech detector has no row of its own),
-    /// the speakers part both speaker models', the body their total, and the space check asks for the whole install,
-    /// the detector included (Android's `ModelPlan`). iOS shows the two speaker models as one part.
+    /// The speech row advertises Ultra alone. A fresh transfer and the install space both include
+    /// the shared speech detector, which has no row of its own.
     @Test func aParakeetDeviceShowsEachPartsDownloadAndTheSpaceOfTheWholeInstall() {
         let fresh = ModelPlan.of { _ in false }
         let plan = ModelDownloadPlan.plan(speech: .notDownloaded, speakers: .notDownloaded, forNote: false,
@@ -356,10 +355,12 @@ import ZirmetoNotebook
         let speech: Int64 = 465_446_146, speakers: Int64 = 64_915_668 + 27_138_478
         #expect(plan.downloadBytes == [.speech: speech, .speakers: speakers])
         #expect(plan.totalDownloadBytes == fresh.totalBytes - ModelCatalog.vad.downloadBytes)
+        #expect(plan.remainingDownloadBytes == fresh.totalBytes)
         #expect(plan.requiredFreeBytes == fresh.requiredFreeBytes, "the speech detector counts in the free space")
         #expect(SizeText(bytes: plan.downloadBytes[.speech]!).english() == "444 MB", "D4 and D16")
         #expect(SizeText(bytes: plan.downloadBytes[.speakers]!).english() == "88 MB")
         #expect(SizeText(bytes: plan.totalDownloadBytes!).english() == "532 MB")
+        #expect(SizeText(bytes: fresh.totalBytes).english() == "533 MB")
         #expect(SizeText(bytes: plan.requiredFreeBytes).english() == "1.2 GB")
     }
 
@@ -398,5 +399,72 @@ import ZirmetoNotebook
         #expect(ModelDownloadPlan(missing: [], speakersInstallBytes: 1).requiredFreeBytes == 0)
         #expect(ModelDownloadPlan(missing: [.speakers], speakersInstallBytes: 54_000_000).requiredFreeBytes == 54_000_000,
                 "the screen asks for what the installer checks")
+    }
+
+    @Test func openGuideEmitsEffectWithoutMutatingConsentOrClosing() async {
+        let effects = Effects()
+        let model = await model(effects: effects)
+        model.openGuide()
+        #expect(effects.list == [.openGuide])
+        #expect(ports.consents.isEmpty && ports.transcribed.isEmpty && ports.downloads.isEmpty && ports.declines == 0)
+        #expect(model.plan != nil)
+    }
+
+    @Test func remainingDownloadBytesReflectsPartialStagingAndNilForAppleSpeech() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = ModelCatalog.diarization.staging(in: root)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        let download = try #require(ModelCatalog.diarizationModel.download)
+        try Data(repeating: 0x01, count: 1024).write(to: stage.appendingPathComponent("\(download.sha256).part"))
+
+        let plan = ModelDownloadPlan.plan(
+            speech: .ready,
+            speakers: .notDownloaded,
+            forNote: true,
+            identifySpeakers: true,
+            speakersInstallBytes: 54_000_000,
+            recognizer: .parakeet,
+            catalog: ModelPlan.of(root: root),
+            root: root
+        )
+        #expect(plan.remainingDownloadBytes == ModelCatalog.speakerBytes + ModelCatalog.voiceprintBytes - 1024)
+
+        let apple = ModelDownloadPlan.plan(
+            speech: .notDownloaded,
+            speakers: .notDownloaded,
+            forNote: true,
+            identifySpeakers: true,
+            speakersInstallBytes: 54_000_000,
+            recognizer: .appleSpeech,
+            catalog: ModelPlan.of(root: root),
+            root: root
+        )
+        #expect(apple.remainingDownloadBytes == nil)
+    }
+
+    @Test func remainingSpeechTransferCountsMissingDetectorOnceAndReusesItsPrefix() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let stage = ModelCatalog.vad.staging(in: root)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        let download = try #require(ModelCatalog.sileroVad.download)
+        try Data(repeating: 1, count: 1024).write(to: stage.appendingPathComponent("\(download.sha256).part"))
+        func offer(_ catalog: ModelPlan) -> ModelDownloadPlan {
+            .plan(speech: .notDownloaded, speakers: .ready, forNote: true, identifySpeakers: false,
+                  speakersInstallBytes: 0, recognizer: .parakeet, catalog: catalog, root: root)
+        }
+
+        let fresh = ModelPlan.of(root: root)
+        let speech = try #require(fresh.missing.first { $0.part == .speech })
+        let plan = offer(fresh)
+        #expect(plan.displayBytes[.speech] == ModelCatalog.parakeetBytes)
+        #expect(plan.remainingDownloadBytes == ModelCatalog.parakeetBytes + ModelCatalog.vad.downloadBytes - 1024)
+        let guide = ModelGuideFacts.speechTransfers(in: root)
+        #expect(guide.parakeet == plan.remainingDownloadBytes)
+        #expect(guide.cohere == ModelCatalog.cohereNanoBytes + ModelCatalog.vad.downloadBytes - 1024)
+        #expect(plan.requiredFreeBytes == ModelPlan([speech]).requiredFreeBytes)
+        let installedDetector = ModelPlan.of { $0 == ModelCatalog.vad }
+        #expect(offer(installedDetector).remainingDownloadBytes == ModelCatalog.parakeetBytes)
     }
 }

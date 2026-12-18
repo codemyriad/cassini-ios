@@ -270,6 +270,7 @@ extension AppEnvironment {
                   heldCapture: arguments.contains("--capture-held"), region: value(after: "-AppleLocale", in: arguments),
                   speechFailure: value(after: "--speech-unavailability", in: arguments), bundledSpeech: arguments.contains("--d78"),
                   bundledCapable: arguments.contains("--d78-capable"), bundledVerified: arguments.contains("--d78-verified"),
+                  bundledCohere: arguments.contains("--d78-cohere"),
                   platform: arguments.contains("--ios18-platform") ? .iOS18 : LivePlatform.facts,
                   semanticModelReady: arguments.contains("--semantic-model-ready"),
                   semanticModelOffline: arguments.contains("--semantic-model-offline"),
@@ -306,6 +307,7 @@ extension AppEnvironment {
                           microphoneDenied: Bool = false,
                           notificationsDenied: Bool = false, heldCapture: Bool = false, region: String? = nil,
                           speechFailure: String? = nil, bundledSpeech: Bool = false, bundledCapable: Bool = false, bundledVerified: Bool = false,
+                          bundledCohere: Bool = false,
                           platform: PlatformFacts = LivePlatform.facts,
                           semanticModelReady: Bool = false,
                           semanticModelOffline: Bool = false,
@@ -376,7 +378,7 @@ extension AppEnvironment {
             let speechModels = SpeechModelsStore(root: value.models, defaults: defaults, storage: FakeStorage(),
                 whistle: capability, parakeetLinked: true, platform: platform, physicalMemory: (bundledCapable ? 6 : 3) << 30,
                 availableMemory: { ParakeetMemory.beforeLoadBytes }, installed: parakeetInstalled,
-                verified: parakeetInstalled, verify: parakeetInstalled)
+                verified: parakeetInstalled, verify: parakeetInstalled, cohereLinked: bundledCohere)
             let parakeet = FakeTranscriber(script, status: bundledVerified ? .ready : .notDownloaded, recognizer: .parakeet, clock: pacingClock, installRecorder: installRecorder)
             let legacy = unavailable ?? FakeTranscriber(script, recognizer: .appleSpeech, clock: pacingClock, installRecorder: installRecorder)
             let speech = RoutedTranscriber(legacy: legacy, candidates: [transcriber, parakeet]) { speechModels.selectedRecognizer() }
