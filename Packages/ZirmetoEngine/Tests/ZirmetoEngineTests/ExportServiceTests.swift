@@ -215,6 +215,79 @@ struct ExportServiceTests {
         }
     }
 
+    @Test(arguments: ["Same.", ""])
+    func identicalWordsKeepTheSelectedVersionsEngine(_ text: String) async throws {
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root); try? FileManager.default.removeItem(at: base) }
+        let cohere = CohereStyleVectorTests.Speech(text: text, style: .clean)
+        let apple = CohereStyleVectorTests.Speech(text: text, style: .clean, recognizer: .appleSpeech, reportsStyle: false)
+        #expect(await h.run(using: cohere).outcome == .done)
+        let first = try #require(await h.note()?.selectedVersionID)
+        #expect(await h.run(kind: .transcribeAgain, using: apple).outcome == .done)
+        var saved = try #require(try NoteRepository(root: h.root).load().notes.first)
+        #expect(h.provenance(of: saved)?.engine == TranscriptProvenance.appleSpeech)
+        #expect(saved.recordingDetails?.writingDown?.transcriptStyle == nil)
+        saved.selectVersion(first)
+        #expect(saved.recordingDetails?.writingDown?.transcriptStyle == .clean)
+        #expect(h.provenance(of: saved)?.engine == TranscriptProvenance.cohereNanoEngine)
+
+        try Data(ImportFixtures.m4a).write(to: h.audioURL)
+        let output = try await PortableExportService(audio: FakeAudioProcessing(), provenance: h.provenanceFiles,
+                                                     unassignedLabel: "Unknown speaker")
+            .export(saved, original: h.audioURL, playable: h.audioURL, into: base, filename: "identical")
+        let document = ZirmetoDocument.read(output)
+        let steps = try #require(document.manifest?["provenance"]?.object?["speechToText"]?.object)
+        let selected = try #require(document.defaultId)
+        #expect(document.transcriptStyles[Data(selected.utf8)] == .clean)
+        #expect(steps[selected]?.object?["engine"]?.string == TranscriptProvenance.cohereNanoEngine)
+        if !text.isEmpty {
+            let other = try #require(document.variants.first { $0.id != selected })
+            #expect(document.transcriptStyles[Data(other.id.utf8)] == nil)
+            #expect(steps[other.id]?.object?["engine"]?.string == TranscriptProvenance.appleSpeech)
+
+            let passage = try #require(saved.transcript.first)
+            saved.addSpeaker(id: "guest", name: "Guest")
+            let corrected = passage.revised(text: text, speakerID: "guest", speakers: saved.speakers ?? [])
+            #expect(saved.revisePassage(passage, to: corrected, stamp: VersionStamp(date: Date())) == .saved)
+            #expect(h.provenance(of: saved)?.engine == TranscriptProvenance.cohereNanoEngine)
+        }
+    }
+
+    @Test func oldUnkeyedRunSurvivesNewIdenticalWordsWithoutAttributingEdits() async throws {
+        let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
+        defer { try? FileManager.default.removeItem(at: h.root); try? FileManager.default.removeItem(at: base) }
+        var old = try #require(await h.note())
+        old.transcript = [TranscriptSegment(text: "Same.", start: 0, end: 10)]
+        old.saveCurrentVersion(.transcription)
+        let earlier = try #require(old.selectedVersionID)
+        let legacy = ProvenanceRecord(provenance: TranscriptProvenance(language: "it", inferenceMs: 42, resumedFromMs: 0),
+                                      transcript: old.transcript)
+        try await h.notes.save(old)
+        try h.provenanceFiles.save(legacy, for: old.id)
+        #expect(h.provenance(of: old)?.inferenceMs == 42)
+
+        let cohere = CohereStyleVectorTests.Speech(text: "Same.", style: .clean)
+        #expect(await h.run(kind: .transcribeAgain, using: cohere).outcome == .done)
+        var saved = try #require(await h.note())
+        let newer = try #require(saved.selectedVersionID)
+        #expect(h.provenance(of: saved)?.engine == TranscriptProvenance.cohereNanoEngine)
+        saved.selectVersion(earlier)
+        #expect(h.provenance(of: saved)?.inferenceMs == 42)
+        saved.selectVersion(newer)
+        var unknown = saved
+        unknown.selectedVersionID = UUID()
+        #expect(h.provenance(of: unknown) == nil)
+        let original = try #require(saved.transcript.first)
+        let edited = original.revised(text: "Edited.", speakerID: original.speakerID, speakers: saved.speakers ?? [])
+        let unrelated = ProvenanceRecord(provenance: legacy.provenance, transcript: [edited])
+        try h.provenanceFiles.save(unrelated, for: saved.id)
+        var changed = saved
+        changed.transcript = [edited]
+        #expect(h.provenance(of: changed) == nil)
+        #expect(saved.revisePassage(original, to: edited, stamp: VersionStamp(date: Date())) == .saved)
+        #expect(h.provenance(of: saved) == nil)
+    }
+
     @Test func emptyStyledResultsWithIdenticalPayloadsKeepDistinctStyles() async throws {
         let h = try await TranscriptionJobTests.Harness(duration: 10, settings: TranscriptionJobTests.OneVoice.off)
         defer { try? FileManager.default.removeItem(at: h.root); try? FileManager.default.removeItem(at: base) }

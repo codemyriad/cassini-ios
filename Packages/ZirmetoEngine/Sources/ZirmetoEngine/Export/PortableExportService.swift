@@ -156,14 +156,15 @@ public struct PortableExportService: Sendable {
         return ids
     }
 
-    /// The provenance record of `version`: the newest run's of `runs` that made its words, with that run's language; for
-    /// a re-attribution, the
-    /// variant its source version became and, when that source is a variant of the verified document, the document's
+    /// The provenance record of `version`, with its run's language and, for a re-attribution, the variant
+    /// its source version became and, when that source is a variant of the verified document, the document's
     /// attribution audit; and its merge, which names the variant its source version became.
     private static func record(_ version: TranscriptVersion, _ runs: [ProvenanceRecord], _ variants: [UUID: String],
                                _ note: Note, _ audit: JSONObject?) -> JSONObject {
         let source = version.attributedFrom.flatMap { id in note.versions?.first { $0.id == id } }
-        let run = ProvenanceRecord.newest(describing: version.segments, in: runs)?.provenance(for: version.segments)
+        let saved = note.versions?.first { $0.id == version.id }
+        let run = ProvenanceRecord.matching(version.segments, version: saved, note: note, runs: runs)?
+            .provenance(for: version.segments)
         return ExportProvenance.record(run: run, merges: version.speakerMerges,
                                        derivedFrom: version.derivedFrom.flatMap { variants[$0] },
                                        attributedFrom: version.attributedFrom.flatMap { variants[$0] },

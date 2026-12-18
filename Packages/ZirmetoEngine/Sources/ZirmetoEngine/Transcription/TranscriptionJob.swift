@@ -443,17 +443,18 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         let voice = NoteSpeaker.oneVoice(prefix: prefix)
         let voiced = Note.oneVoice(words.segments, voice)
         let normalized = CohereFinal.normalizeQuotes(voiced)
-        if resumed {
-            let alreadySavedRaw = provenance.record(of: voiced, in: context.noteID) != nil
+        if resumed, let saved = await notes.note(context.noteID) {
             let alreadySaved: Bool
             if let versionID = words.transcriptVersionID {
-                alreadySaved = await notes.note(context.noteID)?.versions?.contains { $0.id == versionID } == true
+                alreadySaved = saved.versions?.contains { $0.id == versionID } == true
             } else {
-                // Old checkpoints predate the version binding.
-                alreadySaved = alreadySavedRaw || provenance.record(of: normalized, in: context.noteID) != nil
+                // Old checkpoints predate the version binding. Keep a later edit even if the run is no longer shown.
+                alreadySaved = provenance.record(of: voiced, in: context.noteID) != nil
+                    || provenance.record(of: normalized, in: context.noteID) != nil
             }
             if alreadySaved {
-                if normalizeQuotes, alreadySavedRaw, provenance.load(context.noteID)?.describes(voiced) == true {
+                if normalizeQuotes, words.transcriptVersionID == nil || words.transcriptVersionID == saved.selectedVersionID,
+                   provenance.record(for: saved, describing: voiced) != nil {
                     var finalizeContext = context
                     finalizeContext.attributed = words.segments
                     await finalizeOneVoiceQuotes(finalizeContext)
@@ -771,10 +772,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
     private func recordSpeakers(_ analysis: SpeakerAnalysis, _ context: Context) async {
         guard let note = await notes.note(context.noteID) else { return }
         var record: ProvenanceRecord
-        if let direct = provenance.record(of: note.transcript, in: context.noteID) {
+        if let direct = provenance.record(for: note) {
             record = direct
         } else if let preAttributed = context.attributed,
-                  var original = provenance.record(of: preAttributed, in: context.noteID) {
+                  var original = provenance.record(for: note, describing: preAttributed) {
             // Transfer provenance only when the change from the run's saved words is demonstrably D47 quote
             // normalization after speaker attribution/merges (or one-voice normalization when turns are empty);
             // arbitrary user edits must never acquire recognition provenance.
@@ -790,6 +791,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             let noteFingerprint = ProvenanceRecord.fingerprint(of: note.transcript)
             guard noteFingerprint == ProvenanceRecord.fingerprint(of: expected) else { return }
             original.words = noteFingerprint
+            original.transcriptVersionID = note.selectedVersionID
             try? provenance.save(original, for: context.noteID)
             record = original
         } else {
@@ -802,6 +804,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
             revision: ModelCatalog.diarizationSourceRevision, sha256: ModelCatalog.diarizationModel.sha256,
             elapsedMs: analysis.elapsedMs ?? 0, turnCount: analysis.turns.count, speakerCount: speakers,
             streaming: analysis.streaming)
+        record.transcriptVersionID = note.selectedVersionID
         record.addSpeakers(diarization, identification: Self.identification(analysis, note), transcript: note.transcript)
         try? provenance.save(record, for: context.noteID)
     }
@@ -840,7 +843,7 @@ public struct TranscriptionJob: TranscriptionJobRunning {
                 let normalized = CohereFinal.normalizeQuotes(note.transcript)
                 note.transcript = normalized
                 if let idx = note.versions?.lastIndex(where: {
-                    $0.kind == .transcription && $0.speakers.isOneVoice
+                    $0.id == note.selectedVersionID && $0.kind == .transcription && $0.speakers.isOneVoice
                         && ProvenanceRecord.fingerprint(of: $0.segments) == expectedFingerprint
                 }) {
                     note.versions?[idx].segments = normalized
@@ -852,9 +855,10 @@ public struct TranscriptionJob: TranscriptionJobRunning {
         }
         if let updated, let preAttributed, let expectedFingerprint, let normalizedFingerprint,
            normalizedFingerprint != expectedFingerprint,
-           var record = provenance.record(of: preAttributed, in: context.noteID),
+           var record = provenance.record(for: updated, describing: preAttributed),
            ProvenanceRecord.fingerprint(of: updated.transcript) == normalizedFingerprint {
             record.words = normalizedFingerprint
+            record.transcriptVersionID = updated.selectedVersionID
             try? provenance.save(record, for: context.noteID)
         }
     }

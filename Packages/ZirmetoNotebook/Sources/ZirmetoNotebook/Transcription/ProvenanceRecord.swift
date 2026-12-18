@@ -2,15 +2,16 @@ import CryptoKit
 import Foundation
 
 /// The provenance of an on-device run, with what it describes: the words it made and, after its speaker step, the
-/// speakers it gave them. A note's runs are kept beside it (`provenance.json`), not in it, so the note model stays as
-/// WP0 froze it; an export asks the newest record that made a version's words (`newest(describing:in:)`), so each
-/// version keeps its own run's record, language included (D53.2), after later runs.
+/// speakers it gave them. A note's runs are kept beside it (`provenance.json`). Versions can share identical words
+/// and timings, including an empty transcript. Keep their run records separate by version.
 ///
 /// The record describes a transcript only while it holds the words the run made, so an edit of a passage or an import
 /// that replaces the words leaves an export without it. Speaker attribution, renames and
 /// merges keep the words; the speaker record holds while every speaker id in the transcript is one the analysis gave
 /// (a merge only removes ids), and is left out once the speakers come from somewhere else.
 public struct ProvenanceRecord: Codable, Hashable, Sendable {
+    /// The local version this run describes. Legacy records and unversioned results have no ID.
+    public var transcriptVersionID: UUID?
     /// The run's provenance, without its speaker record.
     public var provenance: TranscriptProvenance
     /// `fingerprint(of:)` of the words the run saved.
@@ -30,13 +31,14 @@ public struct ProvenanceRecord: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provenance, words, speakerDiarization, speakerIdentification, speakerIDs
+        case transcriptVersionID, provenance, words, speakerDiarization, speakerIdentification, speakerIDs
     }
 
     /// A speaker record that no longer reads (one of a build that told speakers apart with FluidAudio, which has none
     /// of Sortformer's members) is left out; the words' record still holds.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        transcriptVersionID = try c.decodeIfPresent(UUID.self, forKey: .transcriptVersionID)
         provenance = try c.decode(TranscriptProvenance.self, forKey: .provenance)
         words = try c.decode(String.self, forKey: .words)
         speakerDiarization = try? c.decodeIfPresent(TranscriptProvenance.SpeakerDiarization.self, forKey: .speakerDiarization)
@@ -45,10 +47,12 @@ public struct ProvenanceRecord: Codable, Hashable, Sendable {
         speakerIDs = speakerDiarization == nil ? nil : try c.decodeIfPresent([String].self, forKey: .speakerIDs)
     }
 
-    /// `records` (oldest first) with `record` kept as the newest. It replaces a record of the same words: the speaker
-    /// step adding to its run, or a run that made the same words again.
+    /// A speaker step replaces its own version's record. Keep the old word key only among unversioned records.
     public static func keeping(_ record: ProvenanceRecord, in records: [ProvenanceRecord]) -> [ProvenanceRecord] {
-        records.filter { $0.words != record.words } + [record]
+        records.filter {
+            if let id = record.transcriptVersionID { return $0.transcriptVersionID != id }
+            return $0.transcriptVersionID != nil || $0.words != record.words
+        } + [record]
     }
 
     /// The newest of `records` (oldest first) that made `transcript`'s words.

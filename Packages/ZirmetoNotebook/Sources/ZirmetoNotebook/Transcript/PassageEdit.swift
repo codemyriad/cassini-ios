@@ -62,6 +62,11 @@ extension Note {
         } else {
             selectedVersionID = nil
             saveCurrentVersion(.editedPassages, id: stamp.after, date: stamp.date, editedFrom: base)
+            // A speaker-only correction keeps the source run, including when another decoder made identical words.
+            if revised.text == original.text, let index = shownEditedVersionIndex,
+               versions?[index].derivedFrom == nil, versions?[index].attributedFrom == nil {
+                versions?[index].derivedFrom = base
+            }
         }
         return .saved
     }

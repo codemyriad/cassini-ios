@@ -23,9 +23,48 @@ extension ProvenanceStoring {
         ProvenanceRecord.newest(describing: transcript, in: records(noteID))
     }
 
+    /// The selected version's run. A speaker pass can ask for its words before quote normalization.
+    func record(for note: Note, describing transcript: [TranscriptSegment]? = nil) -> ProvenanceRecord? {
+        let version = note.versions?.first { $0.id == note.selectedVersionID }
+        return ProvenanceRecord.matching(transcript ?? note.transcript, version: version, note: note, runs: records(note.id))
+    }
+
     /// What an export writes as `provenance.speechToText` for `note`: nil unless its transcript is a run's.
     public func provenance(for note: Note) -> TranscriptProvenance? {
-        record(of: note.transcript, in: note.id)?.provenance(for: note.transcript)
+        record(for: note)?.provenance(for: note.transcript)
+    }
+}
+
+extension ProvenanceRecord {
+    /// A version ID identifies the run, and its words must still match. Only speaker changes can inherit a
+    /// source version's run. An older version without a bound record may consult legacy records only.
+    static func matching(_ transcript: [TranscriptSegment], version: TranscriptVersion?, note: Note,
+                         runs: [ProvenanceRecord]) -> ProvenanceRecord? {
+        guard version != nil || note.selectedVersionID == nil,
+              version?.portableID == nil, version?.kind != .imported else { return nil }
+        let words = fingerprint(of: transcript)
+        var source = version
+        var seen = Set<UUID>()
+        while let current = source {
+            guard seen.insert(current.id).inserted else { return nil }
+            if case .unknown = current.kind { return nil }
+            if let bound = runs.last(where: { $0.transcriptVersionID == current.id }) {
+                return bound.words == words ? bound : nil
+            }
+            guard let parent = current.derivedFrom ?? current.attributedFrom else {
+                if current.kind == .editedPassages { return nil }
+                break
+            }
+            guard let previous = note.versions?.first(where: { $0.id == parent }) else { return nil }
+            // Text edits may retain a merge's ancestry. Never match them to a legacy run of the new words.
+            if current.kind == .editedPassages, fingerprint(of: previous.segments) != words { return nil }
+            source = previous
+        }
+        let legacy = runs.last { $0.transcriptVersionID == nil && $0.words == words }
+        if version?.writingDown?.transcriptStyle != nil, legacy?.provenance.engine != TranscriptProvenance.cohereNanoEngine {
+            return nil
+        }
+        return legacy
     }
 }
 
@@ -73,6 +112,8 @@ extension NoteStore {
                           stop: StopSignal, _ change: @Sendable (inout Note) -> Void) throws {
         guard var current = note(id) else { throw CocoaError(.fileNoSuchFile) }
         change(&current)
+        var record = record
+        record.transcriptVersionID = current.selectedVersionID
         try provenance.save(record, for: id) {
             guard stop.request == nil else { throw CancellationError() }
             try save(current)

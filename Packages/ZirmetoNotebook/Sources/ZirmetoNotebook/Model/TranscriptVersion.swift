@@ -15,7 +15,7 @@ public struct TranscriptVersion: Identifiable, Hashable, Sendable {
     /// The speaker aliases (`source -> target`) of the merge that made this version; an export writes them as
     /// `x-speakerMerges`, as Android records a merged variant.
     public var speakerMerges: [String: String]?
-    /// The version a merge made this one from (`x-derivedFromTranscript` in an export).
+    /// The source of a merge or speaker-only correction. Only a merge exports this as `x-derivedFromTranscript`.
     public var derivedFrom: UUID?
     /// The version a later speaker analysis gave new speakers to make this one (Identify speakers again):
     /// `x-derivedFromTranscript` beside `x-speakerDiarization` in an export, as Android records a re-attribution.
