@@ -2,6 +2,7 @@ import SwiftUI
 import ZirmetoCohere
 import ZirmetoEngine
 import ZirmetoInference
+import ZirmetoLlama
 import ZirmetoWhistle
 import ZirmetoSherpa
 import ZirmetoNotebook
@@ -49,8 +50,11 @@ import ZirmetoEngineTesting
     var models = ModelCatalog.defaultRoot
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
-    /// The local models that may refine titles. None yet: no title or summary model has a published pin (cassini-ux
-    /// `contract/MODELS.md`) and the app links no runtime for one, so every title stays the draft made without a model.
+    var localLLMModels: LocalLLMModelStore?
+    var summaryModels: LocalLLMModelStore?
+    /// Backend loader for on-device meeting summarization (live uses `LlamaLocalLLMBackend`; tests may inject a fake).
+    var summaryBackendLoader: MeetingSummaryService.BackendLoader?
+    /// The local models that may refine titles (`qwen3.5-0.8b-q4_k_m` via `ZirmetoLlama` when installed and eligible).
     var titleModels: @Sendable () async -> [TitleRefinementModel] = { [] }
     var downloadTranscriber: (any Transcribing)?
     /// Apple's on-device model for titles: only the live app has it, so no test's titles depend on the machine it runs on.
@@ -191,6 +195,41 @@ import ZirmetoEngineTesting
         )
         let semanticSearchModels = SemanticSearchModelStore(root: modelRoot, installer: semanticInstall)
         semanticStoreRef.value = semanticSearchModels
+        @MainActor final class LocalLLMStoreRef { weak var value: LocalLLMModelStore? }
+        let localLLMStoreRef = LocalLLMStoreRef()
+        let directFetcher = DirectPinnedModelFetcher(
+            fetcher: ArtifactFetcher(transport: URLSessionTransport(userAgent: PinnedModels.userAgent), storage: storage),
+            decoder: ZstdDecompressor()
+        )
+        let localLLMInstall = LocalLLMModelInstall(
+            model: ModelCatalog.titleRefinement,
+            root: modelRoot,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline },
+            ready: {
+                LlamaRuntime.isAvailable
+                    && TitleRefinementPolicy.fitsTitleOnlyModel(availableMemoryBytes: TranscriptionJob.availableMemory())
+            },
+            onChange: { state in
+                Task { @MainActor in
+                    localLLMStoreRef.value?.updateInstallState(state)
+                }
+            }
+        )
+        let localLLMModels = LocalLLMModelStore(
+            model: ModelCatalog.titleRefinement,
+            root: modelRoot,
+            installer: localLLMInstall
+        )
+        localLLMStoreRef.value = localLLMModels
+        let summaryModels = Self.makeSummaryModelStore(
+            root: modelRoot,
+            summaryModels: ModelCatalog.summaryModels,
+            fetcher: directFetcher,
+            storage: storage,
+            online: { NetworkPath.shared.isOnline }
+        )
         let first = speechTranscriber(models: models, defaults: defaults, platform: platform)
         let apple = appleSpeechCandidate(platform: platform)
         let legacy = legacySpeechTranscriber(first: first, apple: apple)
@@ -215,6 +254,53 @@ import ZirmetoEngineTesting
             background: UIKitBackgroundRunner(platform: platform), notifier: UNNotifier(), platform: platform)
         value.speechModels = speechModels
         value.semanticSearchModels = semanticSearchModels
+        value.localLLMModels = localLLMModels
+        value.summaryModels = summaryModels
+        value.titleModels = {
+            guard LlamaRuntime.isAvailable else { return [] }
+            let descriptor = ModelCatalog.titleRefinement
+            guard descriptor.ready(in: modelRoot),
+                  ModelVerifier.shared.isChecked(descriptor, in: modelRoot) else { return [] }
+            let availableMemory = TranscriptionJob.availableMemory()
+            // Require known 1.2 GB (decimal) headroom for qwen3.5-0.8b-q4_k_m weights + q8_0 KV cache + runtime.
+            let fits = TitleRefinementPolicy.fitsTitleOnlyModel(availableMemoryBytes: availableMemory)
+            let modelPath = descriptor.path(in: modelRoot, ModelCatalog.titleRefinementFilename)
+            let modelName = descriptor.pin
+            return [
+                TitleRefinementModel(
+                    id: descriptor.id,
+                    path: .titleOnly,
+                    additionalBytes: descriptor.artifactBytes,
+                    consented: true,
+                    installed: true,
+                    pinned: true,
+                    fits: fits,
+                    contextSize: 4096,
+                    load: {
+                        try LlamaLocalLLMBackend(config: LlamaConfig(
+                            modelPath: modelPath,
+                            modelName: modelName,
+                            ctxSize: 4096,
+                            kvCache: "q8_0",
+                            flashAttn: true
+                        ))
+                    }
+                )
+            ]
+        }
+        value.summaryBackendLoader = SummaryModelResolver.makeBackendLoader(
+            root: modelRoot,
+            summaryModels: ModelCatalog.summaryModels,
+            verifier: .shared,
+            isRuntimeAvailable: { LlamaRuntime.isAvailable },
+            makeBackend: { resolved in
+                try LlamaLocalLLMBackend(config: LlamaConfig(
+                    modelPath: resolved.modelPath,
+                    modelName: resolved.modelPin,
+                    runtimeConfig: resolved.runtimeConfig
+                ))
+            }
+        )
         value.downloadTranscriber = first.recognizer == .parakeet ? first : speech
         value.appleTitleModel = .system
         if laboratory {
@@ -224,6 +310,56 @@ import ZirmetoEngineTesting
             value.launch.restoresNavigation = false
         }
         return value
+    }
+
+    /// Builds the pinned summary-model installer and store for the device's eligible tier when `summaryModels`
+    /// contains a published `MODELS.md` pin for that tier's recommended model. Returns `nil` when no pinned summary
+    /// model is published for the eligible tier (per `HARMONY.md` / `LOCAL-LLM-TIERS.md`: catalog entries alone
+    /// never authorize downloads).
+    static func makeSummaryModelStore(
+        root: URL,
+        summaryModels: [ModelDescriptor] = ModelCatalog.summaryModels,
+        selection: LocalLLMTierSelection? = nil,
+        fetcher: DirectPinnedModelFetcher,
+        verifier: ModelVerifier = .shared,
+        storage: any StorageProbe,
+        online: @escaping @Sendable () -> Bool
+    ) -> LocalLLMModelStore? {
+        guard !summaryModels.isEmpty else { return nil }
+        let resolvedSelection: LocalLLMTierSelection
+        if let selection {
+            resolvedSelection = selection
+        } else {
+            let hw = IOSLocalLLMHardwareProbe(storage: storage, storageURL: root).probe()
+            resolvedSelection = LocalLLMTierSelector.select(hardware: hw)
+        }
+        guard let modelId = resolvedSelection.recommendedModelId,
+              let descriptor = ModelCatalog.summaryModel(for: modelId, in: summaryModels) else {
+            return nil
+        }
+        @MainActor final class SummaryStoreRef { weak var value: LocalLLMModelStore? }
+        let ref = SummaryStoreRef()
+        let install = LocalLLMModelInstall(
+            model: descriptor,
+            root: root,
+            fetcher: fetcher,
+            verifier: verifier,
+            storage: storage,
+            online: online,
+            onChange: { state in
+                Task { @MainActor in
+                    ref.value?.updateInstallState(state)
+                }
+            }
+        )
+        let store = LocalLLMModelStore(
+            model: descriptor,
+            root: root,
+            verifier: verifier,
+            installer: install
+        )
+        ref.value = store
+        return store
     }
 
     /// A shared install may finish while speech verification is still running. Notify the graph's model readiness

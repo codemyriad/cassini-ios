@@ -41,6 +41,8 @@ targets:
         product: ZirmetoWhistle
       - package: Zirmeto
         product: ZirmetoCohere
+      - package: Zirmeto
+        product: ZirmetoLlama
       # The sherpa-onnx runtime: the release xcframeworks, or the local build with ZIRMETO_SHERPA_LOCAL=1 (Package.swift).
       - package: Zirmeto
         product: ZirmetoSherpa
@@ -72,6 +74,11 @@ targets:
         script: |
           set -eu
           /usr/bin/python3 "$SRCROOT/scripts/bundle-cohere.py" --cache "${ZIRMETO_COHERE_CACHE:-$SRCROOT/.tools/cohere}"
+      - name: Bundle the pinned private Llama (llama.cpp) runtime
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          /usr/bin/python3 "$SRCROOT/scripts/bundle-llama.py" --cache "${ZIRMETO_LLAMA_CACHE:-$SRCROOT/.tools/llama}"
       # SherpaOnnxC and onnxruntime are static xcframeworks, linked into the app binary. Xcode still embeds a stub
       # framework for each, which the app never loads and whose Info.plist minimum OS need not match its binary:
       # App Store Connect rejected build 3 for that (90208). Drop them before the app is signed.
@@ -137,6 +144,8 @@ targets:
         product: ZirmetoWhistle
       - package: Zirmeto
         product: ZirmetoCohere
+      - package: Zirmeto
+        product: ZirmetoLlama
       # AppleTitlesTests.swift imports it. Weak, as in the app, so the tests still load on iOS 18.
       - sdk: FoundationModels.framework
         weak: true

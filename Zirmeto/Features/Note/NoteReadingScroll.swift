@@ -19,6 +19,7 @@ struct NoteReadingScroll: View {
     var headerTitleVisible = true
     var titleVisibilityChanged: ((Bool) -> Void)? = nil
     @Environment(PlaybackStore.self) private var playback
+    @Environment(ProcessingStore.self) private var processing
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var geometry = FollowGeometry()
     @State private var scrollPosition = ScrollPosition()
@@ -52,6 +53,20 @@ struct NoteReadingScroll: View {
                     if mode.hasPlayer, !note.bookmarks.isEmpty {
                         BookmarksSection(note: note, transcript: headerTranscript, isExpanded: $model.showBookmarks, model: model)
                     }
+                    let summaryState = processing.summaries?.state(for: note.id) ?? .idle
+                    let summaryAvailable = processing.summaryModels != nil
+                    let isDownloadingSummaryModel = processing.summaryModels?.isDownloading == true
+                    let showSummaryAtTop = mode == .reading && !transcript.isEmpty
+                        && (note.currentSummary != nil || summaryState != .idle || isDownloadingSummaryModel)
+                    if showSummaryAtTop, let summaries = processing.summaries {
+                        MeetingSummarySection(
+                            note: note,
+                            state: summaryState,
+                            isDownloadingModel: isDownloadingSummaryModel,
+                            summarize: { summaries.summarize(noteID: note.id) },
+                            cancel: { summaries.cancel(noteID: note.id) }
+                        )
+                    }
                     if mode.showsDraft, let draft = model.shownDraft, !draft.words.isEmpty {
                         DraftSection(draft: draft, transcript: cache.draft(draft), model: model)
                             .task(id: draft) { await cache.prepareDraft(draft) }
@@ -63,6 +78,15 @@ struct NoteReadingScroll: View {
                                           renamable: true, following: model.screen.follow.following,
                                           actions: actions, geometry: geometry, proxy: proxy,
                                           position: $scrollPosition, suggestion: suggestion)
+                        if mode == .reading, !showSummaryAtTop, summaryAvailable, let summaries = processing.summaries {
+                            MeetingSummarySection(
+                                note: note,
+                                state: summaryState,
+                                isDownloadingModel: isDownloadingSummaryModel,
+                                summarize: { summaries.summarize(noteID: note.id) },
+                                cancel: { summaries.cancel(noteID: note.id) }
+                            )
+                        }
                     }
                 }
                 .padding(.horizontal, Spacing.gutter).padding(.top, 8).padding(.bottom, Spacing.gutter)

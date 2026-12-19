@@ -5,17 +5,41 @@ public struct LocalLLMTierCatalog: Codable, Equatable, Sendable {
     public let schemaVersion: String
     public let updatedAt: String
     public let tiers: [LocalLLMTier]
+    public let summaryPrompt: String?
+    public let titlePrompt: String?
+    public let titlePromptStandalone: String?
+    public let titleAnchorMaxChars: Int?
+    public let titleOnlyModel: LocalLLMTitleOnlyModel?
 
     public enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case updatedAt = "updated_at"
         case tiers
+        case summaryPrompt = "summary_prompt"
+        case titlePrompt = "title_prompt"
+        case titlePromptStandalone = "title_prompt_standalone"
+        case titleAnchorMaxChars = "title_anchor_max_chars"
+        case titleOnlyModel = "title_only_model"
     }
 
-    public init(schemaVersion: String, updatedAt: String, tiers: [LocalLLMTier]) {
+    public init(
+        schemaVersion: String,
+        updatedAt: String,
+        tiers: [LocalLLMTier],
+        summaryPrompt: String? = nil,
+        titlePrompt: String? = nil,
+        titlePromptStandalone: String? = nil,
+        titleAnchorMaxChars: Int? = nil,
+        titleOnlyModel: LocalLLMTitleOnlyModel? = nil
+    ) {
         self.schemaVersion = schemaVersion
         self.updatedAt = updatedAt
         self.tiers = tiers
+        self.summaryPrompt = summaryPrompt
+        self.titlePrompt = titlePrompt
+        self.titlePromptStandalone = titlePromptStandalone
+        self.titleAnchorMaxChars = titleAnchorMaxChars
+        self.titleOnlyModel = titleOnlyModel
     }
 
     /// Loads the catalog bundled with `ZirmetoEngine`.
@@ -133,5 +157,40 @@ public struct LocalLLMModelSpec: Codable, Equatable, Sendable {
         self.flashAttn = flashAttn
         self.thinkingBudget = thinkingBudget
         self.temperature = temperature
+    }
+}
+
+/// Optional standalone Stage 2 title-refinement GGUF pin from `local-llm-tiers.json` (`title_only_model`).
+public struct LocalLLMTitleOnlyModel: Codable, Equatable, Sendable {
+    public let id: String
+    public let family: String
+    public let quant: String
+    public let thinkingBudget: Int
+    public let downloadEnabled: Bool
+    public let autoInstall: Bool
+    public let cloudFallback: Bool
+    public let requiresMemoryCheck: Bool
+    public let requiresDiskCheck: Bool
+    public let validateTitles: Bool
+    public let filename: String
+    public let url: String
+    public let compressedBytes: Int64
+    public let compressedSha256: String
+    public let decodedBytes: Int64
+    public let sourceSha256: String
+
+    public enum CodingKeys: String, CodingKey {
+        case id, family, quant, filename, url
+        case thinkingBudget = "thinking_budget"
+        case downloadEnabled = "download_enabled"
+        case autoInstall = "auto_install"
+        case cloudFallback = "cloud_fallback"
+        case requiresMemoryCheck = "requires_memory_check"
+        case requiresDiskCheck = "requires_disk_check"
+        case validateTitles = "validate_titles"
+        case compressedBytes = "compressed_bytes"
+        case compressedSha256 = "compressed_sha256"
+        case decodedBytes = "decoded_bytes"
+        case sourceSha256 = "source_sha256"
     }
 }

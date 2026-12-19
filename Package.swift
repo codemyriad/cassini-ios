@@ -40,6 +40,8 @@ let package = Package(
         .library(name: "ZirmetoWhistle", targets: ["ZirmetoWhistle"]),
         // The lazy, private bundled transcribe.cpp C API; no native framework is linked into the app at launch.
         .library(name: "ZirmetoCohere", targets: ["ZirmetoCohere"]),
+        // The lazy, private bundled llama.cpp C API; no native framework is linked into the app at launch.
+        .library(name: "ZirmetoLlama", targets: ["ZirmetoLlama"]),
         .library(name: "ZirmetoAudio", targets: ["ZirmetoAudio"]),
         // The only importer of SherpaOnnxC, which iOS builds link (see above); on macOS it has no native code.
         .library(name: "ZirmetoSherpa", targets: ["ZirmetoSherpa"])
@@ -62,6 +64,11 @@ let package = Package(
                 path: "Packages/ZirmetoCohere/Sources/ZirmetoCohere"),
         .testTarget(name: "ZirmetoCohereTests", dependencies: ["ZirmetoCohere", "ZirmetoEngine", "ZirmetoNotebook"],
                     path: "Packages/ZirmetoCohere/Tests/ZirmetoCohereTests"),
+        .target(name: "CLlamaBridge", path: "Sources/CLlamaBridge", publicHeadersPath: "include"),
+        .target(name: "ZirmetoLlama", dependencies: ["CLlamaBridge", "ZirmetoEngine"],
+                path: "Packages/ZirmetoLlama/Sources/ZirmetoLlama"),
+        .testTarget(name: "ZirmetoLlamaTests", dependencies: ["ZirmetoLlama", "ZirmetoEngine"],
+                    path: "Packages/ZirmetoLlama/Tests/ZirmetoLlamaTests"),
         .target(name: "ZirmetoWhistle", dependencies: ["CWhistleDSP", "ZirmetoNotebook"],
                 path: "Packages/ZirmetoWhistle/Sources/ZirmetoWhistle", resources: [.process("Resources")]),
         .testTarget(name: "ZirmetoWhistleTests", dependencies: ["ZirmetoWhistle"],

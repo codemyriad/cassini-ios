@@ -36,6 +36,15 @@ public enum TitleRefinementPolicy {
     /// What a title-only model should add to the phone at most, and what it may never exceed (decimal bytes, D-1527).
     public static let targetBytes: Int64 = 300_000_000
     public static let maximumBytes: Int64 = 600_000_000
+    /// Minimum available memory headroom required to load the optional title-only model (decimal 1.2 GB).
+    public static let titleOnlyMinimumAvailableMemoryBytes: Int64 = 1_200_000_000
+
+    /// Returns true only when available memory is known and meets the title-only headroom floor.
+    /// Unknown (`nil`) or insufficient memory never permits loading the model.
+    public static func fitsTitleOnlyModel(availableMemoryBytes: Int64?) -> Bool {
+        guard let availableMemoryBytes else { return false }
+        return availableMemoryBytes >= titleOnlyMinimumAvailableMemoryBytes
+    }
 
     public static func isEligible(_ model: TitleRefinementModel) -> Bool {
         guard model.consented, model.installed, model.pinned, model.fits, let bytes = model.additionalBytes else { return false }

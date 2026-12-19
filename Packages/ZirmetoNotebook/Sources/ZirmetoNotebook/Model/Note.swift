@@ -69,6 +69,8 @@ public struct Note: Identifiable, Hashable, Sendable {
     public var versions: [TranscriptVersion]?
     public var selectedVersionID: UUID?
     public var recordingDetails: RecordingDetails?
+    /// Optional verified local LLM summary with provenance and transcript digest (D123).
+    public var summary: NoteSummary?
 
     public init(id: UUID = UUID(), title: String, createdAt: Date = Date(), audioFilename: String = "audio.m4a") {
         self.id = id; self.title = title; self.createdAt = createdAt; self.audioFilename = audioFilename
@@ -94,7 +96,7 @@ extension Note: Codable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, id, title, titleSource, titleGeneration, createdAt, meetingTime, userStartedAt, sourceModifiedAt, audioFilename, duration, status, transcript, bookmarks, portableMomentsSynced, waveform
         case isFavorite, trashedAt, playbackPosition, language, audio, origin, document, sourceSha256, trashedJob
-        case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID, recordingDetails
+        case previewText, failure, speakerAnalysisFailure, fallbackFailure, originalAudioFilename, speakers, versions, selectedVersionID, recordingDetails, summary
         // Schema 1 only.
         case failureMessage, playbackUnavailable, speakerAnalysisMessage
     }
@@ -129,6 +131,7 @@ extension Note: Codable {
         versions = try c.decodeIfPresent([TranscriptVersion].self, forKey: .versions)
         selectedVersionID = try c.decodeIfPresent(UUID.self, forKey: .selectedVersionID)
         recordingDetails = try c.decodeIfPresent(RecordingDetails.self, forKey: .recordingDetails)
+        summary = try? c.decodeIfPresent(NoteSummary.self, forKey: .summary)
         document = try c.decodeIfPresent(DocumentInfo.self, forKey: .document)
         sourceSha256 = try c.decodeIfPresent(String.self, forKey: .sourceSha256)
         trashedJob = try c.decodeIfPresent(TrashedJob.self, forKey: .trashedJob)
@@ -214,6 +217,7 @@ extension Note: Codable {
         try c.encodeIfPresent(versions, forKey: .versions)
         try c.encodeIfPresent(selectedVersionID, forKey: .selectedVersionID)
         try c.encodeIfPresent(recordingDetails, forKey: .recordingDetails)
+        try c.encodeIfPresent(summary, forKey: .summary)
     }
 
     /// Schema 1 stored the failure as English text; the messages Zirmeto wrote map to their codes.

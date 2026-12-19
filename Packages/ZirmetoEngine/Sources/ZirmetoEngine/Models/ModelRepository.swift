@@ -374,15 +374,15 @@ public final class ModelRepository: Sendable {
     /// `ModelVerifier` verifies its replacement and retires the old install.
     public func prune() { Self.prune(root: root) }
 
-    /// `prune` for the model root `root`.
-    public static func prune(root: URL) {
+    /// `prune` for the model root `root`, retaining every manifest-backed and direct-pinned model in `retaining`.
+    public static func prune(root: URL, retaining catalog: [ModelDescriptor] = ModelCatalog.retained) {
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(atPath: root.path) else { return }
         for name in entries where name != ModelDescriptor.modelsDirectory {
             try? manager.removeItem(at: root.appendingPathComponent(name))
         }
         let models = root.appendingPathComponent(ModelDescriptor.modelsDirectory, isDirectory: true)
-        let pinned = Dictionary(ModelCatalog.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let pinned = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for id in (try? manager.contentsOfDirectory(atPath: models.path)) ?? [] {
             let directory = models.appendingPathComponent(id, isDirectory: true)
             // Existing files and a complete-looking replacement are not proof that the new model verified.

@@ -94,5 +94,12 @@
     "sha256": "2549f11a50447b95db742844b0c1f7c9eb4a9fa9408aa23ff800e34aa7a1a8a2",
     "patch": "Cohere/transcribe-auto-cjk.patch",
     "patchSha256": "04119f1b41e0629a9872b724080c2f8470c9ccac3e14be702b3b05d64df662c0"
+  },
+  {
+    "name": "llama.cpp",
+    "version": "b12847 (e18d1b21505423004e48b85403e3c699407e97c1)",
+    "file": "llama.cpp-e18d1b21505423004e48b85403e3c699407e97c1.tar.gz",
+    "url": "https://github.com/ggml-org/llama.cpp/archive/e18d1b21505423004e48b85403e3c699407e97c1.tar.gz",
+    "sha256": "7fdf56c296e71e322b09c77b79f7d6a74ad7ada96ed3785a0f35377b8204916b"
   }
 ]

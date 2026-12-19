@@ -18,6 +18,9 @@ import ZirmetoNotebook
     @ObservationIgnored var parakeetDownload: (any ModelDownloadPorts)?
     var speechModels: SpeechModelsStore?
     var semanticSearchModels: SemanticSearchModelStore?
+    var localLLMModels: LocalLLMModelStore?
+    var summaryModels: LocalLLMModelStore?
+    var summaries: MeetingSummaryStore?
     /// The models outside any job: their stored status and the model download screen's standalone Download.
     @ObservationIgnored let models: ModelInstalls
     @ObservationIgnored private let checkpoints: any CheckpointStoring

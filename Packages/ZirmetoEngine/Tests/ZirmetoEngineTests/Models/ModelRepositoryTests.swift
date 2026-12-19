@@ -255,6 +255,36 @@ import ZirmetoNotebook
         ModelRepository.prune(root: folder.root.appendingPathComponent("nothing"))
     }
 
+    @Test func directPinnedModelAndPartialStagingSurvivePrune() throws {
+        let manager = FileManager.default
+        let model = ModelCatalog.titleRefinement
+
+        // 1. Partial download in resumable staging survives startup prune; stale staging is removed.
+        let staging = model.staging(in: models)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+        let partFile = staging.appendingPathComponent("\(model.artifacts[0].download!.name).part")
+        sparse(partFile, size: 42)
+        let staleStaging = models.appendingPathComponent("models/\(model.id)/.\(String(repeating: "0", count: 64)).staging")
+        try manager.createDirectory(at: staleStaging, withIntermediateDirectories: true)
+
+        repository().prune()
+
+        #expect(exists(staging))
+        #expect(length(partFile) == 42)
+        #expect(!exists(staleStaging))
+
+        // 2. Installed direct-pinned revision survives startup prune; stale revision is removed.
+        install(model, in: models)
+        let staleRevision = models.appendingPathComponent("models/\(model.id)/\(String(repeating: "f", count: 64))")
+        try manager.createDirectory(at: staleRevision, withIntermediateDirectories: true)
+
+        repository().prune()
+
+        #expect(model.ready(in: models))
+        #expect(!exists(staleRevision))
+        #expect(ModelCatalog.installedNotice(in: models)?.path == model.path(in: models, ModelDescriptor.noticeFile))
+    }
+
     // ports: ModelRepositoryTest#theInstallOwnerPushesProgress
     @Test func theInstallOwnerPushesProgress() async {
         let repo = repository()
