@@ -503,18 +503,73 @@ final class AccessibilityAuditTests: XCTestCase {
         let sheetScroll = app.scrollViews["nameSpeakerScroll"]
         let saveButton = app.buttons["saveSpeakerName"]
         let bgToggle = app.switches["backgroundVoiceToggle"]
-        // Wait until the entire toggle card is clear of the bottom safeAreaInset footer so tapping
-        // the trailing UISwitch cannot be intercepted by Save or miss the switch at AX5 on iOS 18.
-        let toggleClearOfFooter: () -> Bool = {
-            guard bgToggle.exists, bgToggle.isHittable else { return false }
-            let footerTop = saveButton.exists ? saveButton.frame.minY : app.frame.maxY
-            return bgToggle.frame.maxY <= footerTop
+        guard sheetScroll.waitForExistence(within: 15) else {
+            XCTFail("Name speaker scroll view is missing at AX5")
+            return
         }
-        if !toggleClearOfFooter() {
-            XCTAssertTrue(sheetScroll.scroll(attempts: 10) { toggleClearOfFooter() },
-                          "Background voice toggle is not visible clear of the footer at AX5")
+        // Keep the toggle card clear of the bottom safeAreaInset footer (iOS 18) and keep
+        // the actual switch (including any nested UISwitch) clear of both sheet viewport edges.
+        func clearFrame(in sheetFrame: CGRect) -> CGRect {
+            let viewport = sheetFrame.intersection(app.frame)
+            let top = viewport.minY + 8
+            let footerTop = saveButton.exists ? saveButton.frame.minY : viewport.maxY
+            let bottom = min(viewport.maxY, footerTop) - 8
+            return CGRect(x: viewport.minX, y: top, width: viewport.width, height: max(0, bottom - top))
         }
-        let switchControl = bgToggle.switches.firstMatch.exists ? bgToggle.switches.firstMatch : bgToggle
+        func toggleSnapshot() -> (control: XCUIElement, card: CGRect, frame: CGRect)? {
+            guard bgToggle.exists, let card = (try? bgToggle.snapshot())?.frame, !card.isEmpty else { return nil }
+            let nested = bgToggle.switches.firstMatch
+            if nested.exists {
+                guard let frame = (try? nested.snapshot())?.frame, !frame.isEmpty else { return nil }
+                return (nested, card, frame)
+            }
+            return (bgToggle, card, card)
+        }
+        func drag(in sheetFrame: CGRect, clear: CGRect, by dy: CGFloat) {
+            // Stopping before lifting prevents a small measured correction from flinging the switch past the opposite edge on iPad.
+            let start = sheetScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: clear.midY - sheetFrame.minY))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)),
+                        withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+
+        var revealedSwitch: XCUIElement?
+        for _ in 0..<12 {
+            let sheetFrame = sheetScroll.frame
+            let clear = clearFrame(in: sheetFrame)
+            guard clear.height > 2 else {
+                XCTFail("Name speaker scroll viewport has no clear height at AX5")
+                return
+            }
+            guard let current = toggleSnapshot() else {
+                drag(in: sheetFrame, clear: clear, by: -clear.height * 0.45)
+                continue
+            }
+            guard let movement = RowScrollGeometry.correction(for: current.card, control: current.frame, within: clear) else {
+                XCTFail("Background voice toggle cannot fit inside the sheet viewport at AX5")
+                return
+            }
+            if movement == 0 {
+                let ready = poll(within: uiWaitFloor) {
+                    guard let live = toggleSnapshot(),
+                          RowScrollGeometry.correction(for: live.card, control: live.frame, within: clearFrame(in: sheetScroll.frame)) == 0,
+                          app.frame.contains(live.frame),
+                          live.control.isHittable else { return false }
+                    revealedSwitch = live.control
+                    return true
+                }
+                guard ready else {
+                    XCTFail("Background voice toggle did not become hittable clear of the sheet edges at AX5")
+                    return
+                }
+                break
+            }
+            drag(in: sheetFrame, clear: clear, by: movement)
+        }
+        guard let switchControl = revealedSwitch else {
+            XCTFail("Background voice toggle is not visible clear of the sheet edges at AX5")
+            return
+        }
         switchControl.tap()
         let turnedOn = poll(within: 5) { bgToggle.value as? String == "1" }
         if !turnedOn {

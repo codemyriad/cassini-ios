@@ -181,7 +181,7 @@ struct NameSpeakerSheet: View {
                             .padding(.vertical, 8)
                             .frame(minHeight: HitTarget.minimum)
                             .background(
-                                Capsule().fill(selected ? Color.field : Color.sheetChip)
+                                Capsule().fill(selected ? Color.raised : Color.sheetChip)
                             )
                             .overlay(
                                 Capsule().strokeBorder(selected ? Color.accent : Color.lineSoft, lineWidth: selected ? 1.5 : 1)
@@ -230,7 +230,7 @@ struct NameSpeakerSheet: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(cardShape.fill(Color.field))
+        .background(cardShape.fill(Color.raised))
         .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
     }
 
@@ -254,7 +254,7 @@ struct NameSpeakerSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.ink)
                     .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                    .background(Circle().fill(Color.field))
+                    .background(Circle().fill(Color.raised))
                     .overlay(Circle().strokeBorder(Color.line, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -325,7 +325,7 @@ struct NameSpeakerSheet: View {
             }
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .background(fieldShape.fill(ui.isBackground ? Color.sheetWell : Color.field))
+            .background(fieldShape.fill(ui.isBackground ? Color.sheetWell : Color.raised))
             .overlay(fieldShape.strokeBorder(!ui.isBackground && nameFocused ? Color.ink.opacity(0.4) : Color.line,
                                              lineWidth: !ui.isBackground && nameFocused ? 2 : 1))
             .opacity(ui.isBackground ? 0.7 : 1)
@@ -437,7 +437,7 @@ struct NameSpeakerSheet: View {
                     .buttonStyle(.plain)
                 }
             }
-            .background(cardShape.fill(Color.field))
+            .background(cardShape.fill(Color.raised))
             .clipShape(cardShape)
             .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
         }
@@ -470,7 +470,7 @@ struct NameSpeakerSheet: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        .background(cardShape.fill(Color.field))
+        .background(cardShape.fill(Color.raised))
         .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
     }
 

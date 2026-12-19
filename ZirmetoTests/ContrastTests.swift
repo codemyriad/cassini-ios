@@ -84,27 +84,39 @@ import ZirmetoNotebook
             text("Live Activity Finish", .onRecord, on: RecordingActivityColors.finish),
             nonText("Live Activity live dot on its card", RecordingActivityColors.live, on: RecordingActivityColors.background),
             nonText("Live Activity paused ring on its card", RecordingActivityColors.secondary, on: RecordingActivityColors.background),
-            // WP5 transcribing status strip, details sheet (raised) and compact speaker suggestion (neutral tint).
-            text("ink on raised sheet", .ink, on: .raised),
-            text("muted on raised sheet", .muted, on: .raised),
-            text("faint (upcoming or skipped step) on raised sheet", .faint, on: .raised),
-            text("warning on raised sheet", .toneWarn, on: .raised),
-            text("ink on sheet secondary button (ink 10 % on raised)", .ink, on: .raised, Color.ink.opacity(0.1)),
+            // WP5 transcribing status strip, details sheet (sheetPresentationGround) and compact speaker suggestion (neutral tint).
+            text("ink on sheet ground", .ink, on: .sheetGround),
+            text("muted on sheet ground", .muted, on: .sheetGround),
+            text("faint (upcoming or skipped step) on sheet ground", .faint, on: .sheetGround),
+            text("warning on sheet ground", .toneWarn, on: .sheetGround),
+            text("ink on sheet secondary button (ink 10 % on sheet ground)", .ink, on: .sheetGround, Color.ink.opacity(0.1)),
+            text("ink on presentation sheet ground", .ink, on: .sheetPresentationGround),
+            text("muted on presentation sheet ground", .muted, on: .sheetPresentationGround),
+            text("faint (upcoming or skipped step) on presentation sheet ground", .faint, on: .sheetPresentationGround),
+            text("warning on presentation sheet ground", .toneWarn, on: .sheetPresentationGround),
+            text("ink on presentation sheet secondary button (ink 10 %)", .ink, on: .sheetPresentationGround, Color.ink.opacity(0.1)),
+            text("ink on raised sheet card", .ink, on: .raised),
+            text("muted on raised sheet card", .muted, on: .raised),
+            text("faint on raised sheet card", .faint, on: .raised),
+            text("warning on raised sheet card", .toneWarn, on: .raised),
+            text("ink on raised sheet secondary button (ink 10 %)", .ink, on: .raised, Color.ink.opacity(0.1)),
             nonText("accent spinner on paper", .accent, on: .paper),
-            nonText("accent spinner on raised sheet", .accent, on: .raised),
-            nonText("accent spinner on sheet secondary button", .accent, on: .raised, Color.ink.opacity(0.1)),
+            nonText("accent spinner on presentation sheet ground", .accent, on: .sheetPresentationGround),
+            nonText("accent spinner on presentation sheet secondary button", .accent, on: .sheetPresentationGround, Color.ink.opacity(0.1)),
             nonText("switch thumb on enabled track", .ground, on: .ink),
             nonText("selection tick on fill", .onAccent, on: .accentStrong),
-            nonText("done step badge on raised sheet", .accentStrong, on: .raised),
+            nonText("done step badge on presentation sheet ground", .accentStrong, on: .sheetPresentationGround),
             nonText("checkmark on done step badge", .onAccent, on: .accentStrong),
             text("ink on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
             text("muted No on compact speaker suggestion (neutral tint)", .muted, on: .paper, .neutralTint),
             text("Yes on compact speaker suggestion (neutral tint)", .ink, on: .paper, .neutralTint),
         ]
-        // Cover both system rows and the field fill inside dark sheets.
+        // Cover system rows, raised rows/cards inside dark sheets, and field fills.
         for (name, color) in [("ink", Color.ink), ("muted", .muted), ("accent", .accentInk), ("error", .toneError)] {
             pairs.append(text("\(name) on a grouped list row", color, on: Self.groupedRow))
-            pairs.append(text("\(name) on a sheet row", color, on: .field))
+            pairs.append(text("\(name) on a sheet row", color, on: .raised))
+            pairs.append(text("\(name) on a sheet ground", color, on: .sheetGround))
+            pairs.append(text("\(name) on a field", color, on: .field))
         }
         for (name, tone) in tones {
             for (surface, color) in surfaces {

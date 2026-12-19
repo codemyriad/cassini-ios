@@ -38,11 +38,11 @@ class BrandGenerationTests(unittest.TestCase):
             self.assertEqual((ROOT / path).read_bytes(), generated, path)
         brand.check_literals(ROOT)
 
-    def test_all_54_roles_and_decided_card_rest_are_generated(self):
+    def test_all_55_roles_and_decided_card_rest_are_generated(self):
         output = brand.render(self.root)[brand.OUTPUT].decode()
         sheet = json.loads((self.root / brand.TOKEN).read_text())
-        self.assertEqual(len(sheet['tokens']), 54)
-        for name in ('sidebar', 'sidebar-mac', 'field', 'field-line'):
+        self.assertEqual(len(sheet['tokens']), 55)
+        for name in ('sidebar', 'sidebar-gnome', 'sidebar-mac', 'field', 'field-line'):
             self.assertIn('case ' + brand.role_name(name) + ' = "' + name + '"', output)
         self.assertIn('static let cardRest = Color(light: rgba(0xFBFAF8FF)', output)
         self.assertIn('static let recordingButtonWash = ZirmetoTokens.color(.ink, forcedDark: true).opacity(0.1)', output)

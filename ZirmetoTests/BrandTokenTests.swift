@@ -90,6 +90,30 @@ import ZirmetoNotebook
         }
     }
 
+    @Test func darkSheetsUseSidebarGnomeGroundAndRaisedSurfacesWhilePreservingLightMode() {
+        #expect(ContrastTests.resolved(.sheetGround, .dark) == ContrastTests.resolved(.sidebarGnome, .dark))
+        #expect(ContrastTests.resolved(.sheetPresentationGround, .dark) == ContrastTests.resolved(.sidebarGnome, .dark))
+        #expect(ContrastTests.resolved(.sheetChip, .dark) == ContrastTests.resolved(.raised, .dark))
+        #expect(ContrastTests.resolved(.sheetWell, .dark) == ContrastTests.resolved(.raised, .dark))
+
+        // Exact dark hex values from D-1562 / D-1569: #1B1612 sheet ground, #27211C raised cards/fields/rows, #211B16 iPad sidebar.
+        let darkGround = ContrastTests.resolved(.sheetGround, .dark)
+        #expect(Int((darkGround.red * 255).rounded()) == 0x1B && Int((darkGround.green * 255).rounded()) == 0x16
+            && Int((darkGround.blue * 255).rounded()) == 0x12)
+        let darkRaised = ContrastTests.resolved(.raised, .dark)
+        #expect(Int((darkRaised.red * 255).rounded()) == 0x27 && Int((darkRaised.green * 255).rounded()) == 0x21
+            && Int((darkRaised.blue * 255).rounded()) == 0x1C)
+        let darkSidebar = ContrastTests.resolved(.sidebar, .dark)
+        #expect(Int((darkSidebar.red * 255).rounded()) == 0x21 && Int((darkSidebar.green * 255).rounded()) == 0x1B
+            && Int((darkSidebar.blue * 255).rounded()) == 0x16)
+
+        // Light mode does not change.
+        #expect(ContrastTests.resolved(.sheetGround, .light) == ContrastTests.resolved(.ground, .light))
+        #expect(ContrastTests.resolved(.sheetPresentationGround, .light) == ContrastTests.resolved(.raised, .light))
+        #expect(ContrastTests.resolved(.sheetChip, .light) == ContrastTests.resolved(Color.sunken.opacity(0.6), .light))
+        #expect(ContrastTests.resolved(.sheetWell, .light) == ContrastTests.resolved(.sunken, .light))
+    }
+
     @Test func vendoredFileMatchesItsPinAndEveryActiveRoleInBothModes() throws {
         let bundle = ZirmetoTokens.bundle
         let file = try #require(bundle.url(forResource: "tokens", withExtension: "json"))
@@ -98,7 +122,7 @@ import ZirmetoNotebook
         let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: pinURL))
         #expect(pin.repository == "https://github.com/codemyriad/cassini-ux")
         #expect(pin.path == "brand/tokens.json")
-        #expect(pin.commit == "ccae1d24579680fada07497f77f8017c1a8d01f0")
+        #expect(pin.commit == "05e4681ce97847acadee9af256edca8b8d791a09")
         #expect(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == pin.sha256)
         let markURL = try #require(bundle.url(forResource: "saturn-nav", withExtension: "svg"))
         let mark = try Data(contentsOf: markURL)
@@ -107,7 +131,7 @@ import ZirmetoNotebook
         #expect(UIImage(named: "Pinecone", in: bundle, compatibleWith: nil)?.renderingMode == .alwaysTemplate)
         let sheet = try JSONDecoder().decode(Sheet.self, from: data)
         let active = sheet.tokens.filter { $0.value.status == "decided" }
-        #expect(active.count == 54 && active.count == sheet.tokens.count, "All 54 pinned roles are decided")
+        #expect(active.count == 55 && active.count == sheet.tokens.count, "All 55 pinned roles are decided")
         #expect(Set(ZirmetoTokens.Role.allCases.map(\.rawValue)) == Set(active.keys), "No missing or extra decided roles")
         // These two desktop roles are generated/tested but unused by iOS/iPadOS, by name, never a wildcard.
         let desktopUnused: Set<ZirmetoTokens.Role> = [.sidebarMac, .fieldLine]

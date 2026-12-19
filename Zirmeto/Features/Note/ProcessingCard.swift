@@ -273,7 +273,7 @@ struct TranscribingDetailsSheet: View {
         .compactDragIndicator()
         .sheetEdge()
         .presentationDetents([.medium, .large])
-        .presentationBackground(Color.raised)
+        .presentationBackground(Color.sheetPresentationGround)
     }
 }
 
@@ -305,7 +305,7 @@ private struct DownloadRow: View {
     let cancel: () -> Void
 
     var body: some View {
-        Banner(spec: Notices.downloading(download), infoSurface: .field) { action in
+        Banner(spec: Notices.downloading(download), infoSurface: .raised) { action in
             if action == .cancel { cancel() }
         }
     }

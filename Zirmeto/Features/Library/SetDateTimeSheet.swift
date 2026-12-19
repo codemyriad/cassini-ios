@@ -121,7 +121,7 @@ struct SetDateTimeSheet: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(cardShape.fill(Color.field))
+                .background(cardShape.fill(Color.raised))
                 .overlay(cardShape.strokeBorder(Color.line, lineWidth: 1))
             }
             .padding(.horizontal, 20)
