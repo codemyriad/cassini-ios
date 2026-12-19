@@ -8,11 +8,12 @@ How to build Zirmeto for TestFlight and the App Store, and what is still missing
 |---|---|---|
 | Name | "Zirmeto" (`CFBundleDisplayName`, D45) | "Zirmeto" |
 | Bundle ID | `io.codemyriad.zirmeto` | `io.codemyriad.zirmeto.activity` |
-| Version | `MARKETING_VERSION` 0.1.0 | 0.1.0 |
+| Version | `MARKETING_VERSION` 1.0 | 1.0 |
 | Build | `CURRENT_PROJECT_VERSION` 4 | 4 |
 
-Both are set in `project.yml`, and the app and the extension must carry the same version and build. Raise the build
-number for every upload; App Store Connect refuses a build number it has already seen for that version.
+The app and extension must carry the same version and build. The [internal TestFlight controller](daily-testflight.md)
+reads the marketing version from both targets in `project.yml` and overrides the development build number for
+each upload using App Store Connect and local reservations for that version.
 
 The home-screen name is set in the two `Info.plist` files, and the screens that name the product (the Library's
 wordmark, About, Now Playing) use `ProductName.full`; running sentences keep "Zirmeto". Chris owns fresh registrations,

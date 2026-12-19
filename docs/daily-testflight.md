@@ -17,9 +17,11 @@ unchanged, red, or timed-out main CI as a skip. Every push to main and nightly s
 serializes calendar/manual calls; only archive/export hold `~/.zirmeto-heavy.lock`. Resource/keychain checks happen
 inside that lock. A locked keychain fails with the exact Keychain Access unlock instruction; no identity is changed.
 
-Build numbers are allocated from the current marketing version's Apple builds and durable local reservations.
-Both app and extension receive the number as a build setting; no version PR or tracked source edit is needed.
-Merged PR titles since the last successful TestFlight source become English TestFlight “What’s New” notes.
+Keep the app and Live Activity marketing versions in `project.yml` identical to the version on App Store Connect
+(`X.Y` or `X.Y.Z`). The controller preserves the exact spelling, including Zirmeto’s initial `1.0`.
+It allocates build numbers from that version's Apple builds and durable local reservations and passes the number
+to both targets at archive time, so daily uploads need no source edits.
+Unpublished fragments in `release-notes.d` supply the English TestFlight “What to Test” text.
 The CI search paginates past PR/fork runs; neither a green PR merge ref nor a failed fork run approves or blocks main.
 Raw titles remain lossless in release-plan.json; release-notes.txt retains valid Unicode verbatim and escapes any
 unencodable lone surrogate. TestFlight text replaces angle brackets with

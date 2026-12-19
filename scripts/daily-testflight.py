@@ -156,6 +156,16 @@ def testflight_notes(text):
     return validate_test_notes(text)
 
 
+def project_version(project):
+    # Keep the exact App Store Connect version. 1.0 and 1.0.0 are distinct build-number keys.
+    settings = re.findall(r"(?m)^[ \t]*MARKETING_VERSION:[ \t]*(.*)$", project)
+    if len(settings) == 2:
+        versions = [re.fullmatch(r"'([0-9]+\.[0-9]+(?:\.[0-9]+)?)'[ \t]*(?:#.*)?", s) for s in settings]
+        if all(versions) and versions[0][1] == versions[1][1]:
+            return versions[0][1]
+    raise RuntimeError('App and extension must have one matching marketing version (X.Y or X.Y.Z)')
+
+
 def next_build(builds, version, reserved):
     numbers = []
     for build in builds:
@@ -515,10 +525,7 @@ def publish(config, state_path, source, apple=None, *, clock=time.monotonic, sle
     preflight_gui_output(source/'scripts/run-in-gui.py', output)
     checkout = output/'source'
     command(['git', 'worktree', 'add', '--detach', str(checkout), head], cwd=source)
-    versions = set(re.findall(r"MARKETING_VERSION:\s*'([0-9]+\.[0-9]+\.[0-9]+)'", (checkout/'project.yml').read_text()))
-    if len(versions) != 1:
-        raise RuntimeError('App and extension must have one marketing version')
-    version = versions.pop()
+    version = project_version((checkout/'project.yml').read_text())
     raw_notes = release_notes(source, previous, head)
     fragments = collect_fragments(checkout, state.get('published_fragments', {}))
     fragment_hashes = {item['id']: item['sha256'] for item in fragments}

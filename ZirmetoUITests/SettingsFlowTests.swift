@@ -60,7 +60,7 @@ final class SettingsFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["recentlyDeletedRow"].label.contains("0 meetings"))
         XCTAssertFalse(app.switches.firstMatch.exists, "Choices live one level below the map")
         XCTAssertFalse(app.staticTexts["On-device models"].exists)
-        let version = element(app, startingWith: "Zirmeto 0.1.0")
+        let version = element(app, startingWith: "Zirmeto 1.0")
         reveal(version, in: app)
         let language = app.buttons["appLanguageRow"]
         reveal(language, in: app)
